@@ -94,143 +94,153 @@ enum {
     GID_P_DL_DIR = 90,
     GID_P_DL_DIR_REQ,
     GID_P_DL_ALWAYS_ASK,
-    GID_P_DL_AUTO_CLOSE,
-    GID_P_EXT_PLAYER,
-    GID_P_EXT_AUTO_YT,
     GID_P_DL_OPEN_MGR
 };
 
-static const char *s_tab_labels[7];
-static const char *s_server_preset_labels[4];
-static const char *s_stream_mode_labels[4];
+static const char *const s_tab_labels[] = {
+    "Server & Streaming",
+    "Schnellwahl",
+    "Bildschirm & Auflösung",
+    "Schrift & Zeichensatz",
+    "Lesezeichen",
+    "Downloads",
+    NULL
+};
+
+static const char *const s_server_preset_labels[] = {
+    "Sekundärer Server (127.0.0.1:9757)",
+    "Standard Server (127.0.0.1:7788)",
+    "Benutzerdefiniert (Manuelle Adresse)",
+    NULL
+};
+
+static const char *const s_stream_mode_labels[] = {
+    "Auto (Adaptive Video-Optimierung: 25-30 FPS YUV420P)",
+    "Nur Dirty-Rect / LZ4 (Klassisch, minimale Bandbreite)",
+    "H.264 (Experimenteller Bitstream)",
+    NULL
+};
+
 /* Unified resolution choices */
-static const char *s_res_labels[8];
+static const char *const s_res_labels[] = {
+    "1024 x 768 (Standard XGA)",
+    "1280 x 720 (HD 720p)",
+    "1920 x 1080 (Full HD)",
+    "800 x 600 (SVGA)",
+    "1280 x 1024 (SXGA)",
+    "Automatisch anpassen (Fenstergröße)",
+    "Benutzerdefiniert (Eigene B x H)",
+    NULL
+};
+
 /* Stream Resolution (Server stream resolution scaled by GPU) */
-static const char *s_stream_res_labels[5];
+static const char *const s_stream_res_labels[] = {
+    "1:1 Fenster-Größe (Standard / Nativ)",
+    "720p HD (1280x720) [30-50 FPS / Video-Boost]",
+    "540p qHD (960x540) [Turbo]",
+    "1080p Full HD (1920x1080)",
+    NULL
+};
+
 /* Target FPS Presets */
-static const char *s_fps_labels[6];
+static const char *const s_fps_labels[] = {
+    "15 FPS (Energiesparend / Langsame CPU)",
+    "25 FPS (Standard / PAL flüssig)",
+    "30 FPS (Empfohlen für YouTube / NTSC)",
+    "50 FPS (PAL High-Speed)",
+    "60 FPS (Maximal / Gaming / PiStorm)",
+    NULL
+};
 static const uint8_t s_fps_values[] = { 15, 25, 30, 50, 60 };
+
 /* Color Theme (Light, Dark, Auto) */
-static const char *s_theme_labels[4];
-static const char *s_screen_mode_labels[4];
+static const char *const s_theme_labels[] = {
+    "Hell (Standard / Light)",
+    "Dunkel (Dark Mode)",
+    "Automatisch (System)",
+    NULL
+};
+
+static const char *const s_screen_mode_labels[] = {
+    "Workbench (Fenster-Modus)",
+    "Eigener Public Screen (Manuelle Auflösung / Vollbild)",
+    "Workbench klonen (Eigener Screen wie Workbench)",
+    NULL
+};
+
 /* GUI Charset and Font sizes */
-static const char *s_gui_charset_labels[5];
-static const char *s_gui_fontsize_labels[6];
+static const char *const s_gui_charset_labels[] = {
+    "ISO-8859-1 (Westeuropäisch / Amiga Standard)",
+    "UTF-8 (Unicode)",
+    "Windows-1252 (ANSI)",
+    "ISO-8859-15 (Westeuropa mit Euro)",
+    NULL
+};
+
+static const char *const s_gui_fontsize_labels[] = {
+    "Standard (Workbench-Systemschrift)",
+    "Klein (8 pt)",
+    "Mittel (10 pt)",
+    "Groß (12 pt)",
+    "Sehr groß (14 pt)",
+    NULL
+};
+
 /* Web Charset, Zoom & Font */
-static const char *s_web_charset_labels[5];
-static const char *s_web_fontsize_labels[8];
+static const char *const s_web_charset_labels[] = {
+    "UTF-8 (Internationaler Standard)",
+    "ISO-8859-1 (Westeuropäisch)",
+    "Windows-1252 (Westeuropa / Windows)",
+    "Automatisch erkennen",
+    NULL
+};
+
+static const char *const s_web_fontsize_labels[] = {
+    "16 px (Standard)",
+    "18 px (Groß)",
+    "20 px (Sehr groß)",
+    "22 px (Extra groß)",
+    "24 px (Riesig)",
+    "14 px (Kompakt)",
+    "12 px (Klein)",
+    NULL
+};
+
 static const uint16 s_web_fontsize_values[] = { 16, 18, 20, 22, 24, 14, 12 };
-static const char *s_web_zoom_labels[9];
+
+static const char *const s_web_zoom_labels[] = {
+    "100% (Normal)",
+    "110% (Leicht vergrößert)",
+    "125% (Groß - empfohlen für 1024x768 / HD)",
+    "150% (Sehr groß)",
+    "175% (Extra groß)",
+    "200% (Maximal)",
+    "90% (Kompakt)",
+    "75% (Sehr klein)",
+    NULL
+};
+
 static const uint16 s_web_zoom_values[] = { 100, 110, 125, 150, 175, 200, 90, 75 };
-static const char *s_web_family_labels[4];
-static const char *s_search_engine_prefs_labels[10];
 
-static void init_prefs_localized_arrays(void)
-{
-    s_tab_labels[0] = (const char *)GetVString(MSG_PREFS_PTAB_SERVER);
-    s_tab_labels[1] = (const char *)GetVString(MSG_PREFS_PTAB_QUICKDIAL);
-    s_tab_labels[2] = (const char *)GetVString(MSG_PREFS_PTAB_DISPLAY);
-    s_tab_labels[3] = (const char *)GetVString(MSG_PREFS_PTAB_FONT);
-    s_tab_labels[4] = (const char *)GetVString(MSG_PREFS_PTAB_BOOKMARKS);
-    s_tab_labels[5] = (const char *)GetVString(MSG_PREFS_PTAB_DOWNLOADS);
-    s_tab_labels[6] = NULL;
+static const char *const s_web_family_labels[] = {
+    "Sans-Serif (Standard / Grotesk)",
+    "Serif (Antiqua / Buchschrift)",
+    "Monospace (Feste Zeichenbreite)",
+    NULL
+};
 
-    s_server_preset_labels[0] = (const char *)GetVString(MSG_PREFS_SRV_PRESET_0);
-    s_server_preset_labels[1] = (const char *)GetVString(MSG_PREFS_SRV_PRESET_1);
-    s_server_preset_labels[2] = (const char *)GetVString(MSG_PREFS_SRV_PRESET_2);
-    s_server_preset_labels[3] = NULL;
-
-    s_stream_mode_labels[0] = (const char *)GetVString(MSG_PREFS_SMODE_AUTO);
-    s_stream_mode_labels[1] = (const char *)GetVString(MSG_PREFS_SMODE_LZ4);
-    s_stream_mode_labels[2] = (const char *)GetVString(MSG_PREFS_SMODE_H264);
-    s_stream_mode_labels[3] = NULL;
-
-    s_res_labels[0] = (const char *)GetVString(MSG_PREFS_RES_0);
-    s_res_labels[1] = (const char *)GetVString(MSG_PREFS_RES_1);
-    s_res_labels[2] = (const char *)GetVString(MSG_PREFS_RES_2);
-    s_res_labels[3] = (const char *)GetVString(MSG_PREFS_RES_3);
-    s_res_labels[4] = (const char *)GetVString(MSG_PREFS_RES_4);
-    s_res_labels[5] = (const char *)GetVString(MSG_PREFS_RES_5);
-    s_res_labels[6] = (const char *)GetVString(MSG_PREFS_RES_6);
-    s_res_labels[7] = NULL;
-
-    s_stream_res_labels[0] = (const char *)GetVString(MSG_PREFS_SRES_NATIVE);
-    s_stream_res_labels[1] = (const char *)GetVString(MSG_PREFS_SRES_720P);
-    s_stream_res_labels[2] = (const char *)GetVString(MSG_PREFS_SRES_540P);
-    s_stream_res_labels[3] = (const char *)GetVString(MSG_PREFS_SRES_1080P);
-    s_stream_res_labels[4] = NULL;
-
-    s_fps_labels[0] = (const char *)GetVString(MSG_PREFS_FPS_15);
-    s_fps_labels[1] = (const char *)GetVString(MSG_PREFS_FPS_25);
-    s_fps_labels[2] = (const char *)GetVString(MSG_PREFS_FPS_30);
-    s_fps_labels[3] = (const char *)GetVString(MSG_PREFS_FPS_50);
-    s_fps_labels[4] = (const char *)GetVString(MSG_PREFS_FPS_60);
-    s_fps_labels[5] = NULL;
-
-    s_theme_labels[0] = (const char *)GetVString(MSG_PREFS_THEME_0);
-    s_theme_labels[1] = (const char *)GetVString(MSG_PREFS_THEME_1);
-    s_theme_labels[2] = (const char *)GetVString(MSG_PREFS_THEME_2);
-    s_theme_labels[3] = NULL;
-
-    s_screen_mode_labels[0] = (const char *)GetVString(MSG_PREFS_SCR_0);
-    s_screen_mode_labels[1] = (const char *)GetVString(MSG_PREFS_SCR_1);
-    s_screen_mode_labels[2] = (const char *)GetVString(MSG_PREFS_SCR_2);
-    s_screen_mode_labels[3] = NULL;
-
-    s_gui_charset_labels[0] = (const char *)GetVString(MSG_PREFS_GCHAR_0);
-    s_gui_charset_labels[1] = (const char *)GetVString(MSG_PREFS_GCHAR_1);
-    s_gui_charset_labels[2] = (const char *)GetVString(MSG_PREFS_GCHAR_2);
-    s_gui_charset_labels[3] = (const char *)GetVString(MSG_PREFS_GCHAR_3);
-    s_gui_charset_labels[4] = NULL;
-
-    s_gui_fontsize_labels[0] = (const char *)GetVString(MSG_PREFS_GSIZE_0);
-    s_gui_fontsize_labels[1] = (const char *)GetVString(MSG_PREFS_GSIZE_1);
-    s_gui_fontsize_labels[2] = (const char *)GetVString(MSG_PREFS_GSIZE_2);
-    s_gui_fontsize_labels[3] = (const char *)GetVString(MSG_PREFS_GSIZE_3);
-    s_gui_fontsize_labels[4] = (const char *)GetVString(MSG_PREFS_GSIZE_4);
-    s_gui_fontsize_labels[5] = NULL;
-
-    s_web_charset_labels[0] = (const char *)GetVString(MSG_PREFS_WCHAR_0);
-    s_web_charset_labels[1] = (const char *)GetVString(MSG_PREFS_WCHAR_1);
-    s_web_charset_labels[2] = (const char *)GetVString(MSG_PREFS_WCHAR_2);
-    s_web_charset_labels[3] = (const char *)GetVString(MSG_PREFS_WCHAR_3);
-    s_web_charset_labels[4] = NULL;
-
-    s_web_fontsize_labels[0] = (const char *)GetVString(MSG_PREFS_WSIZE_0);
-    s_web_fontsize_labels[1] = (const char *)GetVString(MSG_PREFS_WSIZE_1);
-    s_web_fontsize_labels[2] = (const char *)GetVString(MSG_PREFS_WSIZE_2);
-    s_web_fontsize_labels[3] = (const char *)GetVString(MSG_PREFS_WSIZE_3);
-    s_web_fontsize_labels[4] = (const char *)GetVString(MSG_PREFS_WSIZE_4);
-    s_web_fontsize_labels[5] = (const char *)GetVString(MSG_PREFS_WSIZE_5);
-    s_web_fontsize_labels[6] = (const char *)GetVString(MSG_PREFS_WSIZE_6);
-    s_web_fontsize_labels[7] = NULL;
-
-    s_web_zoom_labels[0] = (const char *)GetVString(MSG_PREFS_WZOOM_0);
-    s_web_zoom_labels[1] = (const char *)GetVString(MSG_PREFS_WZOOM_1);
-    s_web_zoom_labels[2] = (const char *)GetVString(MSG_PREFS_WZOOM_2);
-    s_web_zoom_labels[3] = (const char *)GetVString(MSG_PREFS_WZOOM_3);
-    s_web_zoom_labels[4] = (const char *)GetVString(MSG_PREFS_WZOOM_4);
-    s_web_zoom_labels[5] = (const char *)GetVString(MSG_PREFS_WZOOM_5);
-    s_web_zoom_labels[6] = (const char *)GetVString(MSG_PREFS_WZOOM_6);
-    s_web_zoom_labels[7] = (const char *)GetVString(MSG_PREFS_WZOOM_7);
-    s_web_zoom_labels[8] = NULL;
-
-    s_web_family_labels[0] = (const char *)GetVString(MSG_PREFS_WFAM_0);
-    s_web_family_labels[1] = (const char *)GetVString(MSG_PREFS_WFAM_1);
-    s_web_family_labels[2] = (const char *)GetVString(MSG_PREFS_WFAM_2);
-    s_web_family_labels[3] = NULL;
-
-    s_search_engine_prefs_labels[0] = (const char *)GetVString(MSG_PREFS_SE_DDG);
-    s_search_engine_prefs_labels[1] = "Google";
-    s_search_engine_prefs_labels[2] = "Bing";
-    s_search_engine_prefs_labels[3] = "Startpage";
-    s_search_engine_prefs_labels[4] = "Ecosia";
-    s_search_engine_prefs_labels[5] = "Wikipedia";
-    s_search_engine_prefs_labels[6] = "YouTube";
-    s_search_engine_prefs_labels[7] = "Aminet";
-    s_search_engine_prefs_labels[8] = "OS4Depot";
-    s_search_engine_prefs_labels[9] = NULL;
-}
+static const char *const s_search_engine_prefs_labels[] = {
+    "DuckDuckGo (Standard)",
+    "Google",
+    "Bing",
+    "Startpage",
+    "Ecosia",
+    "Wikipedia (DE)",
+    "YouTube",
+    "Aminet",
+    "OS4Depot",
+    NULL
+};
 
 static void get_string_text(Object *gad_obj, char *out_buf, size_t out_cap)
 {
@@ -261,7 +271,7 @@ static void invoke_screen_mode_requester(struct Window *win, uint32 *io_mode_id,
 
     struct ScreenModeRequester *sm_req = (struct ScreenModeRequester *)IAsl->AllocAslRequestTags(
         ASL_ScreenModeRequest,
-        ASLSM_TitleText,            (Tag)GetVString(MSG_PREFS_ASL_SCR_TITLE),
+        ASLSM_TitleText,            (Tag)"VortexBrowser Bildschirm-Modus wählen",
         ASLSM_Window,               (Tag)win,
         ASLSM_SleepWindow,          TRUE,
         ASLSM_InitialDisplayID,     (*io_mode_id ? *io_mode_id : INVALID_ID),
@@ -405,8 +415,6 @@ void gui_prefs_open(VortexApp *app)
 {
     if (!app) return;
 
-    init_prefs_localized_arrays();
-
     /* Local copy of quick links for non-destructive editing */
     QuickLinkItem temp_ql[VB_MAX_QUICKLINKS];
     int temp_num_ql = app->prefs.num_quick_links;
@@ -423,14 +431,14 @@ void gui_prefs_open(VortexApp *app)
      * Tab 0: Server & Streaming
      * ------------------------------------------------------------------------ */
     const char *cur_host = app->server_host[0] ? app->server_host :
-                          (app->prefs.server_host[0] ? app->prefs.server_host : VORTEXREMOTEBROWSER_HOSTPC_HOST);
+                          (app->prefs.server_host[0] ? app->prefs.server_host : VORTEXBROWSE_HOSTPC_HOST);
     uint16 cur_port = app->server_port ? app->server_port :
-                     (app->prefs.server_port ? app->prefs.server_port : VORTEXREMOTEBROWSER_HOSTPC_PORT);
+                     (app->prefs.server_port ? app->prefs.server_port : VORTEXBROWSE_HOSTPC_PORT);
 
     uint16 init_srv_preset = 2; /* Custom */
-    if (strcmp(cur_host, VORTEXREMOTEBROWSER_HOSTPC_HOST) == 0 && cur_port == VORTEXREMOTEBROWSER_HOSTPC_PORT) {
+    if (strcmp(cur_host, VORTEXBROWSE_HOSTPC_HOST) == 0 && cur_port == VORTEXBROWSE_HOSTPC_PORT) {
         init_srv_preset = 0;
-    } else if (strcmp(cur_host, VORTEXREMOTEBROWSER_RPI_HOST) == 0 && cur_port == VORTEXREMOTEBROWSER_RPI_PORT) {
+    } else if (strcmp(cur_host, VORTEXBROWSE_RPI_HOST) == 0 && cur_port == VORTEXBROWSE_RPI_PORT) {
         init_srv_preset = 1;
     }
 
@@ -439,7 +447,7 @@ void gui_prefs_open(VortexApp *app)
         GA_RelVerify,       TRUE,
         CHOOSER_LabelArray, s_server_preset_labels,
         CHOOSER_Selected,   init_srv_preset,
-        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_SRV_PRESET),
+        GA_HintInfo,        "Vorkonfigurierten Server wählen oder manuell anpassen",
         TAG_DONE);
 
     char host_str[128];
@@ -453,7 +461,7 @@ void gui_prefs_open(VortexApp *app)
         GA_TabCycle,      TRUE,
         STRINGA_MaxChars, sizeof(host_str) - 1,
         STRINGA_TextVal,  (Tag)host_str,
-        GA_HintInfo,      (Tag)GetVString(MSG_PREFS_HINT_SRV_HOST),
+        GA_HintInfo,      "IP-Adresse oder Hostname des Streaming-Servers",
         TAG_DONE);
 
     Object *gad_srv_port = IIntuition->NewObject(NULL, "string.gadget",
@@ -462,7 +470,7 @@ void gui_prefs_open(VortexApp *app)
         GA_TabCycle,      TRUE,
         STRINGA_MaxChars, sizeof(port_str) - 1,
         STRINGA_TextVal,  (Tag)port_str,
-        GA_HintInfo,      (Tag)GetVString(MSG_PREFS_HINT_SRV_PORT),
+        GA_HintInfo,      "TCP-Port des Streaming-Servers (z.B. 9757 oder 7788)",
         TAG_DONE);
 
     uint16 init_stream_sel = app->prefs.stream_res_mode;
@@ -472,7 +480,7 @@ void gui_prefs_open(VortexApp *app)
         GA_RelVerify,       TRUE,
         CHOOSER_LabelArray, s_stream_res_labels,
         CHOOSER_Selected,   init_stream_sel,
-        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_STREAM_RES),
+        GA_HintInfo,        "Server-Auflösung wählen (wird per GPU/Composite skaliert)",
         TAG_DONE);
 
     uint16 init_fps_sel = 1; /* Default: 25 FPS */
@@ -488,7 +496,7 @@ void gui_prefs_open(VortexApp *app)
         GA_RelVerify,       TRUE,
         CHOOSER_LabelArray, s_fps_labels,
         CHOOSER_Selected,   init_fps_sel,
-        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_FPS),
+        GA_HintInfo,        "Streaming-Bildrate (FPS) festlegen",
         TAG_DONE);
 
     uint32 cur_q = app->prefs.jpeg_quality ? app->prefs.jpeg_quality : 100;
@@ -506,7 +514,7 @@ void gui_prefs_open(VortexApp *app)
         SLIDER_LevelFormat, (Tag)"%ld %%",
         SLIDER_LevelPlace,  PLACETEXT_RIGHT,
         SLIDER_LevelDomain, (Tag)"100 %",
-        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_JPEG_Q),
+        GA_HintInfo,        "JPEG-Stream-Qualität (Standard: 100%% = maximale Bildschärfe)",
         TAG_DONE);
 
     Object *gad_stream_mode = IIntuition->NewObject(NULL, "chooser.gadget",
@@ -514,7 +522,7 @@ void gui_prefs_open(VortexApp *app)
         GA_RelVerify,       TRUE,
         CHOOSER_LabelArray, s_stream_mode_labels,
         CHOOSER_Selected,   (app->prefs.video_stream_mode <= 2) ? app->prefs.video_stream_mode : 0,
-        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_STREAM_MODE),
+        GA_HintInfo,        "Streaming-Modus: 'Auto' schaltet bei Video automatisch auf H.264 via va.library um",
         TAG_DONE);
 
     uint32 cur_br = (app->prefs.video_bitrate_k >= 1000 && app->prefs.video_bitrate_k <= 10000) ?
@@ -532,35 +540,35 @@ void gui_prefs_open(VortexApp *app)
         SLIDER_LevelFormat, (Tag)"%ld kbps",
         SLIDER_LevelPlace,  PLACETEXT_RIGHT,
         SLIDER_LevelDomain, (Tag)"10000 kbps",
-        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_BITRATE),
+        GA_HintInfo,        "H.264 Video-Stream-Bitrate (1000 bis 10000 kbps / 10 Mbit/s, Standard: 4000)",
         TAG_DONE);
 
     Object *gad_dyn_video = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_SERVER_DYN_VIDEO,
         GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_VIDBOOST),
+        GA_Text,          (Tag)"Dynamische JPEG-Qualität bei Video (Video-Boost)",
         CHECKBOX_Checked, app->prefs.dynamic_video_quality,
-        GA_HintInfo,      (Tag)GetVString(MSG_PREFS_HINT_VIDBOOST),
+        GA_HintInfo,      "Bei Video-Wiedergabe Qualität temporär auf 60%% für 30-50 FPS anpassen",
         TAG_DONE);
 
     Object *gad_save_exit = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_SERVER_SAVE_EXIT,
         GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_AUTOSAVE_SRV),
+        GA_Text,          (Tag)"Aktuellen Server beim Beenden automatisch speichern",
         CHECKBOX_Checked, app->prefs.save_server_on_exit,
-        GA_HintInfo,      (Tag)GetVString(MSG_PREFS_HINT_AUTOSAVE_SRV),
+        GA_HintInfo,      "Zuletzt genutzten Server für den nächsten Start merken",
         TAG_DONE);
 
     Object *server_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
-        LAYOUT_Label,         (Tag)GetVString(MSG_PREFS_SRV_GROUP),
+        LAYOUT_Label,         (Tag)"Streaming Server & Verbindungsoptionen",
         LAYOUT_SpaceOuter,    TRUE,
         LAYOUT_DeferLayout,   TRUE,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SRV_SELECT),
+                                                            GA_Text,              (Tag)"Server-Auswahl:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -572,7 +580,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SRV_HOST),
+                                                            GA_Text,              (Tag)"Server IP / Host:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -580,7 +588,7 @@ void gui_prefs_open(VortexApp *app)
                                   LAYOUT_AddChild,      gad_srv_host,
                                   CHILD_WeightedWidth,  44,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SRV_PORT),
+                                                            GA_Text,              (Tag)"Port:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -592,7 +600,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_STREAM_RES),
+                                                            GA_Text,              (Tag)"Stream-Aufloesung:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -604,7 +612,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_FPS),
+                                                            GA_Text,              (Tag)"Bildrate (FPS):",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -616,7 +624,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_JPEG_Q),
+                                                            GA_Text,              (Tag)"JPEG-Qualitaet:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -628,7 +636,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_VID_STREAM),
+                                                            GA_Text,              (Tag)"Video-Streaming:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -640,7 +648,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_VID_BITRATE),
+                                                            GA_Text,              (Tag)"Video-Bitrate:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -652,7 +660,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_VID_OPT),
+                                                            GA_Text,              (Tag)"Video-Optimierung:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -664,7 +672,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_ON_EXIT),
+                                                            GA_Text,              (Tag)"Beim Beenden:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -674,7 +682,7 @@ void gui_prefs_open(VortexApp *app)
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_SRV_NOTE),
+                                  GA_Text,              (Tag)"Standard-Qualitaet ist 100% (Verlustfrei). 720p/540p erhoeht FPS deutlich.",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
@@ -696,15 +704,15 @@ void gui_prefs_open(VortexApp *app)
                 LBCIA_HorizJustify, LCJ_RIGHT,
                 LBCIA_DraggableSeparator, TRUE,
             LBCIA_Column, 1,
-                LBCIA_Title, GetVString(MSG_PREFS_QL_COL_TITLE),
+                LBCIA_Title, "Titel / Name",
                 LBCIA_Weight, 27,
                 LBCIA_DraggableSeparator, TRUE,
             LBCIA_Column, 2,
-                LBCIA_Title, GetVString(MSG_PREFS_QL_COL_URL),
+                LBCIA_Title, "Adresse (URL)",
                 LBCIA_Weight, 50,
                 LBCIA_DraggableSeparator, TRUE,
             LBCIA_Column, 3,
-                LBCIA_Title, GetVString(MSG_PREFS_QL_COL_ICON),
+                LBCIA_Title, "Icon",
                 LBCIA_Weight, 15,
                 LBCIA_DraggableSeparator, TRUE,
             TAG_DONE);
@@ -756,37 +764,37 @@ void gui_prefs_open(VortexApp *app)
     Object *btn_ql_add = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_QL_ADD,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_QL_BTN_ADD),
+        GA_Text,      "Neu / Hinzufügen",
         TAG_DONE);
 
     Object *btn_ql_update = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_QL_UPDATE,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_UPDATE),
+        GA_Text,      "Aktualisieren",
         TAG_DONE);
 
     Object *btn_ql_delete = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_QL_DELETE,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_REMOVE),
+        GA_Text,      "Entfernen",
         TAG_DONE);
 
     Object *btn_ql_up = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_QL_UP,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_MOVE_UP),
+        GA_Text,      "Nach oben",
         TAG_DONE);
 
     Object *btn_ql_down = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_QL_DOWN,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_MOVE_DOWN),
+        GA_Text,      "Nach unten",
         TAG_DONE);
 
     Object *ql_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
-        LAYOUT_Label,         (Tag)GetVString(MSG_PREFS_QL_GROUP),
+        LAYOUT_Label,         (Tag)"Schnellwahl-Leiste (Variable Buttons mit Icons)",
         LAYOUT_SpaceOuter,    TRUE,
         LAYOUT_DeferLayout,   TRUE,
         LAYOUT_AddChild,      gad_ql_chooser,
@@ -795,7 +803,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_QL_LBL_TITLE),
+                                                            GA_Text,              (Tag)"Titel / Name:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -807,7 +815,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_QL_LBL_URL),
+                                                            GA_Text,              (Tag)"Adresse (URL):",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -819,7 +827,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_QL_LBL_ICON),
+                                                            GA_Text,              (Tag)"AISS Icon-Name:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -843,13 +851,13 @@ void gui_prefs_open(VortexApp *app)
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_QL_TIP1),
+                                  GA_Text,              (Tag)"Tipp: Buttons in der Leiste haben Icons und erweitern sich automatisch.",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_QL_TIP2),
+                                  GA_Text,              (Tag)"Neue Buttons koennen auch direkt mit dem [+] Button in der Toolbar hinzugefuegt werden.",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
@@ -902,20 +910,20 @@ void gui_prefs_open(VortexApp *app)
     Object *btn_screen_mode_req = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_SCREEN_MODE_REQ,
         GA_RelVerify, TRUE,
-        GA_Text,      (Tag)GetVString(MSG_PREFS_BTN_SCR_ASL),
+        GA_Text,      (Tag)"Bildschirm-Modus waehlen (ASL)...",
         TAG_DONE);
 
     Object *gad_softscroll = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_SOFTSCROLL,
         GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_SOFTSCROLL),
+        GA_Text,          (Tag)"Weiches Scrollen (Softscrolling)",
         CHECKBOX_Checked, app->prefs.soft_scroll,
         TAG_DONE);
 
     Object *gad_show_status = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_STATUS_BAR,
         GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_STATUSBAR),
+        GA_Text,          (Tag)"Statusleiste anzeigen (unten)",
         CHECKBOX_Checked, app->prefs.show_status_bar,
         TAG_DONE);
 
@@ -931,18 +939,18 @@ void gui_prefs_open(VortexApp *app)
     Object *gad_pause_bg_media = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_PAUSE_BG_MEDIA,
         GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_PAUSE_MEDIA),
+        GA_Text,          (Tag)"Video/Audio beim Tab-Wechsel pausieren",
         CHECKBOX_Checked, app->prefs.pause_bg_media,
         TAG_DONE);
 
     Object *res_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
-        LAYOUT_Label,         (Tag)GetVString(MSG_PREFS_DISP_GROUP),
+        LAYOUT_Label,         (Tag)"Zentrale Aufloesung & Bildschirm-Modus",
         LAYOUT_SpaceOuter,    TRUE,
         LAYOUT_DeferLayout,   TRUE,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_DISP_INTRO),
+                                  GA_Text,              (Tag)"Eine einzige Aufloesung fuer Bildschirm, Amiga-Fenster und Webbrowser:",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
@@ -950,7 +958,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SCR_MODE),
+                                                            GA_Text,              (Tag)"Bildschirm-Modus:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_LEFT,
                                                             TAG_DONE),
@@ -962,7 +970,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_RTG_MODE),
+                                                            GA_Text,              (Tag)"RTG ScreenMode:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_LEFT,
                                                             TAG_DONE),
@@ -974,7 +982,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_RESOLUTION),
+                                                            GA_Text,              (Tag)"Aufloesung:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_LEFT,
                                                             TAG_DONE),
@@ -986,7 +994,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_CUSTOM_W),
+                                                            GA_Text,              (Tag)"Benutzerdefiniert B:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -994,7 +1002,7 @@ void gui_prefs_open(VortexApp *app)
                                   LAYOUT_AddChild,      gad_res_w,
                                   CHILD_WeightedWidth,  25,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_CUSTOM_H),
+                                                            GA_Text,              (Tag)"H:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1006,7 +1014,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SCROLL),
+                                                            GA_Text,              (Tag)"Mausrad & Scrollen:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_LEFT,
                                                             TAG_DONE),
@@ -1018,7 +1026,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_STATUSBAR),
+                                                            GA_Text,              (Tag)"Statusleiste:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_LEFT,
                                                             TAG_DONE),
@@ -1030,7 +1038,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_THEME),
+                                                            GA_Text,              (Tag)"Farbschema (Theme):",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_LEFT,
                                                             TAG_DONE),
@@ -1042,7 +1050,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_TAB_MEDIA),
+                                                            GA_Text,              (Tag)"Tab-Medien:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_LEFT,
                                                             TAG_DONE),
@@ -1052,7 +1060,7 @@ void gui_prefs_open(VortexApp *app)
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_DISP_HINT),
+                                  GA_Text,              (Tag)"Hinweis: Umschalten zwischen Screen und Workbench auch mit Amiga+M moeglich.",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
@@ -1146,11 +1154,11 @@ void gui_prefs_open(VortexApp *app)
     Object *font_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
-        LAYOUT_Label,         (Tag)GetVString(MSG_PREFS_FONT_GROUP),
+        LAYOUT_Label,         (Tag)"Schriftart, Zeichensatz & Suchmaschine",
         LAYOUT_SpaceOuter,    TRUE,
         LAYOUT_DeferLayout,   TRUE,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_HDR_WEB),
+                                  GA_Text,              (Tag)"Headless Webbrowser (Remote Rendering & Webseiten):",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
@@ -1158,7 +1166,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_WEB_SIZE),
+                                                            GA_Text,              (Tag)"Browser-Schriftgroesse:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1170,7 +1178,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_WEB_ZOOM),
+                                                            GA_Text,              (Tag)"Web-Zoom & Skalierung:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1182,7 +1190,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_WEB_FAM),
+                                                            GA_Text,              (Tag)"Web-Schriftfamilie:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1194,7 +1202,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_WEB_CHAR),
+                                                            GA_Text,              (Tag)"Web-Zeichensatz:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1206,7 +1214,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SEARCH),
+                                                            GA_Text,              (Tag)"Standard-Suchmaschine:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1216,7 +1224,7 @@ void gui_prefs_open(VortexApp *app)
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_HDR_GUI),
+                                  GA_Text,              (Tag)"Programm / AmigaOS-Oberflaeche (GUI):",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
@@ -1224,7 +1232,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_GUI_CHAR),
+                                                            GA_Text,              (Tag)"GUI-Zeichensatz:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1236,7 +1244,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_GUI_SIZE),
+                                                            GA_Text,              (Tag)"GUI-Schriftgroesse:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1282,25 +1290,25 @@ void gui_prefs_open(VortexApp *app)
     Object *btn_fav_add = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_FAV_ADD,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_ADD),
+        GA_Text,      "Hinzufügen",
         TAG_DONE);
 
     Object *btn_fav_update = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_FAV_UPDATE,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_UPDATE),
+        GA_Text,      "Aktualisieren",
         TAG_DONE);
 
     Object *btn_fav_delete = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_FAV_DELETE,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_REMOVE),
+        GA_Text,      "Löschen",
         TAG_DONE);
 
     Object *fav_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
-        LAYOUT_Label,         (Tag)GetVString(MSG_PREFS_FAV_GROUP),
+        LAYOUT_Label,         (Tag)"Lesezeichen-Verwaltung",
         LAYOUT_SpaceOuter,    TRUE,
         LAYOUT_DeferLayout,   TRUE,
         LAYOUT_AddChild,      gad_fav_chooser,
@@ -1308,7 +1316,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_FAV_LBL_TITLE),
+                                                            GA_Text,              (Tag)"Titel:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1320,7 +1328,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_QL_LBL_URL),
+                                                            GA_Text,              (Tag)"Adresse (URL):",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1357,60 +1365,34 @@ void gui_prefs_open(VortexApp *app)
     Object *btn_dl_dir_req = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_DL_DIR_REQ,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_CHOOSE_DIR),
-        GA_HintInfo,  (Tag)GetVString(MSG_PREFS_DL_HINT_DIR),
+        GA_Text,      "Ordner wählen...",
+        GA_HintInfo,  "Download-Verzeichnis über Dateidialog auswählen",
         TAG_DONE);
 
     Object *gad_dl_always_ask = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_DL_ALWAYS_ASK,
         GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_DL_ASK_CHK),
+        GA_Text,          "Immer nach Zielordner fragen (ASL-Requester)",
         CHECKBOX_Checked, app->prefs.always_ask_download,
-        TAG_DONE);
-
-    Object *gad_dl_auto_close = IIntuition->NewObject(NULL, "checkbox.gadget",
-        GA_ID,            GID_P_DL_AUTO_CLOSE,
-        GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_DL_CHK_AUTOCLOSE),
-        CHECKBOX_Checked, app->prefs.auto_close_download,
-        TAG_DONE);
-
-    const char *init_ext_player = app->prefs.external_player_cmd[0]
-                                  ? app->prefs.external_player_cmd
-                                  : "APPDIR:V-MPlayer \"%s\"";
-    Object *gad_ext_player = IIntuition->NewObject(NULL, "string.gadget",
-        GA_ID,            GID_P_EXT_PLAYER,
-        GA_RelVerify,     TRUE,
-        GA_TabCycle,      TRUE,
-        GA_HintInfo,      (Tag)GetVString(MSG_PREFS_DL_HINT_PLAYER),
-        STRINGA_MaxChars, 255,
-        STRINGA_TextVal,  (Tag)init_ext_player,
-        TAG_DONE);
-
-    Object *gad_ext_auto_yt = IIntuition->NewObject(NULL, "checkbox.gadget",
-        GA_ID,            GID_P_EXT_AUTO_YT,
-        GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_DL_CHK_AUTO_YT),
-        CHECKBOX_Checked, app->prefs.auto_ext_youtube,
         TAG_DONE);
 
     Object *btn_dl_open_mgr = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_DL_OPEN_MGR,
         GA_RelVerify, TRUE,
-        GA_Text,      GetVString(MSG_PREFS_DL_OPEN_BTN),
-        GA_HintInfo,  (Tag)GetVString(MSG_PREFS_DL_OPEN_HINT),
+        GA_Text,      "Download-Manager jetzt öffnen...",
+        GA_HintInfo,  "Öffnet das Download-Fenster",
         TAG_DONE);
 
     Object *dl_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
-        LAYOUT_Label,         (Tag)GetVString(MSG_PREFS_DL_GROUP),
+        LAYOUT_Label,         (Tag)"Download-Einstellungen",
         LAYOUT_SpaceOuter,    TRUE,
         LAYOUT_DeferLayout,   TRUE,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_DL_LBL_DIR),
+                                                            GA_Text,              (Tag)"Standard-Ordner:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1424,7 +1406,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_DL_LBL_ASK),
+                                                            GA_Text,              (Tag)"Dateidialog:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1436,43 +1418,7 @@ void gui_prefs_open(VortexApp *app)
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
                                   LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
                                   LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_DL_LBL_AUTOCLOSE),
-                                                            GA_ReadOnly,          TRUE,
-                                                            BUTTON_Justification, BCJ_RIGHT,
-                                                            TAG_DONE),
-                                  CHILD_WeightedWidth,  25,
-                                  LAYOUT_AddChild,      gad_dl_auto_close,
-                                  CHILD_WeightedWidth,  75,
-                                  TAG_DONE),
-        CHILD_WeightedHeight, 0,
-        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
-                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
-                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_DL_LBL_PLAYER),
-                                                            GA_ReadOnly,          TRUE,
-                                                            BUTTON_Justification, BCJ_RIGHT,
-                                                            TAG_DONE),
-                                  CHILD_WeightedWidth,  25,
-                                  LAYOUT_AddChild,      gad_ext_player,
-                                  CHILD_WeightedWidth,  75,
-                                  TAG_DONE),
-        CHILD_WeightedHeight, 0,
-        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
-                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
-                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_DL_LBL_AUTO_YT),
-                                                            GA_ReadOnly,          TRUE,
-                                                            BUTTON_Justification, BCJ_RIGHT,
-                                                            TAG_DONE),
-                                  CHILD_WeightedWidth,  25,
-                                  LAYOUT_AddChild,      gad_ext_auto_yt,
-                                  CHILD_WeightedWidth,  75,
-                                  TAG_DONE),
-        CHILD_WeightedHeight, 0,
-        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
-                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
-                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_DL_LBL_MGR),
+                                                            GA_Text,              (Tag)"Download-Manager:",
                                                             GA_ReadOnly,          TRUE,
                                                             BUTTON_Justification, BCJ_RIGHT,
                                                             TAG_DONE),
@@ -1482,7 +1428,7 @@ void gui_prefs_open(VortexApp *app)
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
         LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                  GA_Text,              (Tag)GetVString(MSG_PREFS_DL_NOTE),
+                                  GA_Text,              (Tag)"Dateien werden bei deaktivierter Abfrage direkt in den Standard-Ordner geladen.",
                                   GA_ReadOnly,          TRUE,
                                   BUTTON_Justification, BCJ_LEFT,
                                   TAG_DONE),
@@ -1516,21 +1462,21 @@ void gui_prefs_open(VortexApp *app)
         GA_ID,        GID_P_SAVE,
         GA_RelVerify, TRUE,
         GA_Text,      GetVString(MSG_PREFS_SAVE),
-        GA_HintInfo,  (Tag)GetVString(MSG_PREFS_HINT_SAVE),
+        GA_HintInfo,  "Einstellungen dauerhaft in ENVARC: und ENV: speichern und anwenden",
         TAG_DONE);
 
     Object *btn_use = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_USE,
         GA_RelVerify, TRUE,
         GA_Text,      GetVString(MSG_PREFS_USE),
-        GA_HintInfo,  (Tag)GetVString(MSG_PREFS_HINT_USE),
+        GA_HintInfo,  "Einstellungen temporär für diese Sitzung anwenden",
         TAG_DONE);
 
     Object *btn_cancel = IIntuition->NewObject(NULL, "button.gadget",
         GA_ID,        GID_P_CANCEL,
         GA_RelVerify, TRUE,
         GA_Text,      GetVString(MSG_PREFS_CANCEL),
-        GA_HintInfo,  (Tag)GetVString(MSG_PREFS_HINT_CANCEL),
+        GA_HintInfo,  "Änderungen verwerfen und Fenster schließen",
         TAG_DONE);
 
     Object *bottom_bar = IIntuition->NewObject(NULL, "layout.gadget",
@@ -1565,7 +1511,7 @@ void gui_prefs_open(VortexApp *app)
 
     Object *win_obj = IIntuition->NewObject(NULL, "window.class",
         WA_Title,             (Tag)GetVString(MSG_PREFS_WIN_TITLE),
-        WA_ScreenTitle,       (Tag)"VortexRemoteBrowser",
+        WA_ScreenTitle,       (Tag)"VortexBrowser",
         target_scr ? WA_CustomScreen : TAG_IGNORE, (Tag)target_scr,
         WA_CloseGadget,       TRUE,
         WA_DepthGadget,       TRUE,
@@ -1605,12 +1551,7 @@ void gui_prefs_open(VortexApp *app)
     uint32 sigmask = 0;
     while (!done) {
         IIntuition->GetAttr(WINDOW_SigMask, win_obj, &sigmask);
-        uint32 got_sigs = IExec->Wait(sigmask | SIGBREAKF_CTRL_C);
-        if (got_sigs & SIGBREAKF_CTRL_C) {
-            done = TRUE;
-            app->running = FALSE;
-            break;
-        }
+        IExec->Wait(sigmask | SIGBREAKF_CTRL_C);
 
         uint32 res;
         int16 code = 0;
@@ -1649,13 +1590,13 @@ void gui_prefs_open(VortexApp *app)
                         IIntuition->GetAttr(CHOOSER_Selected, gad_srv_preset, &p_sel);
                         if (p_sel == 0) { /* Host-PC */
                             char p_str[16];
-                            snprintf(p_str, sizeof(p_str), "%u", (unsigned)VORTEXREMOTEBROWSER_HOSTPC_PORT);
-                            set_string_text(gad_srv_host, win, VORTEXREMOTEBROWSER_HOSTPC_HOST);
+                            snprintf(p_str, sizeof(p_str), "%u", (unsigned)VORTEXBROWSE_HOSTPC_PORT);
+                            set_string_text(gad_srv_host, win, VORTEXBROWSE_HOSTPC_HOST);
                             set_string_text(gad_srv_port, win, p_str);
                         } else if (p_sel == 1) { /* Raspberry Pi 4 */
                             char p_str[16];
-                            snprintf(p_str, sizeof(p_str), "%u", (unsigned)VORTEXREMOTEBROWSER_RPI_PORT);
-                            set_string_text(gad_srv_host, win, VORTEXREMOTEBROWSER_RPI_HOST);
+                            snprintf(p_str, sizeof(p_str), "%u", (unsigned)VORTEXBROWSE_RPI_PORT);
+                            set_string_text(gad_srv_host, win, VORTEXBROWSE_RPI_HOST);
                             set_string_text(gad_srv_port, win, p_str);
                         }
                     } else if (gid == GID_P_SERVER_HOST || gid == GID_P_SERVER_PORT) {
@@ -1663,9 +1604,9 @@ void gui_prefs_open(VortexApp *app)
                         get_string_text(gad_srv_host, h_buf, sizeof(h_buf));
                         get_string_text(gad_srv_port, p_buf, sizeof(p_buf));
                         uint32 p_sel = 2; /* Custom */
-                        if (strcmp(h_buf, VORTEXREMOTEBROWSER_HOSTPC_HOST) == 0 && atoi(p_buf) == VORTEXREMOTEBROWSER_HOSTPC_PORT) {
+                        if (strcmp(h_buf, VORTEXBROWSE_HOSTPC_HOST) == 0 && atoi(p_buf) == VORTEXBROWSE_HOSTPC_PORT) {
                             p_sel = 0;
-                        } else if (strcmp(h_buf, VORTEXREMOTEBROWSER_RPI_HOST) == 0 && atoi(p_buf) == VORTEXREMOTEBROWSER_RPI_PORT) {
+                        } else if (strcmp(h_buf, VORTEXBROWSE_RPI_HOST) == 0 && atoi(p_buf) == VORTEXBROWSE_RPI_PORT) {
                             p_sel = 1;
                         }
                         IIntuition->SetGadgetAttrs((struct Gadget *)gad_srv_preset, win, NULL,
@@ -1699,7 +1640,7 @@ void gui_prefs_open(VortexApp *app)
                             get_string_text(gad_ql_lbl,  buf_l, sizeof(buf_l));
                             get_string_text(gad_ql_url,  buf_u, sizeof(buf_u));
                             get_string_text(gad_ql_icon, buf_i, sizeof(buf_i));
-                            if (buf_l[0] == '\0') strncpy(buf_l, GetVString(MSG_PREFS_QL_NEW_LINK), sizeof(buf_l) - 1);
+                            if (buf_l[0] == '\0') strncpy(buf_l, "Neuer Link", sizeof(buf_l) - 1);
                             if (buf_u[0] == '\0') strncpy(buf_u, "https://", sizeof(buf_u) - 1);
                             if (buf_i[0] == '\0') strncpy(buf_i, "bookmark", sizeof(buf_i) - 1);
 
@@ -1822,8 +1763,8 @@ void gui_prefs_open(VortexApp *app)
                             ASL_FileRequest,
                             ASLFR_Window,        win,
                             ASLFR_SleepWindow,   TRUE,
-                            ASLFR_TitleText,     (Tag)GetVString(MSG_PREFS_ASL_DL_TITLE),
-                            ASLFR_PositiveText,  (Tag)GetVString(MSG_PREFS_ASL_DL_POS),
+                            ASLFR_TitleText,     "Download-Verzeichnis wählen",
+                            ASLFR_PositiveText,  "Auswählen",
                             ASLFR_DrawersOnly,   TRUE,
                             ASLFR_InitialDrawer, (Tag)(cur_dir[0] ? cur_dir : "RAM:"),
                             TAG_DONE);
@@ -1854,7 +1795,7 @@ void gui_prefs_open(VortexApp *app)
         get_string_text(gad_srv_host, new_host, sizeof(new_host));
         get_string_text(gad_srv_port, new_port_str, sizeof(new_port_str));
         int new_port = atoi(new_port_str);
-        if (new_port <= 0 || new_port > 65535) new_port = VORTEXREMOTEBROWSER_HOSTPC_PORT;
+        if (new_port <= 0 || new_port > 65535) new_port = VORTEXBROWSE_HOSTPC_PORT;
 
         uint32 stream_sel = 0;
         IIntuition->GetAttr(CHOOSER_Selected, gad_stream_res_chooser, &stream_sel);
@@ -1910,9 +1851,9 @@ void gui_prefs_open(VortexApp *app)
 
         if (app->gad_server_chooser && app->win) {
             uint32 s_sel = 2; /* Custom */
-            if (strcmp(app->server_host, VORTEXREMOTEBROWSER_RPI_HOST) == 0 && app->server_port == VORTEXREMOTEBROWSER_RPI_PORT) {
+            if (strcmp(app->server_host, VORTEXBROWSE_RPI_HOST) == 0 && app->server_port == VORTEXBROWSE_RPI_PORT) {
                 s_sel = 0;
-            } else if (strcmp(app->server_host, VORTEXREMOTEBROWSER_HOSTPC_HOST) == 0 && app->server_port == VORTEXREMOTEBROWSER_HOSTPC_PORT) {
+            } else if (strcmp(app->server_host, VORTEXBROWSE_HOSTPC_HOST) == 0 && app->server_port == VORTEXBROWSE_HOSTPC_PORT) {
                 s_sel = 1;
             }
             IIntuition->SetGadgetAttrs((struct Gadget *)app->gad_server_chooser, app->win, NULL,
@@ -2059,31 +2000,6 @@ void gui_prefs_open(VortexApp *app)
         uint32 dl_ask_val = 0;
         IIntuition->GetAttr(CHECKBOX_Checked, gad_dl_always_ask, &dl_ask_val);
         app->prefs.always_ask_download = (dl_ask_val != 0);
-
-        uint32 dl_ac_val = 0;
-        IIntuition->GetAttr(CHECKBOX_Checked, gad_dl_auto_close, &dl_ac_val);
-        app->prefs.auto_close_download = (dl_ac_val != 0);
-        if (app->dl_win && app->dl_gad_chk_autoclose) {
-            IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_chk_autoclose, app->dl_win, NULL,
-                                       CHECKBOX_Checked, app->prefs.auto_close_download,
-                                       TAG_DONE);
-        }
-
-        char ext_pl_buf[256];
-        get_string_text(gad_ext_player, ext_pl_buf, sizeof(ext_pl_buf));
-        if (ext_pl_buf[0] != '\0') {
-            strncpy(app->prefs.external_player_cmd, ext_pl_buf, sizeof(app->prefs.external_player_cmd) - 1);
-            app->prefs.external_player_cmd[sizeof(app->prefs.external_player_cmd) - 1] = '\0';
-        }
-
-        uint32 ext_yt_val = 0;
-        IIntuition->GetAttr(CHECKBOX_Checked, gad_ext_auto_yt, &ext_yt_val);
-        app->prefs.auto_ext_youtube = (ext_yt_val != 0);
-        if (app->connected) {
-            char epcmd[32];
-            snprintf(epcmd, sizeof(epcmd), "@EXTPLAY_AUTO:%d", app->prefs.auto_ext_youtube ? 1 : 0);
-            net_send_url(app, epcmd);
-        }
 
         /* If user explicitly picked a fixed window resolution preset, resize window now */
         if (!screen_reopen_needed && res_changed && res_sel != 5) {
