@@ -5316,6 +5316,14 @@ class AmigaClientSession:
                         }
                     }, true);
 
+                    window.addEventListener('scroll', (ev) => {
+                        if (_popupEl && ev.target !== _popupEl && !(_popupEl.contains && _popupEl.contains(ev.target))) {
+                            _closeSelectPopup();
+                        }
+                    }, true);
+                    window.addEventListener('resize', _closeSelectPopup);
+                }
+
                 // In-DOM <input type="date|datetime-local|month|time"> picker for headless Chromium screencast
                 // (Chromium's native OS date/time popups flicker and ignore CDP mouse clicks)
                 if (!window.__vortexDateOverlayInstalled) {
