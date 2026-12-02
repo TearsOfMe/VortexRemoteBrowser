@@ -5069,7 +5069,7 @@ class AmigaClientSession:
                     let _typeTimer = 0;
 
                     const _isDarkColor = (rgbStr) => {
-                        const m = String(rgbStr || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+                        const m = String(rgbStr || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?/);
                         if (!m) return false;
                         if (m[4] !== undefined && parseFloat(m[4]) < 0.25) return false;
                         const lum = 0.299 * (+m[1]) + 0.587 * (+m[2]) + 0.114 * (+m[3]);
