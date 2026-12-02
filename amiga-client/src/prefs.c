@@ -97,7 +97,7 @@ void prefs_init(VortexApp *app)
     strncpy(app->prefs.server_host, DEFAULT_SERVER_HOST, sizeof(app->prefs.server_host) - 1);
     app->prefs.server_host[sizeof(app->prefs.server_host) - 1] = '\0';
     app->prefs.server_port                  = DEFAULT_SERVER_PORT;
-    app->prefs.target_fps                   = 25;  /* Default: 25 FPS (PAL Standard) */
+    app->prefs.target_fps                   = 60;  /* Default: 60 FPS */
     app->prefs.jpeg_quality                 = 100; /* Default: 100% */
     app->prefs.video_stream_mode            = STREAM_VIDEO_AUTO; /* Default: Auto (H.264 bei Video via va.library) */
     app->prefs.video_bitrate_k              = 8000; /* Default: 8000 kbps (8 Mbit/s) */
@@ -109,7 +109,7 @@ void prefs_init(VortexApp *app)
     app->prefs.auto_close_download          = FALSE;
     strncpy(app->prefs.external_player_cmd, "APPDIR:V-MPlayer \"%s\"", sizeof(app->prefs.external_player_cmd) - 1);
     app->prefs.external_player_cmd[sizeof(app->prefs.external_player_cmd) - 1] = '\0';
-    app->prefs.auto_ext_youtube             = TRUE;
+    app->prefs.auto_ext_youtube             = FALSE;
     app->prefs.has_dl_win_pos               = FALSE;
     app->prefs.dl_win_x                     = 0;
     app->prefs.dl_win_y                     = 0;
@@ -390,7 +390,7 @@ static BOOL load_from_file(VortexApp *app, const char *path)
     if (app->prefs.font.web_zoom_pct == 0)  app->prefs.font.web_zoom_pct  = 100;
     if (app->prefs.font.web_font_size == 0) app->prefs.font.web_font_size = 16;
     if (app->prefs.search_engine >= NUM_SEARCH_ENGINES) app->prefs.search_engine = 0;
-    if (app->prefs.target_fps == 0 || app->prefs.target_fps > 60) app->prefs.target_fps = 25;
+    if (app->prefs.target_fps == 0 || app->prefs.target_fps > 60) app->prefs.target_fps = 60;
     if (app->prefs.jpeg_quality == 0) app->prefs.jpeg_quality = 100;
     if (app->prefs.server_port == 0) {
         app->prefs.server_port = DEFAULT_SERVER_PORT;
@@ -683,7 +683,7 @@ static BOOL save_to_file(const VortexApp *app, const char *path)
                     (app->server_port ? app->server_port : DEFAULT_SERVER_PORT);
     fprintf(fp, "server_host=%s\n", sh);
     fprintf(fp, "server_port=%u\n", (unsigned)sp);
-    fprintf(fp, "target_fps=%u\n", (unsigned)(app->prefs.target_fps ? app->prefs.target_fps : 25));
+    fprintf(fp, "target_fps=%u\n", (unsigned)(app->prefs.target_fps ? app->prefs.target_fps : 60));
     fprintf(fp, "jpeg_quality=%u\n", (unsigned)(app->prefs.jpeg_quality ? app->prefs.jpeg_quality : 100));
     fprintf(fp, "video_stream_mode=%u\n", (unsigned)app->prefs.video_stream_mode);
     fprintf(fp, "video_bitrate=%u\n", (unsigned)(app->prefs.video_bitrate_k ? app->prefs.video_bitrate_k : 8000));

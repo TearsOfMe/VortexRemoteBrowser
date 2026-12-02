@@ -3176,7 +3176,7 @@ class AmigaClientSession:
 
         self.soft_scroll: bool = True
         self.pause_bg_media: bool = False
-        self.ext_play_auto_youtube: bool = True
+        self.ext_play_auto_youtube: bool = False
         self._last_ext_play_time: float = 0.0
         self.last_hover_url: Optional[str] = None
         self.last_hover_time: float = 0.0
@@ -11106,7 +11106,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--width", type=int, default=1920, help="Initial browser width (default: 1920 Full HD)")
     parser.add_argument("--height", type=int, default=1080, help="Initial browser height (default: 1080 Full HD)")
     parser.add_argument("--format", choices=["argb32", "rgb565", "yuv420p", "yuv"], default="yuv420p", help="Wire pixel format (default: yuv420p — GPU-native YUV, lowest bandwidth)")
-    parser.add_argument("--fps", type=int, default=25, help="Max target FPS (default: 25)")
+    parser.add_argument("--fps", type=int, default=60, help="Max target FPS (default: 60)")
     parser.add_argument("--url", default="", help="Optional initial URL (default: built-in Amiga portal)")
     parser.add_argument("--browser-bin", default=None, help="Explicit path to Chromium or Ungoogled-Chromium executable")
     parser.add_argument("--codec", choices=["auto", "jpeg", "lz4", "h264"], default="auto", help="Streaming codec (default: auto)")
