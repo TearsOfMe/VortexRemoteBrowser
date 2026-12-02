@@ -5316,20 +5316,18 @@ class AmigaClientSession:
                         }
                     }, true);
 
-                    window.addEventListener('scroll', (ev) => {
-                        if (_popupEl && ev.target !== _popupEl && !(_popupEl.contains && _popupEl.contains(ev.target))) {
-                            _closeSelectPopup();
-                        }
-                    }, true);
-                    window.addEventListener('resize', _closeSelectPopup);
-                }
-
-                // In-DOM <input type="date"> calendar picker for headless Chromium screencast
-                // (Chromium's native OS date picker flickers and ignores CDP mouse clicks)
+                // In-DOM <input type="date|datetime-local|month|time"> picker for headless Chromium screencast
+                // (Chromium's native OS date/time popups flicker and ignore CDP mouse clicks)
                 if (!window.__vortexDateOverlayInstalled) {
                     window.__vortexDateOverlayInstalled = true;
                     let _activeDateInput = null;
                     let _datePopupEl = null;
+
+                    const _isPickerInput = (node) => {
+                        if (!node || node.tagName !== 'INPUT') return false;
+                        const t = (node.type || '').toLowerCase();
+                        return (t === 'date' || t === 'datetime-local' || t === 'month' || t === 'time');
+                    };
 
                     const _isDarkColDate = (rgbStr) => {
                         const m = String(rgbStr || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?/);
@@ -5340,10 +5338,22 @@ class AmigaClientSession:
 
                     const _pad2 = (n) => (n < 10 ? '0' + n : '' + n);
                     const _fmtDate = (y, m0, d) => y + '-' + _pad2(m0 + 1) + '-' + _pad2(d);
-                    const _parseYMD = (s) => {
-                        const m = String(s || '').match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
-                        if (!m) return null;
-                        return { y: +m[1], m0: (+m[2]) - 1, d: +m[3] };
+                    const _fmtMonth = (y, m0) => y + '-' + _pad2(m0 + 1);
+                    const _fmtTime = (hh, mm) => _pad2(hh) + ':' + _pad2(mm);
+                    const _parseTemporal = (s) => {
+                        const str = String(s || '');
+                        const mDT = str.match(/^(\\d{4})-(\\d{2})-(\\d{2})(?:[T ](\\d{2}):(\\d{2}))?/);
+                        if (mDT) {
+                            return { y: +mDT[1], m0: (+mDT[2]) - 1, d: +mDT[3], hh: mDT[4] !== undefined ? +mDT[4] : 12, mm: mDT[5] !== undefined ? +mDT[5] : 0 };
+                        }
+                        const mM = str.match(/^(\\d{4})-(\\d{2})$/);
+                        if (mM) return { y: +mM[1], m0: (+mM[2]) - 1, d: 1, hh: 12, mm: 0 };
+                        const mT = str.match(/^(\\d{2}):(\\d{2})/);
+                        if (mT) {
+                            const n = new Date();
+                            return { y: n.getFullYear(), m0: n.getMonth(), d: n.getDate(), hh: +mT[1], mm: +mT[2] };
+                        }
+                        return null;
                     };
 
                     const _closeDatePopup = () => {
@@ -5354,7 +5364,7 @@ class AmigaClientSession:
                         _activeDateInput = null;
                     };
 
-                    const _commitDate = (inp, valStr) => {
+                    const _writeDateValue = (inp, valStr, closeAfter) => {
                         if (!inp || inp.disabled || inp.readOnly) return;
                         try {
                             const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
@@ -5365,7 +5375,7 @@ class AmigaClientSession:
                         }
                         try { inp.dispatchEvent(new Event('input', { bubbles: true, composed: true })); } catch (e) {}
                         try { inp.dispatchEvent(new Event('change', { bubbles: true, composed: true })); } catch (e) {}
-                        _closeDatePopup();
+                        if (closeAfter) _closeDatePopup();
                     };
 
                     const _openDatePopup = (inp) => {
@@ -5379,6 +5389,7 @@ class AmigaClientSession:
                         const rect = inp.getBoundingClientRect();
                         if (rect.width <= 0 && rect.height <= 0) return;
 
+                        const itype = (inp.type || 'date').toLowerCase();
                         const cs = window.getComputedStyle ? window.getComputedStyle(inp) : null;
                         const bodyCs = (document.body && window.getComputedStyle) ? window.getComputedStyle(document.body) : null;
                         const dark = _isDarkColDate(cs && cs.backgroundColor) || _isDarkColDate(bodyCs && bodyCs.backgroundColor);
@@ -5393,9 +5404,12 @@ class AmigaClientSession:
                         const todayBg = dark ? '#1e3a5f' : '#dbeafe';
 
                         const now = new Date();
-                        const parsed = _parseYMD(inp.value);
+                        const parsed = _parseTemporal(inp.value);
                         let viewYear = parsed ? parsed.y : now.getFullYear();
                         let viewMonth = parsed ? parsed.m0 : now.getMonth();
+                        let selDateStr = parsed ? _fmtDate(parsed.y, parsed.m0, parsed.d) : _fmtDate(now.getFullYear(), now.getMonth(), now.getDate());
+                        let selHour = parsed ? parsed.hh : now.getHours();
+                        let selMin = parsed ? parsed.mm : now.getMinutes();
                         let showYears = false;
 
                         const minVal = inp.min || '';
@@ -5405,6 +5419,9 @@ class AmigaClientSession:
                         const monthNames = isDe
                             ? ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']
                             : ['January','February','March','April','May','June','July','August','September','October','November','December'];
+                        const monthShort = isDe
+                            ? ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez']
+                            : ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
                         const dayNames = isDe
                             ? ['Mo','Di','Mi','Do','Fr','Sa','So']
                             : ['Mo','Tu','We','Th','Fr','Sa','Su'];
@@ -5415,7 +5432,7 @@ class AmigaClientSession:
                             'position:fixed !important;' +
                             'z-index:2147483647 !important;' +
                             'box-sizing:border-box !important;' +
-                            'width:272px !important;' +
+                            'width:' + (itype === 'time' ? '210px' : '276px') + ' !important;' +
                             'background:' + bg + ' !important;' +
                             'color:' + fg + ' !important;' +
                             'border:1px solid ' + borderCol + ' !important;' +
@@ -5432,50 +5449,95 @@ class AmigaClientSession:
                             ev.stopPropagation();
                         });
 
+                        const mkBtn = (txt, title, fn, extraCss) => {
+                            const b = document.createElement('button');
+                            b.type = 'button';
+                            b.textContent = txt;
+                            if (title) b.title = title;
+                            b.style.cssText =
+                                'border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
+                                'border-radius:5px;cursor:pointer;font-size:12px;font-weight:600;padding:4px 8px;' + (extraCss || '');
+                            b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
+                            return b;
+                        };
+
+                        const appendTimeControls = (parent, liveCommit) => {
+                            const tRow = document.createElement('div');
+                            tRow.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid ' + borderCol + ';';
+
+                            const lbl = document.createElement('span');
+                            lbl.textContent = isDe ? 'Zeit:' : 'Time:';
+                            lbl.style.cssText = 'font-size:12px;font-weight:600;color:' + mutedFg + ';';
+                            tRow.appendChild(lbl);
+
+                            const syncTime = () => {
+                                if (itype === 'datetime-local') {
+                                    _writeDateValue(inp, selDateStr + 'T' + _fmtTime(selHour, selMin), false);
+                                } else if (itype === 'time') {
+                                    _writeDateValue(inp, _fmtTime(selHour, selMin), false);
+                                }
+                                render();
+                            };
+
+                            tRow.appendChild(mkBtn('−', '-1h', () => { selHour = (selHour + 23) % 24; syncTime(); }, 'width:24px;height:24px;padding:0;'));
+                            const hSpan = document.createElement('span');
+                            hSpan.textContent = _pad2(selHour);
+                            hSpan.style.cssText = 'min-width:24px;text-align:center;font-weight:700;font-size:14px;';
+                            tRow.appendChild(hSpan);
+                            tRow.appendChild(mkBtn('+', '+1h', () => { selHour = (selHour + 1) % 24; syncTime(); }, 'width:24px;height:24px;padding:0;'));
+
+                            const colon = document.createElement('span');
+                            colon.textContent = ':';
+                            colon.style.cssText = 'font-weight:700;font-size:14px;';
+                            tRow.appendChild(colon);
+
+                            tRow.appendChild(mkBtn('−', '-1m', () => { selMin = (selMin + 59) % 60; syncTime(); }, 'width:24px;height:24px;padding:0;'));
+                            const mSpan = document.createElement('span');
+                            mSpan.textContent = _pad2(selMin);
+                            mSpan.style.cssText = 'min-width:24px;text-align:center;font-weight:700;font-size:14px;';
+                            tRow.appendChild(mSpan);
+                            tRow.appendChild(mkBtn('+', '+1m', () => { selMin = (selMin + 1) % 60; syncTime(); }, 'width:24px;height:24px;padding:0;'));
+
+                            parent.appendChild(tRow);
+                        };
+
                         const render = () => {
                             popup.innerHTML = '';
 
-                            // Header
-                            const hdr = document.createElement('div');
-                            hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:8px;';
+                            if (itype !== 'time') {
+                                const hdr = document.createElement('div');
+                                hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:8px;';
 
-                            const mkNavBtn = (txt, title, fn) => {
-                                const b = document.createElement('button');
-                                b.type = 'button';
-                                b.textContent = txt;
-                                b.title = title;
-                                b.style.cssText =
-                                    'border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
-                                    'border-radius:5px;width:28px;height:26px;cursor:pointer;font-size:14px;font-weight:700;padding:0;line-height:1;';
-                                b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
-                                return b;
-                            };
+                                const titleBtn = document.createElement('button');
+                                titleBtn.type = 'button';
+                                titleBtn.textContent = (itype === 'month' ? ('' + viewYear) : (monthNames[viewMonth] + ' ' + viewYear)) + (showYears ? ' ▲' : ' ▼');
+                                titleBtn.style.cssText =
+                                    'flex:1;border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
+                                    'border-radius:5px;height:26px;cursor:pointer;font-size:13px;font-weight:600;padding:0 6px;';
+                                titleBtn.addEventListener('click', (ev) => {
+                                    ev.preventDefault(); ev.stopPropagation();
+                                    showYears = !showYears;
+                                    render();
+                                });
 
-                            const titleBtn = document.createElement('button');
-                            titleBtn.type = 'button';
-                            titleBtn.textContent = monthNames[viewMonth] + ' ' + viewYear + (showYears ? ' ▲' : ' ▼');
-                            titleBtn.style.cssText =
-                                'flex:1;border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
-                                'border-radius:5px;height:26px;cursor:pointer;font-size:13px;font-weight:600;padding:0 6px;';
-                            titleBtn.addEventListener('click', (ev) => {
-                                ev.preventDefault(); ev.stopPropagation();
-                                showYears = !showYears;
-                                render();
-                            });
+                                hdr.appendChild(mkBtn('«', '-1 Year', () => { viewYear--; render(); }, 'width:28px;height:26px;padding:0;font-size:14px;'));
+                                if (itype !== 'month') {
+                                    hdr.appendChild(mkBtn('‹', '-1 Month', () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); }, 'width:28px;height:26px;padding:0;font-size:14px;'));
+                                }
+                                hdr.appendChild(titleBtn);
+                                if (itype !== 'month') {
+                                    hdr.appendChild(mkBtn('›', '+1 Month', () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); }, 'width:28px;height:26px;padding:0;font-size:14px;'));
+                                }
+                                hdr.appendChild(mkBtn('»', '+1 Year', () => { viewYear++; render(); }, 'width:28px;height:26px;padding:0;font-size:14px;'));
+                                popup.appendChild(hdr);
+                            }
 
-                            hdr.appendChild(mkNavBtn('«', '-1 Year', () => { viewYear--; render(); }));
-                            hdr.appendChild(mkNavBtn('‹', '-1 Month', () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); }));
-                            hdr.appendChild(titleBtn);
-                            hdr.appendChild(mkNavBtn('›', '+1 Month', () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); }));
-                            hdr.appendChild(mkNavBtn('»', '+1 Year', () => { viewYear++; render(); }));
-                            popup.appendChild(hdr);
-
-                            if (showYears) {
-                                // Scrollable year picker (1900 .. currentYear + 15)
+                            if (itype === 'time') {
+                                appendTimeControls(popup, true);
+                            } else if (showYears) {
                                 const yList = document.createElement('div');
                                 yList.setAttribute('data-vortex-select-popup', '1');
-                                yList.style.cssText =
-                                    'display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-height:200px;overflow-y:auto;padding:2px;';
+                                yList.style.cssText = 'display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-height:200px;overflow-y:auto;padding:2px;';
                                 const maxY = Math.max(now.getFullYear() + 15, viewYear + 10);
                                 let activeYearBtn = null;
                                 for (let y = 1900; y <= maxY; y++) {
@@ -5500,8 +5562,27 @@ class AmigaClientSession:
                                 if (activeYearBtn) {
                                     setTimeout(() => { try { activeYearBtn.scrollIntoView({ block: 'center' }); } catch (e) {} }, 0);
                                 }
+                            } else if (itype === 'month') {
+                                const mGrid = document.createElement('div');
+                                mGrid.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;';
+                                for (let m0 = 0; m0 < 12; m0++) {
+                                    const ms = _fmtMonth(viewYear, m0);
+                                    const isSel = (inp.value === ms);
+                                    const mb = document.createElement('button');
+                                    mb.type = 'button';
+                                    mb.textContent = monthShort[m0];
+                                    mb.style.cssText =
+                                        'border:none;border-radius:5px;padding:8px 4px;cursor:pointer;font-size:13px;' +
+                                        'background:' + (isSel ? hiBg : btnBg) + ';color:' + (isSel ? hiFg : fg) + ';' +
+                                        'font-weight:' + (isSel ? '700' : '500') + ';';
+                                    mb.addEventListener('click', (ev) => {
+                                        ev.preventDefault(); ev.stopPropagation();
+                                        _writeDateValue(inp, ms, true);
+                                    });
+                                    mGrid.appendChild(mb);
+                                }
+                                popup.appendChild(mGrid);
                             } else {
-                                // Weekday headers
                                 const grid = document.createElement('div');
                                 grid.style.cssText = 'display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;';
                                 for (const dn of dayNames) {
@@ -5511,11 +5592,11 @@ class AmigaClientSession:
                                     grid.appendChild(dh);
                                 }
 
-                                const firstDow = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7; // Monday = 0
+                                const firstDow = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7;
                                 const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
                                 const daysInPrev = new Date(viewYear, viewMonth, 0).getDate();
                                 const todayStr = _fmtDate(now.getFullYear(), now.getMonth(), now.getDate());
-                                const selStr = inp.value || '';
+                                const activeDayStr = (itype === 'datetime-local') ? selDateStr : (inp.value || '');
 
                                 for (let i = 0; i < 42; i++) {
                                     let cy = viewYear, cm = viewMonth, cd = 1, inMonth = true;
@@ -5533,8 +5614,10 @@ class AmigaClientSession:
                                         cd = i - firstDow + 1;
                                     }
                                     const ds = _fmtDate(cy, cm, cd);
-                                    const disabled = (minVal && ds < minVal) || (maxVal && ds > maxVal);
-                                    const isSel = (ds === selStr);
+                                    const minCmp = minVal ? minVal.slice(0, 10) : '';
+                                    const maxCmp = maxVal ? maxVal.slice(0, 10) : '';
+                                    const disabled = (minCmp && ds < minCmp) || (maxCmp && ds > maxCmp);
+                                    const isSel = (ds === activeDayStr);
                                     const isToday = (ds === todayStr);
 
                                     const cell = document.createElement('button');
@@ -5553,29 +5636,49 @@ class AmigaClientSession:
                                         cell.addEventListener('mouseleave', () => { if (!isSel) cell.style.background = isToday ? todayBg : 'transparent'; });
                                         cell.addEventListener('click', (ev) => {
                                             ev.preventDefault(); ev.stopPropagation();
-                                            _commitDate(inp, ds);
+                                            if (itype === 'datetime-local') {
+                                                selDateStr = ds;
+                                                viewYear = cy;
+                                                viewMonth = cm;
+                                                _writeDateValue(inp, selDateStr + 'T' + _fmtTime(selHour, selMin), false);
+                                                render();
+                                            } else {
+                                                _writeDateValue(inp, ds, true);
+                                            }
                                         });
                                     }
                                     grid.appendChild(cell);
                                 }
                                 popup.appendChild(grid);
+
+                                if (itype === 'datetime-local') {
+                                    appendTimeControls(popup, true);
+                                }
                             }
 
-                            // Footer
                             const ftr = document.createElement('div');
-                            ftr.style.cssText = 'display:flex;justify-content:space-between;margin-top:8px;padding-top:6px;border-top:1px solid ' + borderCol + ';';
-                            const mkFtrBtn = (txt, fn) => {
-                                const b = document.createElement('button');
-                                b.type = 'button';
-                                b.textContent = txt;
-                                b.style.cssText =
-                                    'border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
-                                    'border-radius:5px;padding:4px 10px;cursor:pointer;font-size:12px;font-weight:600;';
-                                b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
-                                return b;
-                            };
-                            ftr.appendChild(mkFtrBtn(isDe ? 'Löschen' : 'Clear', () => _commitDate(inp, '')));
-                            ftr.appendChild(mkFtrBtn(isDe ? 'Heute' : 'Today', () => _commitDate(inp, _fmtDate(now.getFullYear(), now.getMonth(), now.getDate()))));
+                            ftr.style.cssText = 'display:flex;justify-content:space-between;gap:6px;margin-top:8px;padding-top:6px;border-top:1px solid ' + borderCol + ';';
+                            ftr.appendChild(mkBtn(isDe ? 'Löschen' : 'Clear', '', () => _writeDateValue(inp, '', true)));
+                            if (itype === 'datetime-local') {
+                                ftr.appendChild(mkBtn(isDe ? 'Jetzt' : 'Now', '', () => {
+                                    const n2 = new Date();
+                                    selDateStr = _fmtDate(n2.getFullYear(), n2.getMonth(), n2.getDate());
+                                    selHour = n2.getHours();
+                                    selMin = n2.getMinutes();
+                                    _writeDateValue(inp, selDateStr + 'T' + _fmtTime(selHour, selMin), true);
+                                }));
+                                ftr.appendChild(mkBtn('OK', '', () => {
+                                    _writeDateValue(inp, selDateStr + 'T' + _fmtTime(selHour, selMin), true);
+                                }, 'background:' + hiBg + ';color:' + hiFg + ';border-color:' + hiBg + ';'));
+                            } else if (itype === 'time') {
+                                ftr.appendChild(mkBtn('OK', '', () => {
+                                    _writeDateValue(inp, _fmtTime(selHour, selMin), true);
+                                }, 'background:' + hiBg + ';color:' + hiFg + ';border-color:' + hiBg + ';'));
+                            } else if (itype === 'month') {
+                                ftr.appendChild(mkBtn(isDe ? 'Diesen Monat' : 'This Month', '', () => _writeDateValue(inp, _fmtMonth(now.getFullYear(), now.getMonth()), true)));
+                            } else {
+                                ftr.appendChild(mkBtn(isDe ? 'Heute' : 'Today', '', () => _writeDateValue(inp, _fmtDate(now.getFullYear(), now.getMonth(), now.getDate()), true)));
+                            }
                             popup.appendChild(ftr);
                         };
 
@@ -5601,17 +5704,16 @@ class AmigaClientSession:
                     const _findDateInput = (ev) => {
                         const path = (typeof ev.composedPath === 'function') ? ev.composedPath() : [ev.target];
                         for (const node of path) {
-                            if (node && node.tagName === 'INPUT' && node.type === 'date') return node;
+                            if (_isPickerInput(node)) return node;
                         }
                         return null;
                     };
 
-                    // Override native showPicker() on <input type="date"> so JS calls also use our in-DOM calendar
                     try {
                         if (window.HTMLInputElement && HTMLInputElement.prototype.showPicker) {
                             const origShowPicker = HTMLInputElement.prototype.showPicker;
                             HTMLInputElement.prototype.showPicker = function() {
-                                if (this && this.type === 'date') {
+                                if (_isPickerInput(this)) {
                                     _openDatePopup(this);
                                     return;
                                 }
@@ -5626,13 +5728,11 @@ class AmigaClientSession:
                         const inp = _findDateInput(ev);
                         if (inp && !inp.disabled && !inp.readOnly) {
                             const r = inp.getBoundingClientRect();
-                            // Prevent Chromium's flickering native OS calendar popup when clicking the calendar icon
                             if (ev.clientX >= r.right - 38) {
                                 ev.preventDefault();
                                 try { inp.focus(); } catch (e) {}
                                 _openDatePopup(inp);
                             } else if (_activeDateInput !== inp) {
-                                // Clicking the date digits still allows keyboard typing, and opens our calendar below
                                 _openDatePopup(inp);
                             }
                         } else if (_datePopupEl) {
