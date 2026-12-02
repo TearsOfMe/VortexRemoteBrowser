@@ -580,9 +580,9 @@ BOOL net_handle_incoming(VortexApp *app)
                     ASL_FileRequest,
                     ASLFR_Window,        app->win,
                     ASLFR_SleepWindow,   TRUE,
-                    ASLFR_TitleText,     "VortexRemoteBrowser: Datei zum Hochladen waehlen...",
-                    ASLFR_PositiveText,  "Auswaehlen",
-                    ASLFR_NegativeText,  "Abbrechen",
+                    ASLFR_TitleText,     (Tag)GetVString(MSG_NET_UPLOAD_TITLE),
+                    ASLFR_PositiveText,  (Tag)GetVString(MSG_NET_UPLOAD_POS),
+                    ASLFR_NegativeText,  (Tag)GetVString(MSG_GEN_CANCEL),
                     ASLFR_DoSaveMode,    FALSE,
                     ASLFR_RejectIcons,   TRUE,
                     ASLFR_InitialDrawer, (Tag)init_drawer,
@@ -613,7 +613,7 @@ BOOL net_handle_incoming(VortexApp *app)
                 resp->file_size = 0;
                 resp->accepted  = 0;
                 send_all(app->sock_fd, resp_buf, sizeof(resp_buf));
-                app_set_status("Datei-Upload abgebrochen.");
+                app_set_status("%s", GetVString(MSG_NET_UPLOAD_CANCELLED));
             } else {
                 BPTR fh = IDOS->Open(chosen_path, MODE_OLDFILE);
                 if (!fh) {
@@ -626,7 +626,7 @@ BOOL net_handle_incoming(VortexApp *app)
                     resp->file_size = 0;
                     resp->accepted  = 0;
                     send_all(app->sock_fd, resp_buf, sizeof(resp_buf));
-                    app_set_status("Fehler beim Oeffnen von: %s", chosen_file);
+                    app_set_status(GetVString(MSG_NET_UPLOAD_OPEN_ERR), chosen_file);
                 } else {
                     int64 fsize64 = IDOS->GetFileSize(fh);
                     uint32_t fsize = (uint32_t)fsize64;
@@ -646,7 +646,7 @@ BOOL net_handle_incoming(VortexApp *app)
                         return FALSE;
                     }
 
-                    app_set_status("Lade hoch: %s (%u KB)...", chosen_file, (unsigned)(fsize / 1024));
+                    app_set_status(GetVString(MSG_NET_UPLOADING), chosen_file, (unsigned)(fsize / 1024));
 
                     /* Stream chunks to server */
                     const uint32_t chunk_buf_size = 64 * 1024;
@@ -683,7 +683,7 @@ BOOL net_handle_incoming(VortexApp *app)
 
                     free(chunk_buf);
                     IDOS->Close(fh);
-                    app_set_status("Datei hochgeladen: %s (%u KB)", chosen_file, (unsigned)(sent_total / 1024));
+                    app_set_status(GetVString(MSG_NET_UPLOADED), chosen_file, (unsigned)(sent_total / 1024));
                 }
             }
             break;
@@ -711,15 +711,15 @@ BOOL net_handle_incoming(VortexApp *app)
                     struct EasyStruct es = {
                         sizeof(struct EasyStruct),
                         0,
-                        "Passwort speichern",
-                        "Moechten Sie das Passwort fuer\n'%s' (Benutzer: %s)\nim sicheren Passwort-Manager speichern?",
-                        "Speichern|Nicht jetzt"
+                        (STRPTR)GetVString(MSG_NET_SAVE_PW_TITLE),
+                        (STRPTR)GetVString(MSG_NET_SAVE_PW_BODY),
+                        (STRPTR)GetVString(MSG_NET_SAVE_PW_BTNS)
                     };
                     struct Window *target_win = app->win;
                     LONG res = IIntuition->EasyRequest(target_win, &es, NULL, pw_save.url, pw_save.username);
                     if (res == 1) {
                         if (passwords_add_or_update(app, pw_save.url, pw_save.username, pw_save.password, NULL)) {
-                            app_set_status("Passwort fuer '%s' gespeichert.", pw_save.username);
+                            app_set_status(GetVString(MSG_NET_PW_SAVED), pw_save.username);
                         }
                     }
                 }

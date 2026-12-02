@@ -4597,6 +4597,23 @@ class AmigaClientSession:
                 } catch (e) {}
                 """ + getattr(self, "_discord_preload_js", "") + """
 
+                // Disable File System Access save/directory pickers so web editors (e.g. WordCraft, Photopea)
+                // fall back to standard <a download> blob downloads handled by the Amiga Download Manager.
+                try {
+                    if ('showSaveFilePicker' in window) {
+                        try { delete window.showSaveFilePicker; } catch (e) {}
+                        if ('showSaveFilePicker' in window) {
+                            Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true, writable: true });
+                        }
+                    }
+                    if ('showDirectoryPicker' in window) {
+                        try { delete window.showDirectoryPicker; } catch (e) {}
+                        if ('showDirectoryPicker' in window) {
+                            Object.defineProperty(window, 'showDirectoryPicker', { value: undefined, configurable: true, writable: true });
+                        }
+                    }
+                } catch (e) {}
+
                 // Media & YouTube Performance Turbo (H.264 only, block 60fps & VP9/AV1, disable Ambient Mode)
                 try {
                     const origCanPlayType = HTMLMediaElement.prototype.canPlayType;
@@ -7296,11 +7313,14 @@ class AmigaClientSession:
                                     return true;
                                 }
 
-                                // 2. Contains file input
-                                let finp = elem.querySelector ? elem.querySelector('input[type="file"]') : null;
-                                if (finp) {
-                                    finp.click();
-                                    return true;
+                                // 2. Direct small button/label wrapping a file input (never match toolbars or save buttons)
+                                const tag2 = (elem.tagName || '').toUpperCase();
+                                if (tag2 === 'LABEL' || tag2 === 'BUTTON' || tag2 === 'SPAN') {
+                                    let finp = elem.querySelector ? elem.querySelector('input[type="file"]') : null;
+                                    if (finp && elem.children.length <= 2) {
+                                        finp.click();
+                                        return true;
+                                    }
                                 }
 
                                 // 3. Label pointing to file input
