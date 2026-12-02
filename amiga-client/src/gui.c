@@ -5642,17 +5642,11 @@ void gui_launch_external_player(VortexApp *app, const char *video_url)
         IDOS->UnLock(lock);
     } else {
         static const char * const fallbacks[] = {
-            "Work2:VideoVortex/Data/V-MPlayer/V-MPlayer",
-            "Work:VideoVortex/Data/V-MPlayer/V-MPlayer",
-            "PROGDIR:../VideoVortex/Data/V-MPlayer/V-MPlayer",
             "APPDIR:V-MPlayer",
-            "Work2:VideoVortex/Data/playerintern",
-            "Work2:VideoVortex/Data/MPlayer/MPlayer",
             "APPDIR:MPlayer",
             "APPDIR:MickJT-MPlayer",
             "APPDIR:Emotion",
-            "C:V-MPlayer",
-            "C:MPlayer",
+            "APPDIR:ffplay",
             NULL
         };
         for (int i = 0; fallbacks[i] != NULL; i++) {
@@ -5660,13 +5654,6 @@ void gui_launch_external_player(VortexApp *app, const char *video_url)
             if (flock) {
                 IDOS->UnLock(flock);
                 snprintf(resolved_tpl, sizeof(resolved_tpl), "%s \"%%s\"", fallbacks[i]);
-                /* Auto-repair stale ENV:AppDir/V-mplayer if we found V-MPlayer on Work2: */
-                if (i == 0) {
-                    FILE *af = fopen("ENV:AppDir/V-mplayer", "w");
-                    if (af) { fputs("WORK2:VideoVortex/Data/V-MPlayer", af); fclose(af); }
-                    FILE *afa = fopen("ENVARC:AppDir/V-mplayer", "w");
-                    if (afa) { fputs("WORK2:VideoVortex/Data/V-MPlayer", afa); fclose(afa); }
-                }
                 break;
             }
         }
