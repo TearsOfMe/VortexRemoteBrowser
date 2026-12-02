@@ -5434,23 +5434,35 @@ class AmigaClientSession:
                             ? ['Mo','Di','Mi','Do','Fr','Sa','So']
                             : ['Mo','Tu','We','Th','Fr','Sa','Su'];
 
-                        const popup = document.createElement('div');
-                        popup.setAttribute('data-vortex-select-popup', '1');
-                        popup.style.cssText =
+                        const host = document.createElement('div');
+                        host.setAttribute('data-vortex-select-popup', '1');
+                        host.style.cssText =
+                            'all:initial !important;' +
                             'position:fixed !important;' +
                             'z-index:2147483647 !important;' +
-                            'box-sizing:border-box !important;' +
-                            'width:' + (itype === 'time' ? '210px' : '276px') + ' !important;' +
-                            'background:' + bg + ' !important;' +
-                            'color:' + fg + ' !important;' +
-                            'border:1px solid ' + borderCol + ' !important;' +
-                            'border-radius:8px !important;' +
-                            'box-shadow:0 10px 28px rgba(0,0,0,0.38) !important;' +
-                            'padding:10px !important;' +
-                            'font-family:system-ui,-apple-system,sans-serif !important;' +
-                            'font-size:13px !important;' +
-                            'user-select:none !important;' +
+                            'display:block !important;' +
                             'pointer-events:auto !important;';
+                        const shadow = host.attachShadow({ mode: 'open' });
+                        const st = document.createElement('style');
+                        st.textContent =
+                            '*, *::before, *::after { box-sizing: border-box; margin: 0; font-family: system-ui, -apple-system, sans-serif; }' +
+                            'button { appearance: none; -webkit-appearance: none; min-width: 0; max-width: 100%; line-height: 1.2; text-align: center; }';
+                        shadow.appendChild(st);
+
+                        const popup = document.createElement('div');
+                        popup.style.cssText =
+                            'box-sizing:border-box;' +
+                            'width:' + (itype === 'time' ? '220px' : '284px') + ';' +
+                            'background:' + bg + ';' +
+                            'color:' + fg + ';' +
+                            'border:1px solid ' + borderCol + ';' +
+                            'border-radius:8px;' +
+                            'box-shadow:0 10px 28px rgba(0,0,0,0.38);' +
+                            'padding:10px;' +
+                            'font-size:13px;' +
+                            'user-select:none;' +
+                            'overflow:hidden;';
+                        shadow.appendChild(popup);
 
                         popup.addEventListener('mousedown', (ev) => {
                             ev.preventDefault();
@@ -5691,22 +5703,22 @@ class AmigaClientSession:
                         };
 
                         render();
-                        (document.body || document.documentElement).appendChild(popup);
+                        (document.body || document.documentElement).appendChild(host);
 
                         const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
                         const vh = window.innerHeight || document.documentElement.clientHeight || 768;
-                        const popRect = popup.getBoundingClientRect();
+                        const popRect = host.getBoundingClientRect();
                         let left = Math.round(rect.left);
                         if (left + popRect.width > vw - 8) left = Math.max(8, Math.round(vw - popRect.width - 8));
                         if (left < 8) left = 8;
                         const openAbove = (vh - rect.bottom - 8) < popRect.height && rect.top > (vh - rect.bottom);
                         let top = openAbove ? Math.max(8, Math.round(rect.top - popRect.height - 4)) : Math.round(rect.bottom + 4);
                         if (top + popRect.height > vh - 8) top = Math.max(8, Math.round(vh - popRect.height - 8));
-                        popup.style.left = left + 'px';
-                        popup.style.top = top + 'px';
+                        host.style.left = left + 'px';
+                        host.style.top = top + 'px';
 
                         _activeDateInput = inp;
-                        _datePopupEl = popup;
+                        _datePopupEl = host;
                     };
 
                     const _findDateInput = (ev) => {
@@ -5730,9 +5742,17 @@ class AmigaClientSession:
                         }
                     } catch (e) {}
 
+                    const _isInDatePopup = (ev) => {
+                        if (!_datePopupEl) return false;
+                        if (typeof ev.composedPath === 'function') {
+                            return ev.composedPath().includes(_datePopupEl);
+                        }
+                        return _datePopupEl.contains(ev.target);
+                    };
+
                     document.addEventListener('mousedown', (ev) => {
                         if (ev.button !== 0) return;
-                        if (_datePopupEl && _datePopupEl.contains(ev.target)) return;
+                        if (_isInDatePopup(ev)) return;
                         const inp = _findDateInput(ev);
                         if (inp && !inp.disabled && !inp.readOnly) {
                             const r = inp.getBoundingClientRect();
@@ -5749,7 +5769,7 @@ class AmigaClientSession:
                     }, true);
 
                     document.addEventListener('click', (ev) => {
-                        if (_datePopupEl && _datePopupEl.contains(ev.target)) return;
+                        if (_isInDatePopup(ev)) return;
                         const inp = _findDateInput(ev);
                         if (inp) {
                             const r = inp.getBoundingClientRect();
@@ -8178,6 +8198,11 @@ class AmigaClientSession:
                     await self._safe_eval(
                         """([x, y, dy]) => {
                             let el = document.elementFromPoint(x, y);
+                            while (el && el.shadowRoot && el.shadowRoot.elementFromPoint) {
+                                const inner = el.shadowRoot.elementFromPoint(x, y);
+                                if (!inner || inner === el) break;
+                                el = inner;
+                            }
                             while (el && el !== document.body && el !== document.documentElement) {
                                 if (el.hasAttribute && el.hasAttribute('data-vortex-select-popup')) {
                                     el.scrollTop += dy;
