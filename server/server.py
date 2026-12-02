@@ -4800,7 +4800,7 @@ class AmigaClientSession:
                             this.isDragging = true;
 
                             let el = document.elementFromPoint(this.startX, this.startY);
-                            if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable || el.tagName === 'IFRAME' || el.shadowRoot)) return;
+                            if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.tagName === 'IFRAME' || el.shadowRoot || (el.closest && el.closest('[data-vortex-select-popup]')))) return;
 
                             let r1 = document.caretRangeFromPoint ? document.caretRangeFromPoint(this.startX, this.startY) : null;
                             let r2 = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -5055,6 +5055,273 @@ class AmigaClientSession:
                             } catch (e) {}
                         }
                     };
+                }
+
+                // In-DOM <select> dropdown overlay for headless Chromium screencast
+                // (Chromium's native OS <select> popup renders outside the compositor surface and is invisible in CDP screencast)
+                if (!window.__vortexSelectOverlayInstalled) {
+                    window.__vortexSelectOverlayInstalled = true;
+                    let _activeSelect = null;
+                    let _popupEl = null;
+                    let _optRows = [];
+                    let _hiIdx = -1;
+                    let _typeBuf = '';
+                    let _typeTimer = 0;
+
+                    const _isDarkColor = (rgbStr) => {
+                        const m = String(rgbStr || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?/);
+                        if (!m) return false;
+                        if (m[4] !== undefined && parseFloat(m[4]) < 0.25) return false;
+                        const lum = 0.299 * (+m[1]) + 0.587 * (+m[2]) + 0.114 * (+m[3]);
+                        return lum < 128;
+                    };
+
+                    const _closeSelectPopup = () => {
+                        if (_popupEl && _popupEl.parentNode) {
+                            _popupEl.parentNode.removeChild(_popupEl);
+                        }
+                        _popupEl = null;
+                        _activeSelect = null;
+                        _optRows = [];
+                        _hiIdx = -1;
+                        _typeBuf = '';
+                        if (_typeTimer) { clearTimeout(_typeTimer); _typeTimer = 0; }
+                    };
+
+                    const _setHighlight = (idx, scrollIntoView) => {
+                        if (!_optRows.length) return;
+                        if (idx < 0) idx = 0;
+                        if (idx >= _optRows.length) idx = _optRows.length - 1;
+                        if (_hiIdx >= 0 && _hiIdx < _optRows.length) {
+                            const prev = _optRows[_hiIdx];
+                            prev.el.style.background = prev.selected ? prev.selBg : 'transparent';
+                            prev.el.style.color = prev.selected ? prev.selFg : prev.fg;
+                        }
+                        _hiIdx = idx;
+                        const cur = _optRows[_hiIdx];
+                        if (cur) {
+                            cur.el.style.background = cur.hiBg;
+                            cur.el.style.color = cur.hiFg;
+                            if (scrollIntoView) {
+                                try { cur.el.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+                            }
+                        }
+                    };
+
+                    const _commitOption = (sel, opt) => {
+                        if (!sel || !opt || opt.disabled) return;
+                        const prevIdx = sel.selectedIndex;
+                        try {
+                            const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+                            if (desc && desc.set) {
+                                desc.set.call(sel, opt.value);
+                            } else {
+                                sel.value = opt.value;
+                            }
+                        } catch (e) {
+                            try { sel.value = opt.value; } catch (e2) {}
+                        }
+                        try { sel.selectedIndex = opt.index; } catch (e) {}
+                        if (sel.selectedIndex !== prevIdx) {
+                            try { sel.dispatchEvent(new Event('input', { bubbles: true, composed: true })); } catch (e) {}
+                            try { sel.dispatchEvent(new Event('change', { bubbles: true, composed: true })); } catch (e) {}
+                        }
+                        _closeSelectPopup();
+                    };
+
+                    const _openSelectPopup = (sel) => {
+                        if (_activeSelect === sel && _popupEl) {
+                            _closeSelectPopup();
+                            return;
+                        }
+                        _closeSelectPopup();
+                        if (!sel || sel.disabled || sel.multiple || (sel.size && sel.size > 1)) return;
+
+                        const rect = sel.getBoundingClientRect();
+                        if (rect.width <= 0 && rect.height <= 0) return;
+
+                        const cs = window.getComputedStyle ? window.getComputedStyle(sel) : null;
+                        const bodyCs = (document.body && window.getComputedStyle) ? window.getComputedStyle(document.body) : null;
+                        const dark = _isDarkColor(cs && cs.backgroundColor) || _isDarkColor(bodyCs && bodyCs.backgroundColor);
+
+                        const bg = dark ? '#22262e' : '#ffffff';
+                        const fg = dark ? '#f1f5f9' : '#111827';
+                        const borderCol = dark ? '#4b5563' : '#9ca3af';
+                        const grpFg = dark ? '#9ca3af' : '#6b7280';
+                        const hiBg = '#2563eb';
+                        const hiFg = '#ffffff';
+                        const selBg = dark ? '#1e3a5f' : '#dbeafe';
+                        const selFg = dark ? '#ffffff' : '#1e3a8a';
+
+                        const popup = document.createElement('div');
+                        popup.setAttribute('data-vortex-select-popup', '1');
+                        const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+                        const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+                        const spaceBelow = vh - rect.bottom - 8;
+                        const spaceAbove = rect.top - 8;
+                        const openAbove = spaceBelow < 180 && spaceAbove > spaceBelow;
+                        const maxH = Math.max(120, Math.min(320, Math.floor((openAbove ? spaceAbove : spaceBelow))));
+                        const minW = Math.max(110, Math.min(vw - 16, Math.round(rect.width)));
+                        const maxW = Math.max(minW, Math.min(vw - 16, 420));
+
+                        popup.style.cssText =
+                            'position:fixed !important;' +
+                            'z-index:2147483647 !important;' +
+                            'box-sizing:border-box !important;' +
+                            'min-width:' + minW + 'px !important;' +
+                            'max-width:' + maxW + 'px !important;' +
+                            'max-height:' + maxH + 'px !important;' +
+                            'overflow-y:auto !important;' +
+                            'overflow-x:hidden !important;' +
+                            'background:' + bg + ' !important;' +
+                            'color:' + fg + ' !important;' +
+                            'border:1px solid ' + borderCol + ' !important;' +
+                            'border-radius:6px !important;' +
+                            'box-shadow:0 8px 24px rgba(0,0,0,0.35) !important;' +
+                            'padding:4px 0 !important;' +
+                            'margin:0 !important;' +
+                            'font-family:' + ((cs && cs.fontFamily) || 'system-ui, sans-serif') + ' !important;' +
+                            'font-size:' + ((cs && cs.fontSize) || '14px') + ' !important;' +
+                            'line-height:1.35 !important;' +
+                            'text-align:left !important;' +
+                            'user-select:none !important;' +
+                            'pointer-events:auto !important;';
+
+                        _optRows = [];
+                        let selectedRowIdx = -1;
+
+                        const appendOption = (opt, indented) => {
+                            if (opt.hidden) return;
+                            const row = document.createElement('div');
+                            const isSel = (opt.index === sel.selectedIndex);
+                            const isDis = Boolean(opt.disabled || (opt.parentElement && opt.parentElement.tagName === 'OPTGROUP' && opt.parentElement.disabled));
+                            row.textContent = opt.label || opt.textContent || opt.value || '';
+                            row.style.cssText =
+                                'padding:5px ' + (indented ? '20px' : '12px') + ' !important;' +
+                                'cursor:' + (isDis ? 'default' : 'pointer') + ' !important;' +
+                                'white-space:nowrap !important;' +
+                                'overflow:hidden !important;' +
+                                'text-overflow:ellipsis !important;' +
+                                'background:' + (isSel ? selBg : 'transparent') + ' !important;' +
+                                'color:' + (isDis ? grpFg : (isSel ? selFg : fg)) + ' !important;' +
+                                'font-weight:' + (isSel ? '600' : '400') + ' !important;' +
+                                'opacity:' + (isDis ? '0.55' : '1') + ' !important;';
+                            if (!isDis) {
+                                const rIdx = _optRows.length;
+                                _optRows.push({ el: row, opt: opt, selected: isSel, fg: fg, selBg: selBg, selFg: selFg, hiBg: hiBg, hiFg: hiFg });
+                                if (isSel) selectedRowIdx = rIdx;
+                                row.addEventListener('mouseenter', () => _setHighlight(rIdx, false));
+                                row.addEventListener('mousedown', (ev) => {
+                                    ev.preventDefault();
+                                    ev.stopPropagation();
+                                });
+                                row.addEventListener('click', (ev) => {
+                                    ev.preventDefault();
+                                    ev.stopPropagation();
+                                    _commitOption(sel, opt);
+                                });
+                            }
+                            popup.appendChild(row);
+                        };
+
+                        for (const child of Array.from(sel.children)) {
+                            if (child.tagName === 'OPTGROUP') {
+                                if (child.hidden) continue;
+                                const hdr = document.createElement('div');
+                                hdr.textContent = child.label || '';
+                                hdr.style.cssText =
+                                    'padding:5px 10px 3px 10px !important;' +
+                                    'font-size:12px !important;' +
+                                    'font-weight:700 !important;' +
+                                    'color:' + grpFg + ' !important;' +
+                                    'pointer-events:none !important;';
+                                popup.appendChild(hdr);
+                                for (const opt of Array.from(child.children)) {
+                                    if (opt.tagName === 'OPTION') appendOption(opt, true);
+                                }
+                            } else if (child.tagName === 'OPTION') {
+                                appendOption(child, false);
+                            }
+                        }
+
+                        if (!_optRows.length) return;
+
+                        (document.body || document.documentElement).appendChild(popup);
+                        const popRect = popup.getBoundingClientRect();
+                        let left = Math.round(rect.left);
+                        if (left + popRect.width > vw - 8) left = Math.max(8, Math.round(vw - popRect.width - 8));
+                        if (left < 8) left = 8;
+                        let top = openAbove ? Math.max(8, Math.round(rect.top - popRect.height - 2)) : Math.round(rect.bottom + 2);
+                        if (top + popRect.height > vh - 8) top = Math.max(8, Math.round(vh - popRect.height - 8));
+
+                        popup.style.left = left + 'px';
+                        popup.style.top = top + 'px';
+
+                        _activeSelect = sel;
+                        _popupEl = popup;
+                        if (selectedRowIdx >= 0) {
+                            _setHighlight(selectedRowIdx, true);
+                        } else {
+                            _setHighlight(0, false);
+                        }
+                    };
+
+                    const _findSelectTarget = (ev) => {
+                        const path = (typeof ev.composedPath === 'function') ? ev.composedPath() : [ev.target];
+                        for (const node of path) {
+                            if (node && node.tagName === 'SELECT') return node;
+                        }
+                        return null;
+                    };
+
+                    document.addEventListener('mousedown', (ev) => {
+                        if (ev.button !== 0) return;
+                        if (_popupEl && _popupEl.contains(ev.target)) return;
+                        const sel = _findSelectTarget(ev);
+                        if (sel && !sel.disabled && !sel.multiple && (!sel.size || sel.size <= 1)) {
+                            ev.preventDefault();
+                            try { sel.focus(); } catch (e) {}
+                            _openSelectPopup(sel);
+                        } else if (_popupEl) {
+                            _closeSelectPopup();
+                        }
+                    }, true);
+
+                    document.addEventListener('keydown', (ev) => {
+                        if (!_popupEl || !_activeSelect) return;
+                        if (ev.key === 'Escape') {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            _closeSelectPopup();
+                        } else if (ev.key === 'ArrowDown') {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            _setHighlight(_hiIdx + 1, true);
+                        } else if (ev.key === 'ArrowUp') {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            _setHighlight(_hiIdx - 1, true);
+                        } else if (ev.key === 'Enter' || ev.key === ' ') {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            if (_hiIdx >= 0 && _hiIdx < _optRows.length) {
+                                _commitOption(_activeSelect, _optRows[_hiIdx].opt);
+                            }
+                        } else if (ev.key && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+                            _typeBuf += ev.key.toLowerCase();
+                            if (_typeTimer) clearTimeout(_typeTimer);
+                            _typeTimer = setTimeout(() => { _typeBuf = ''; }, 700);
+                            const matchIdx = _optRows.findIndex(r => (r.el.textContent || '').trim().toLowerCase().startsWith(_typeBuf));
+                            if (matchIdx >= 0) _setHighlight(matchIdx, true);
+                        }
+                    }, true);
+
+                    window.addEventListener('scroll', (ev) => {
+                        if (_popupEl && ev.target !== _popupEl && !(_popupEl.contains && _popupEl.contains(ev.target))) {
+                            _closeSelectPopup();
+                        }
+                    }, true);
+                    window.addEventListener('resize', _closeSelectPopup);
                 }
             })()"""
             self._context_state["active_session"] = self
@@ -7466,6 +7733,10 @@ class AmigaClientSession:
                         """([x, y, dy]) => {
                             let el = document.elementFromPoint(x, y);
                             while (el && el !== document.body && el !== document.documentElement) {
+                                if (el.hasAttribute && el.hasAttribute('data-vortex-select-popup')) {
+                                    el.scrollTop += dy;
+                                    return true;
+                                }
                                 const style = window.getComputedStyle(el);
                                 const oy = style ? style.overflowY : '';
                                 if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') &&
