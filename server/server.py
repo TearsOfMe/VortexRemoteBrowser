@@ -5323,6 +5323,344 @@ class AmigaClientSession:
                     }, true);
                     window.addEventListener('resize', _closeSelectPopup);
                 }
+
+                // In-DOM <input type="date"> calendar picker for headless Chromium screencast
+                // (Chromium's native OS date picker flickers and ignores CDP mouse clicks)
+                if (!window.__vortexDateOverlayInstalled) {
+                    window.__vortexDateOverlayInstalled = true;
+                    let _activeDateInput = null;
+                    let _datePopupEl = null;
+
+                    const _isDarkColDate = (rgbStr) => {
+                        const m = String(rgbStr || '').match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)(?:,\\s*([\\d.]+))?/);
+                        if (!m) return false;
+                        if (m[4] !== undefined && parseFloat(m[4]) < 0.25) return false;
+                        return (0.299 * (+m[1]) + 0.587 * (+m[2]) + 0.114 * (+m[3])) < 128;
+                    };
+
+                    const _pad2 = (n) => (n < 10 ? '0' + n : '' + n);
+                    const _fmtDate = (y, m0, d) => y + '-' + _pad2(m0 + 1) + '-' + _pad2(d);
+                    const _parseYMD = (s) => {
+                        const m = String(s || '').match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+                        if (!m) return null;
+                        return { y: +m[1], m0: (+m[2]) - 1, d: +m[3] };
+                    };
+
+                    const _closeDatePopup = () => {
+                        if (_datePopupEl && _datePopupEl.parentNode) {
+                            _datePopupEl.parentNode.removeChild(_datePopupEl);
+                        }
+                        _datePopupEl = null;
+                        _activeDateInput = null;
+                    };
+
+                    const _commitDate = (inp, valStr) => {
+                        if (!inp || inp.disabled || inp.readOnly) return;
+                        try {
+                            const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+                            if (desc && desc.set) desc.set.call(inp, valStr);
+                            else inp.value = valStr;
+                        } catch (e) {
+                            try { inp.value = valStr; } catch (e2) {}
+                        }
+                        try { inp.dispatchEvent(new Event('input', { bubbles: true, composed: true })); } catch (e) {}
+                        try { inp.dispatchEvent(new Event('change', { bubbles: true, composed: true })); } catch (e) {}
+                        _closeDatePopup();
+                    };
+
+                    const _openDatePopup = (inp) => {
+                        if (!inp || inp.disabled || inp.readOnly) return;
+                        if (_activeDateInput === inp && _datePopupEl) {
+                            _closeDatePopup();
+                            return;
+                        }
+                        _closeDatePopup();
+
+                        const rect = inp.getBoundingClientRect();
+                        if (rect.width <= 0 && rect.height <= 0) return;
+
+                        const cs = window.getComputedStyle ? window.getComputedStyle(inp) : null;
+                        const bodyCs = (document.body && window.getComputedStyle) ? window.getComputedStyle(document.body) : null;
+                        const dark = _isDarkColDate(cs && cs.backgroundColor) || _isDarkColDate(bodyCs && bodyCs.backgroundColor);
+
+                        const bg = dark ? '#1f242d' : '#ffffff';
+                        const fg = dark ? '#f1f5f9' : '#111827';
+                        const mutedFg = dark ? '#64748b' : '#9ca3af';
+                        const borderCol = dark ? '#475569' : '#cbd5e1';
+                        const btnBg = dark ? '#2d3440' : '#f1f5f9';
+                        const hiBg = '#2563eb';
+                        const hiFg = '#ffffff';
+                        const todayBg = dark ? '#1e3a5f' : '#dbeafe';
+
+                        const now = new Date();
+                        const parsed = _parseYMD(inp.value);
+                        let viewYear = parsed ? parsed.y : now.getFullYear();
+                        let viewMonth = parsed ? parsed.m0 : now.getMonth();
+                        let showYears = false;
+
+                        const minVal = inp.min || '';
+                        const maxVal = inp.max || '';
+                        const lang = (navigator.language || 'en-US');
+                        const isDe = lang.toLowerCase().startsWith('de');
+                        const monthNames = isDe
+                            ? ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember']
+                            : ['January','February','March','April','May','June','July','August','September','October','November','December'];
+                        const dayNames = isDe
+                            ? ['Mo','Di','Mi','Do','Fr','Sa','So']
+                            : ['Mo','Tu','We','Th','Fr','Sa','Su'];
+
+                        const popup = document.createElement('div');
+                        popup.setAttribute('data-vortex-select-popup', '1');
+                        popup.style.cssText =
+                            'position:fixed !important;' +
+                            'z-index:2147483647 !important;' +
+                            'box-sizing:border-box !important;' +
+                            'width:272px !important;' +
+                            'background:' + bg + ' !important;' +
+                            'color:' + fg + ' !important;' +
+                            'border:1px solid ' + borderCol + ' !important;' +
+                            'border-radius:8px !important;' +
+                            'box-shadow:0 10px 28px rgba(0,0,0,0.38) !important;' +
+                            'padding:10px !important;' +
+                            'font-family:system-ui,-apple-system,sans-serif !important;' +
+                            'font-size:13px !important;' +
+                            'user-select:none !important;' +
+                            'pointer-events:auto !important;';
+
+                        popup.addEventListener('mousedown', (ev) => {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                        });
+
+                        const render = () => {
+                            popup.innerHTML = '';
+
+                            // Header
+                            const hdr = document.createElement('div');
+                            hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:8px;';
+
+                            const mkNavBtn = (txt, title, fn) => {
+                                const b = document.createElement('button');
+                                b.type = 'button';
+                                b.textContent = txt;
+                                b.title = title;
+                                b.style.cssText =
+                                    'border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
+                                    'border-radius:5px;width:28px;height:26px;cursor:pointer;font-size:14px;font-weight:700;padding:0;line-height:1;';
+                                b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
+                                return b;
+                            };
+
+                            const titleBtn = document.createElement('button');
+                            titleBtn.type = 'button';
+                            titleBtn.textContent = monthNames[viewMonth] + ' ' + viewYear + (showYears ? ' ▲' : ' ▼');
+                            titleBtn.style.cssText =
+                                'flex:1;border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
+                                'border-radius:5px;height:26px;cursor:pointer;font-size:13px;font-weight:600;padding:0 6px;';
+                            titleBtn.addEventListener('click', (ev) => {
+                                ev.preventDefault(); ev.stopPropagation();
+                                showYears = !showYears;
+                                render();
+                            });
+
+                            hdr.appendChild(mkNavBtn('«', '-1 Year', () => { viewYear--; render(); }));
+                            hdr.appendChild(mkNavBtn('‹', '-1 Month', () => { viewMonth--; if (viewMonth < 0) { viewMonth = 11; viewYear--; } render(); }));
+                            hdr.appendChild(titleBtn);
+                            hdr.appendChild(mkNavBtn('›', '+1 Month', () => { viewMonth++; if (viewMonth > 11) { viewMonth = 0; viewYear++; } render(); }));
+                            hdr.appendChild(mkNavBtn('»', '+1 Year', () => { viewYear++; render(); }));
+                            popup.appendChild(hdr);
+
+                            if (showYears) {
+                                // Scrollable year picker (1900 .. currentYear + 15)
+                                const yList = document.createElement('div');
+                                yList.setAttribute('data-vortex-select-popup', '1');
+                                yList.style.cssText =
+                                    'display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-height:200px;overflow-y:auto;padding:2px;';
+                                const maxY = Math.max(now.getFullYear() + 15, viewYear + 10);
+                                let activeYearBtn = null;
+                                for (let y = 1900; y <= maxY; y++) {
+                                    const yb = document.createElement('button');
+                                    yb.type = 'button';
+                                    yb.textContent = '' + y;
+                                    const isCurY = (y === viewYear);
+                                    yb.style.cssText =
+                                        'border:none;border-radius:5px;padding:6px 2px;cursor:pointer;font-size:12px;' +
+                                        'background:' + (isCurY ? hiBg : btnBg) + ';color:' + (isCurY ? hiFg : fg) + ';' +
+                                        'font-weight:' + (isCurY ? '700' : '400') + ';';
+                                    yb.addEventListener('click', (ev) => {
+                                        ev.preventDefault(); ev.stopPropagation();
+                                        viewYear = y;
+                                        showYears = false;
+                                        render();
+                                    });
+                                    if (isCurY) activeYearBtn = yb;
+                                    yList.appendChild(yb);
+                                }
+                                popup.appendChild(yList);
+                                if (activeYearBtn) {
+                                    setTimeout(() => { try { activeYearBtn.scrollIntoView({ block: 'center' }); } catch (e) {} }, 0);
+                                }
+                            } else {
+                                // Weekday headers
+                                const grid = document.createElement('div');
+                                grid.style.cssText = 'display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;';
+                                for (const dn of dayNames) {
+                                    const dh = document.createElement('div');
+                                    dh.textContent = dn;
+                                    dh.style.cssText = 'font-size:11px;font-weight:700;color:' + mutedFg + ';padding:3px 0;';
+                                    grid.appendChild(dh);
+                                }
+
+                                const firstDow = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7; // Monday = 0
+                                const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+                                const daysInPrev = new Date(viewYear, viewMonth, 0).getDate();
+                                const todayStr = _fmtDate(now.getFullYear(), now.getMonth(), now.getDate());
+                                const selStr = inp.value || '';
+
+                                for (let i = 0; i < 42; i++) {
+                                    let cy = viewYear, cm = viewMonth, cd = 1, inMonth = true;
+                                    if (i < firstDow) {
+                                        inMonth = false;
+                                        cm = viewMonth - 1;
+                                        if (cm < 0) { cm = 11; cy--; }
+                                        cd = daysInPrev - (firstDow - 1 - i);
+                                    } else if (i >= firstDow + daysInMonth) {
+                                        inMonth = false;
+                                        cm = viewMonth + 1;
+                                        if (cm > 11) { cm = 0; cy++; }
+                                        cd = i - (firstDow + daysInMonth) + 1;
+                                    } else {
+                                        cd = i - firstDow + 1;
+                                    }
+                                    const ds = _fmtDate(cy, cm, cd);
+                                    const disabled = (minVal && ds < minVal) || (maxVal && ds > maxVal);
+                                    const isSel = (ds === selStr);
+                                    const isToday = (ds === todayStr);
+
+                                    const cell = document.createElement('button');
+                                    cell.type = 'button';
+                                    cell.textContent = '' + cd;
+                                    cell.disabled = disabled;
+                                    cell.style.cssText =
+                                        'border:none;border-radius:5px;height:28px;padding:0;font-size:12px;' +
+                                        'cursor:' + (disabled ? 'default' : 'pointer') + ';' +
+                                        'background:' + (isSel ? hiBg : (isToday ? todayBg : 'transparent')) + ';' +
+                                        'color:' + (isSel ? hiFg : (disabled ? mutedFg : (inMonth ? fg : mutedFg))) + ';' +
+                                        'font-weight:' + ((isSel || isToday) ? '700' : '400') + ';' +
+                                        'opacity:' + (disabled ? '0.4' : '1') + ';';
+                                    if (!disabled) {
+                                        cell.addEventListener('mouseenter', () => { if (!isSel) cell.style.background = btnBg; });
+                                        cell.addEventListener('mouseleave', () => { if (!isSel) cell.style.background = isToday ? todayBg : 'transparent'; });
+                                        cell.addEventListener('click', (ev) => {
+                                            ev.preventDefault(); ev.stopPropagation();
+                                            _commitDate(inp, ds);
+                                        });
+                                    }
+                                    grid.appendChild(cell);
+                                }
+                                popup.appendChild(grid);
+                            }
+
+                            // Footer
+                            const ftr = document.createElement('div');
+                            ftr.style.cssText = 'display:flex;justify-content:space-between;margin-top:8px;padding-top:6px;border-top:1px solid ' + borderCol + ';';
+                            const mkFtrBtn = (txt, fn) => {
+                                const b = document.createElement('button');
+                                b.type = 'button';
+                                b.textContent = txt;
+                                b.style.cssText =
+                                    'border:1px solid ' + borderCol + ';background:' + btnBg + ';color:' + fg + ';' +
+                                    'border-radius:5px;padding:4px 10px;cursor:pointer;font-size:12px;font-weight:600;';
+                                b.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); });
+                                return b;
+                            };
+                            ftr.appendChild(mkFtrBtn(isDe ? 'Löschen' : 'Clear', () => _commitDate(inp, '')));
+                            ftr.appendChild(mkFtrBtn(isDe ? 'Heute' : 'Today', () => _commitDate(inp, _fmtDate(now.getFullYear(), now.getMonth(), now.getDate()))));
+                            popup.appendChild(ftr);
+                        };
+
+                        render();
+                        (document.body || document.documentElement).appendChild(popup);
+
+                        const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+                        const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+                        const popRect = popup.getBoundingClientRect();
+                        let left = Math.round(rect.left);
+                        if (left + popRect.width > vw - 8) left = Math.max(8, Math.round(vw - popRect.width - 8));
+                        if (left < 8) left = 8;
+                        const openAbove = (vh - rect.bottom - 8) < popRect.height && rect.top > (vh - rect.bottom);
+                        let top = openAbove ? Math.max(8, Math.round(rect.top - popRect.height - 4)) : Math.round(rect.bottom + 4);
+                        if (top + popRect.height > vh - 8) top = Math.max(8, Math.round(vh - popRect.height - 8));
+                        popup.style.left = left + 'px';
+                        popup.style.top = top + 'px';
+
+                        _activeDateInput = inp;
+                        _datePopupEl = popup;
+                    };
+
+                    const _findDateInput = (ev) => {
+                        const path = (typeof ev.composedPath === 'function') ? ev.composedPath() : [ev.target];
+                        for (const node of path) {
+                            if (node && node.tagName === 'INPUT' && node.type === 'date') return node;
+                        }
+                        return null;
+                    };
+
+                    // Override native showPicker() on <input type="date"> so JS calls also use our in-DOM calendar
+                    try {
+                        if (window.HTMLInputElement && HTMLInputElement.prototype.showPicker) {
+                            const origShowPicker = HTMLInputElement.prototype.showPicker;
+                            HTMLInputElement.prototype.showPicker = function() {
+                                if (this && this.type === 'date') {
+                                    _openDatePopup(this);
+                                    return;
+                                }
+                                return origShowPicker.apply(this, arguments);
+                            };
+                        }
+                    } catch (e) {}
+
+                    document.addEventListener('mousedown', (ev) => {
+                        if (ev.button !== 0) return;
+                        if (_datePopupEl && _datePopupEl.contains(ev.target)) return;
+                        const inp = _findDateInput(ev);
+                        if (inp && !inp.disabled && !inp.readOnly) {
+                            const r = inp.getBoundingClientRect();
+                            // Prevent Chromium's flickering native OS calendar popup when clicking the calendar icon
+                            if (ev.clientX >= r.right - 38) {
+                                ev.preventDefault();
+                                try { inp.focus(); } catch (e) {}
+                                _openDatePopup(inp);
+                            } else if (_activeDateInput !== inp) {
+                                // Clicking the date digits still allows keyboard typing, and opens our calendar below
+                                _openDatePopup(inp);
+                            }
+                        } else if (_datePopupEl) {
+                            _closeDatePopup();
+                        }
+                    }, true);
+
+                    document.addEventListener('click', (ev) => {
+                        if (_datePopupEl && _datePopupEl.contains(ev.target)) return;
+                        const inp = _findDateInput(ev);
+                        if (inp) {
+                            const r = inp.getBoundingClientRect();
+                            if (ev.clientX >= r.right - 38) {
+                                ev.preventDefault();
+                            }
+                        }
+                    }, true);
+
+                    document.addEventListener('keydown', (ev) => {
+                        if (_datePopupEl && ev.key === 'Escape') {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            _closeDatePopup();
+                        }
+                    }, true);
+
+                    window.addEventListener('resize', _closeDatePopup);
+                }
             })()"""
             self._context_state["active_session"] = self
             try:
