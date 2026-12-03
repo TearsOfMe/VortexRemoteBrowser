@@ -5612,6 +5612,33 @@ void gui_launch_external_player(VortexApp *app, const char *video_url)
 {
     if (!app || !video_url || !video_url[0]) return;
 
+    /* If the server runs inside Docker/NAT/WSL, its local sockname may be a container IP (e.g. 172.18.0.2).
+     * Rewrite our built-in HTTP relay URL (http://<any-host>:<port>/video/<id>.mp4) to use app->server_host
+     * — the exact IP/hostname the Amiga connected to! */
+    char effective_url[2048];
+    strncpy(effective_url, video_url, sizeof(effective_url) - 1);
+    effective_url[sizeof(effective_url) - 1] = '\0';
+
+    if (app->server_host[0] != '\0' && strncmp(effective_url, "http://", 7) == 0) {
+        const char *slash = strchr(effective_url + 7, '/');
+        if (slash && strncmp(slash, "/video/", 7) == 0) {
+            const char *colon = strchr(effective_url + 7, ':');
+            char port_part[16] = ":7779";
+            if (colon && colon < slash) {
+                size_t plen = (size_t)(slash - colon);
+                if (plen < sizeof(port_part)) {
+                    memcpy(port_part, colon, plen);
+                    port_part[plen] = '\0';
+                }
+            }
+            char rewritten[2048];
+            snprintf(rewritten, sizeof(rewritten), "http://%s%s%s",
+                     app->server_host, port_part, slash);
+            strncpy(effective_url, rewritten, sizeof(effective_url) - 1);
+            effective_url[sizeof(effective_url) - 1] = '\0';
+        }
+    }
+
     const char *tpl = app->prefs.external_player_cmd;
     if (!tpl || !tpl[0]) {
         tpl = "APPDIR:V-MPlayer \"%s\"";
@@ -5669,12 +5696,12 @@ void gui_launch_external_player(VortexApp *app, const char *video_url)
         memcpy(cmd, resolved_tpl, prefix_len);
         cmd[prefix_len] = '\0';
         snprintf(cmd + prefix_len, sizeof(cmd) - prefix_len, "%s%s",
-                 video_url, placeholder + 2);
+                 effective_url, placeholder + 2);
     } else {
-        snprintf(cmd, sizeof(cmd), "%s \"%s\"", resolved_tpl, video_url);
+        snprintf(cmd, sizeof(cmd), "%s \"%s\"", resolved_tpl, effective_url);
     }
 
-    app_set_status(GetVString(MSG_STATUS_EXT_PLAYER), video_url);
+    app_set_status(GetVString(MSG_STATUS_EXT_PLAYER), effective_url);
 
     BPTR nil_in  = IDOS->Open("NIL:", MODE_OLDFILE);
     BPTR nil_out = IDOS->Open("NIL:", MODE_NEWFILE);

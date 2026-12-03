@@ -2960,49 +2960,109 @@ async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: 
 
         is_hls = ".m3u8" in upstream_url.lower() or "manifest.googlevideo.com" in upstream_url.lower()
         if not is_hls:
-            # Direct progressive MP4 relay with full HTTP Range support
-            q = asyncio.Queue(maxsize=16)
+            # Direct progressive MP4 relay with full HTTP Range support, zero backpressure-timeout deadlocks,
+            # automatic upstream resume if googlevideo.com drops early, and guaranteed clean EOF.
+            q: asyncio.Queue = asyncio.Queue(maxsize=32)
             loop = asyncio.get_running_loop()
             stop_flag = threading.Event()
+            worker_done = threading.Event()
+
+            def _put_item(item) -> bool:
+                """Safely enqueue an item without ever raising a backpressure timeout while client is alive."""
+                while not stop_flag.is_set():
+                    fut = asyncio.run_coroutine_threadsafe(q.put(item), loop)
+                    try:
+                        fut.result(timeout=0.5)
+                        return True
+                    except TimeoutError:
+                        fut.cancel()
+                        continue
+                    except Exception:
+                        return False
+                return False
+
+            def _parse_range_start(rhdr: str) -> int:
+                rm = re.match(r"bytes=(\d+)-", (rhdr or "").strip(), re.I)
+                return int(rm.group(1)) if rm else 0
 
             def _upstream_worker():
-                req_headers = {
+                base_headers = {
                     "User-Agent": "com.google.android.youtube/19.29.37 (Linux; U; Android 11) gzip",
                     "Accept": "*/*",
                     "Connection": "keep-alive",
                 }
-                if range_hdr:
-                    req_headers["Range"] = range_hdr
-                req = urllib.request.Request(upstream_url, headers=req_headers, method="GET" if method != "HEAD" else "HEAD")
+                req_start = _parse_range_start(range_hdr)
+                expected_len: Optional[int] = None
+                sent_total = 0
+                sent_meta = False
+                max_resumes = 4
+
                 try:
-                    with urllib.request.urlopen(req, timeout=15.0) as resp:
-                        status_code = getattr(resp, "status", 200) or 200
-                        ctype = resp.headers.get("Content-Type") or "video/mp4"
-                        clen = resp.headers.get("Content-Length")
-                        crange = resp.headers.get("Content-Range")
-                        meta = (status_code, ctype, clen, crange)
-                        asyncio.run_coroutine_threadsafe(q.put(("meta", meta)), loop).result(timeout=5.0)
-                        if method == "HEAD":
-                            return
-                        while not stop_flag.is_set():
-                            chunk = resp.read(65536)
-                            if not chunk:
+                    for attempt in range(max_resumes + 1):
+                        if stop_flag.is_set():
+                            break
+                        req_headers = dict(base_headers)
+                        if attempt == 0:
+                            if range_hdr:
+                                req_headers["Range"] = range_hdr
+                        else:
+                            # Transparently resume from exact byte offset if upstream closed early
+                            resume_offset = req_start + sent_total
+                            if expected_len is not None and sent_total >= expected_len:
                                 break
-                            asyncio.run_coroutine_threadsafe(q.put(("data", chunk)), loop).result(timeout=15.0)
-                except Exception as exc:
-                    try:
-                        asyncio.run_coroutine_threadsafe(q.put(("err", str(exc))), loop).result(timeout=2.0)
-                    except Exception:
-                        pass
+                            if expected_len is not None:
+                                resume_end = req_start + expected_len - 1
+                                req_headers["Range"] = f"bytes={resume_offset}-{resume_end}"
+                            else:
+                                req_headers["Range"] = f"bytes={resume_offset}-"
+                            logger.info("External Player HTTP Relay resuming upstream (attempt %d) at byte %d", attempt, resume_offset)
+
+                        req = urllib.request.Request(
+                            upstream_url,
+                            headers=req_headers,
+                            method="GET" if method != "HEAD" else "HEAD",
+                        )
+                        try:
+                            with urllib.request.urlopen(req, timeout=20.0) as resp:
+                                if not sent_meta:
+                                    status_code = getattr(resp, "status", 200) or 200
+                                    ctype = resp.headers.get("Content-Type") or "video/mp4"
+                                    clen = resp.headers.get("Content-Length")
+                                    crange = resp.headers.get("Content-Range")
+                                    if clen and clen.isdigit():
+                                        expected_len = int(clen)
+                                    meta = (status_code, ctype, clen, crange)
+                                    if not _put_item(("meta", meta)):
+                                        return
+                                    sent_meta = True
+                                    if method == "HEAD":
+                                        return
+                                while not stop_flag.is_set():
+                                    chunk = resp.read(65536)
+                                    if not chunk:
+                                        break
+                                    sent_total += len(chunk)
+                                    if not _put_item(("data", chunk)):
+                                        return
+                        except Exception as exc:
+                            if not sent_meta:
+                                _put_item(("err", str(exc)))
+                                return
+                            logger.debug("External Player upstream read interrupted at %d/%s bytes: %s", sent_total, expected_len, exc)
+
+                        # Stop if we finished all expected bytes or upstream length was unknown
+                        if expected_len is None or sent_total >= expected_len:
+                            break
                 finally:
+                    worker_done.set()
                     try:
-                        asyncio.run_coroutine_threadsafe(q.put(("eof", None)), loop).result(timeout=2.0)
+                        loop.call_soon_threadsafe(q.put_nowait, ("eof", None))
                     except Exception:
                         pass
 
             worker_fut = loop.run_in_executor(None, _upstream_worker)
             try:
-                first_kind, first_payload = await asyncio.wait_for(q.get(), timeout=15.0)
+                first_kind, first_payload = await asyncio.wait_for(q.get(), timeout=20.0)
                 if first_kind == "meta":
                     status_code, ctype, clen, crange = first_payload
                     reason = "Partial Content" if status_code == 206 else "OK"
@@ -3019,13 +3079,24 @@ async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: 
                     writer.write(("\r\n".join(resp_hdrs) + "\r\n\r\n").encode("latin-1"))
                     await writer.drain()
 
-                    while True:
-                        kind, payload = await q.get()
-                        if kind == "data" and payload:
-                            writer.write(payload)
-                            await writer.drain()
-                        else:
-                            break
+                    if method != "HEAD":
+                        while True:
+                            try:
+                                kind, payload = await asyncio.wait_for(q.get(), timeout=1.0)
+                            except asyncio.TimeoutError:
+                                if worker_done.is_set() and q.empty():
+                                    break
+                                continue
+                            if kind == "data" and payload:
+                                writer.write(payload)
+                                await writer.drain()
+                            else:
+                                break
+                    try:
+                        if writer.can_write_eof():
+                            writer.write_eof()
+                    except Exception:
+                        pass
                     return
                 else:
                     logger.warning("Direct upstream relay failed (%s), falling back to ffmpeg transcode", first_payload)
@@ -3510,17 +3581,21 @@ class AmigaClientSession:
 
             # Register in the built-in plain-HTTP IPv4 stream relay (port 7779) so Amiga V-MPlayer
             # gets a short, clean http://<server-ip>:7779/video/<id>.mp4 URL without IPv6/TLS1.3/403 issues.
-            server_ip = "127.0.0.1"
-            try:
-                sockname = self.writer.get_extra_info("sockname")
-                if sockname and isinstance(sockname, (tuple, list)) and sockname[0]:
-                    raw_ip = str(sockname[0])
-                    if raw_ip.startswith("::ffff:"):
-                        raw_ip = raw_ip[7:]
-                    if raw_ip not in ("0.0.0.0", "::", ""):
-                        server_ip = raw_ip
-            except Exception:
-                pass
+            # Honor VORTEX_PUBLIC_HOST when running inside Docker/NAT; modern Amiga clients also automatically
+            # rewrite relay URLs to app->server_host (the exact IP the Amiga connected to).
+            server_ip = (os.environ.get("VORTEX_PUBLIC_HOST") or "").strip()
+            if not server_ip:
+                server_ip = "127.0.0.1"
+                try:
+                    sockname = self.writer.get_extra_info("sockname")
+                    if sockname and isinstance(sockname, (tuple, list)) and sockname[0]:
+                        raw_ip = str(sockname[0])
+                        if raw_ip.startswith("::ffff:"):
+                            raw_ip = raw_ip[7:]
+                        if raw_ip not in ("0.0.0.0", "::", ""):
+                            server_ip = raw_ip
+                except Exception:
+                    pass
 
             stream_port = int(os.environ.get("VORTEX_STREAM_PORT", "7779"))
             stream_id = register_ext_video_stream(target_stream, source_url=resolved_url)
