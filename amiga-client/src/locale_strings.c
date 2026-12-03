@@ -551,6 +551,7 @@ static const StringEntry s_builtins[] = {
     { MSG_PREFS_DL_CHK_AUTO_YT,     "Play clicked YouTube videos automatically in external player" },
     { MSG_CTX_AUTO_YT_ON,           "YouTube Click -> External Player: ON" },
     { MSG_CTX_AUTO_YT_OFF,          "YouTube Click -> External Player: OFF" },
+    { MSG_MENU_FIND,                "Find in Page..." },
 };
 
 #define NUM_BUILTINS (sizeof(s_builtins) / sizeof(s_builtins[0]))

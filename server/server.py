@@ -5864,6 +5864,298 @@ class AmigaClientSession:
 
                     window.addEventListener('resize', _closeDatePopup);
                 }
+
+                // In-DOM "Find in Page" floating bar (Shadow DOM + CSS Custom Highlight API, zero DOM mutation)
+                if (!window.__vortexFindInPage) {
+                    let _findHost = null;
+                    let _findInput = null;
+                    let _findCountEl = null;
+                    let _findCaseBtn = null;
+                    let _findRanges = [];
+                    let _findIdx = -1;
+                    let _findCaseSensitive = false;
+                    let _findHighlightStyle = null;
+
+                    const _ensureHighlightStyle = () => {
+                        if (_findHighlightStyle && _findHighlightStyle.parentNode) return;
+                        try {
+                            const st = document.createElement('style');
+                            st.id = '__vortex_find_hl_style';
+                            st.textContent =
+                                '::highlight(vortex-find-all) { background-color: #fde047; color: #111827; }' +
+                                '::highlight(vortex-find-active) { background-color: #f97316; color: #ffffff; }';
+                            (document.head || document.documentElement).appendChild(st);
+                            _findHighlightStyle = st;
+                        } catch (e) {}
+                    };
+
+                    const _clearHighlights = () => {
+                        _findRanges = [];
+                        _findIdx = -1;
+                        try {
+                            if (window.CSS && CSS.highlights) {
+                                CSS.highlights.delete('vortex-find-all');
+                                CSS.highlights.delete('vortex-find-active');
+                            }
+                        } catch (e) {}
+                    };
+
+                    const _updateCounter = () => {
+                        if (!_findCountEl) return;
+                        const total = _findRanges.length;
+                        if (total === 0) {
+                            const hasQ = _findInput && _findInput.value.length > 0;
+                            _findCountEl.textContent = hasQ ? '0 / 0' : '';
+                            _findCountEl.style.color = hasQ ? '#ef4444' : '#94a3b8';
+                        } else {
+                            _findCountEl.textContent = (_findIdx + 1) + ' / ' + total;
+                            _findCountEl.style.color = '#94a3b8';
+                        }
+                    };
+
+                    const _applyActiveHighlight = () => {
+                        _updateCounter();
+                        if (_findIdx < 0 || _findIdx >= _findRanges.length) return;
+                        const activeRange = _findRanges[_findIdx];
+                        try {
+                            if (window.CSS && CSS.highlights && typeof Highlight !== 'undefined') {
+                                CSS.highlights.set('vortex-find-active', new Highlight(activeRange));
+                            } else {
+                                const sel = window.getSelection();
+                                if (sel) {
+                                    sel.removeAllRanges();
+                                    sel.addRange(activeRange);
+                                }
+                            }
+                        } catch (e) {}
+                        try {
+                            const rect = activeRange.getBoundingClientRect();
+                            if (rect && (rect.width > 0 || rect.height > 0)) {
+                                const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+                                if (rect.top < 64 || rect.bottom > vh - 40) {
+                                    window.scrollBy({ top: Math.round(rect.top - vh * 0.38), left: 0, behavior: 'instant' });
+                                }
+                            }
+                        } catch (e) {}
+                    };
+
+                    const _runSearch = (query) => {
+                        _clearHighlights();
+                        const q = String(query || '');
+                        if (!q) {
+                            _updateCounter();
+                            return;
+                        }
+                        _ensureHighlightStyle();
+                        const needle = _findCaseSensitive ? q : q.toLowerCase();
+                        const nLen = needle.length;
+                        const skipTags = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TEXTAREA', 'TITLE']);
+
+                        try {
+                            const root = document.body || document.documentElement;
+                            if (!root) return;
+                            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+                            let node;
+                            while ((node = walker.nextNode())) {
+                                const parent = node.parentElement;
+                                if (!parent || skipTags.has(parent.tagName)) continue;
+                                if (_findHost && (parent === _findHost || _findHost.contains(parent))) continue;
+                                if (parent.offsetParent === null && parent.tagName !== 'BODY') {
+                                    const cs = window.getComputedStyle ? window.getComputedStyle(parent) : null;
+                                    if (!cs || cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') continue;
+                                }
+                                const text = node.nodeValue || '';
+                                if (!text) continue;
+                                const hay = _findCaseSensitive ? text : text.toLowerCase();
+                                let pos = 0;
+                                while ((pos = hay.indexOf(needle, pos)) !== -1) {
+                                    const r = document.createRange();
+                                    r.setStart(node, pos);
+                                    r.setEnd(node, pos + nLen);
+                                    _findRanges.push(r);
+                                    pos += nLen;
+                                    if (_findRanges.length >= 1500) break;
+                                }
+                                if (_findRanges.length >= 1500) break;
+                            }
+                        } catch (e) {}
+
+                        if (_findRanges.length > 0) {
+                            try {
+                                if (window.CSS && CSS.highlights && typeof Highlight !== 'undefined') {
+                                    CSS.highlights.set('vortex-find-all', new Highlight(..._findRanges));
+                                }
+                            } catch (e) {}
+                            _findIdx = 0;
+                            _applyActiveHighlight();
+                        } else {
+                            _updateCounter();
+                        }
+                    };
+
+                    const _closeFind = () => {
+                        _clearHighlights();
+                        if (_findHost && _findHost.parentNode) {
+                            _findHost.parentNode.removeChild(_findHost);
+                        }
+                        _findHost = null;
+                        _findInput = null;
+                        _findCountEl = null;
+                        _findCaseBtn = null;
+                    };
+
+                    const _stepMatch = (delta) => {
+                        if (!_findHost) {
+                            _openFind();
+                            return;
+                        }
+                        if (!_findRanges.length && _findInput && _findInput.value) {
+                            _runSearch(_findInput.value);
+                            return;
+                        }
+                        if (!_findRanges.length) return;
+                        _findIdx = (_findIdx + delta + _findRanges.length) % _findRanges.length;
+                        _applyActiveHighlight();
+                    };
+
+                    const _openFind = () => {
+                        let prefill = '';
+                        try {
+                            const s = (window.getSelection && window.getSelection().toString()) || '';
+                            if (s && s.trim().length > 0 && s.trim().length <= 80 && !s.includes('\\n')) {
+                                prefill = s.trim();
+                            }
+                        } catch (e) {}
+
+                        if (_findHost && _findInput) {
+                            if (prefill && _findInput.value !== prefill) {
+                                _findInput.value = prefill;
+                                _runSearch(prefill);
+                            }
+                            try { _findInput.focus(); _findInput.select(); } catch (e) {}
+                            return;
+                        }
+
+                        const isDe = (navigator.language || '').toLowerCase().startsWith('de');
+                        const host = document.createElement('div');
+                        host.setAttribute('data-vortex-select-popup', '1');
+                        host.style.cssText =
+                            'all:initial !important;' +
+                            'position:fixed !important;' +
+                            'top:12px !important;' +
+                            'right:20px !important;' +
+                            'z-index:2147483647 !important;' +
+                            'display:block !important;' +
+                            'pointer-events:auto !important;';
+                        const shadow = host.attachShadow({ mode: 'open' });
+                        const st = document.createElement('style');
+                        st.textContent =
+                            '*, *::before, *::after { box-sizing: border-box; margin: 0; font-family: system-ui, -apple-system, sans-serif; }' +
+                            '.bar { display:flex; align-items:center; gap:6px; background:#1e2430; color:#f1f5f9; border:1px solid #475569; border-radius:8px; padding:6px 8px; box-shadow:0 8px 24px rgba(0,0,0,0.45); }' +
+                            'input { width:190px; height:28px; padding:0 8px; border:1px solid #475569; border-radius:5px; background:#0f172a; color:#f8fafc; font-size:13px; outline:none; }' +
+                            'input:focus { border-color:#3b82f6; }' +
+                            '.cnt { min-width:46px; text-align:center; font-size:12px; color:#94a3b8; font-variant-numeric:tabular-nums; }' +
+                            'button { appearance:none; border:1px solid #475569; background:#2d3748; color:#f1f5f9; border-radius:5px; height:28px; min-width:28px; padding:0 6px; cursor:pointer; font-size:12px; font-weight:700; }' +
+                            'button:hover { background:#3b475c; }' +
+                            'button.active { background:#2563eb; border-color:#2563eb; color:#ffffff; }';
+                        shadow.appendChild(st);
+
+                        const bar = document.createElement('div');
+                        bar.className = 'bar';
+
+                        const inp = document.createElement('input');
+                        inp.type = 'text';
+                        inp.placeholder = isDe ? 'Auf Seite suchen...' : 'Find in page...';
+                        inp.value = prefill;
+
+                        const cnt = document.createElement('span');
+                        cnt.className = 'cnt';
+
+                        const btnPrev = document.createElement('button');
+                        btnPrev.type = 'button';
+                        btnPrev.textContent = '▲';
+                        btnPrev.title = isDe ? 'Vorheriges (Shift+Enter)' : 'Previous (Shift+Enter)';
+
+                        const btnNext = document.createElement('button');
+                        btnNext.type = 'button';
+                        btnNext.textContent = '▼';
+                        btnNext.title = isDe ? 'Nächstes (Enter)' : 'Next (Enter)';
+
+                        const btnCase = document.createElement('button');
+                        btnCase.type = 'button';
+                        btnCase.textContent = 'Aa';
+                        btnCase.title = isDe ? 'Groß-/Kleinschreibung' : 'Match Case';
+                        if (_findCaseSensitive) btnCase.className = 'active';
+
+                        const btnClose = document.createElement('button');
+                        btnClose.type = 'button';
+                        btnClose.textContent = '✕';
+                        btnClose.title = isDe ? 'Schließen (Esc)' : 'Close (Esc)';
+
+                        inp.addEventListener('input', () => _runSearch(inp.value));
+                        inp.addEventListener('keydown', (ev) => {
+                            if (ev.key === 'Enter') {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                _stepMatch(ev.shiftKey ? -1 : 1);
+                            } else if (ev.key === 'Escape') {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                _closeFind();
+                            }
+                        });
+                        btnPrev.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); _stepMatch(-1); inp.focus(); });
+                        btnNext.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); _stepMatch(1); inp.focus(); });
+                        btnCase.addEventListener('click', (ev) => {
+                            ev.preventDefault(); ev.stopPropagation();
+                            _findCaseSensitive = !_findCaseSensitive;
+                            btnCase.className = _findCaseSensitive ? 'active' : '';
+                            _runSearch(inp.value);
+                            inp.focus();
+                        });
+                        btnClose.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); _closeFind(); });
+
+                        bar.appendChild(inp);
+                        bar.appendChild(cnt);
+                        bar.appendChild(btnPrev);
+                        bar.appendChild(btnNext);
+                        bar.appendChild(btnCase);
+                        bar.appendChild(btnClose);
+                        shadow.appendChild(bar);
+                        (document.body || document.documentElement).appendChild(host);
+
+                        _findHost = host;
+                        _findInput = inp;
+                        _findCountEl = cnt;
+                        _findCaseBtn = btnCase;
+
+                        if (prefill) _runSearch(prefill);
+                        setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 10);
+                    };
+
+                    document.addEventListener('keydown', (ev) => {
+                        if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'f' || ev.key === 'F')) {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            _openFind();
+                        } else if (ev.key === 'F3') {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            _stepMatch(ev.shiftKey ? -1 : 1);
+                        } else if (ev.key === 'Escape' && _findHost) {
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                            _closeFind();
+                        }
+                    }, true);
+
+                    window.__vortexFindInPage = {
+                        open: _openFind,
+                        close: _closeFind,
+                        next: () => _stepMatch(1),
+                        prev: () => _stepMatch(-1)
+                    };
+                }
             })()"""
             self._context_state["active_session"] = self
             try:
@@ -9210,6 +9502,27 @@ class AmigaClientSession:
         if cmd.startswith("@EXTPLAY:"):
             raw_target = cmd.split(":", 1)[1].strip()
             asyncio.create_task(self._launch_external_player(raw_target))
+            return
+
+        if cmd.upper() == "@FIND":
+            if self.page:
+                await self._safe_eval("() => window.__vortexFindInPage && window.__vortexFindInPage.open()", timeout=0.6)
+                self._trigger_full_refresh(True)
+                self._schedule_delayed_frames()
+            return
+
+        if cmd.upper() == "@FIND_NEXT":
+            if self.page:
+                await self._safe_eval("() => window.__vortexFindInPage && window.__vortexFindInPage.next()", timeout=0.6)
+                self._trigger_full_refresh(True)
+                self._schedule_delayed_frames()
+            return
+
+        if cmd.upper() == "@FIND_PREV":
+            if self.page:
+                await self._safe_eval("() => window.__vortexFindInPage && window.__vortexFindInPage.prev()", timeout=0.6)
+                self._trigger_full_refresh(True)
+                self._schedule_delayed_frames()
             return
 
         if cmd.upper() in ("@REFRESH", "@REDRAW"):

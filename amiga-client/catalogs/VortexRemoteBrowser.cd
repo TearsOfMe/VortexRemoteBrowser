@@ -1348,3 +1348,6 @@ YouTube Click -> External Player: ON
 MSG_CTX_AUTO_YT_OFF (964//)
 YouTube Click -> External Player: OFF
 ;
+MSG_MENU_FIND (965//)
+Find in Page...
+;

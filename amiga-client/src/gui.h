@@ -66,6 +66,7 @@ enum {
     MID_EDIT_CUT,
     MID_EDIT_COPY,
     MID_EDIT_PASTE,
+    MID_EDIT_FIND,
 
     MID_NAV_BACK,
     MID_NAV_FORWARD,

@@ -268,6 +268,8 @@ static struct NewMenu s_main_menu[] = {
     { NM_ITEM,  (STRPTR)"Ausschneiden",                                (STRPTR)"X", 0, 0, (APTR)MID_EDIT_CUT },
     { NM_ITEM,  (STRPTR)"Kopieren",                                    (STRPTR)"C", 0, 0, (APTR)MID_EDIT_COPY },
     { NM_ITEM,  (STRPTR)"Einfügen",                                   (STRPTR)"V", 0, 0, (APTR)MID_EDIT_PASTE },
+    { NM_ITEM,  NM_BARLABEL,                                           NULL,        0, 0, NULL },
+    { NM_ITEM,  (STRPTR)"Auf Seite suchen...",                         (STRPTR)"G", 0, 0, (APTR)MID_EDIT_FIND },
 
     { NM_TITLE, (STRPTR)"Ansicht",                                     NULL,        0, 0, NULL },
     { NM_ITEM,  (STRPTR)"Stream: 1:1 Nativ (Fenster-Größe)",         NULL,        0, 0, (APTR)MID_STREAM_RES_NATIVE },
@@ -367,6 +369,8 @@ static void gui_localize_menu(void)
                     s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_COPY); break;
                 case MID_EDIT_PASTE:
                     s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_PASTE); break;
+                case MID_EDIT_FIND:
+                    s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_FIND); break;
                 case MID_STREAM_RES_NATIVE:
                     s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_STREAM_RES_NATIVE); break;
                 case MID_STREAM_RES_720P:
@@ -2090,6 +2094,12 @@ static void handle_menu_command(VortexApp *app, uint32 item_id)
 
         case MID_EDIT_PASTE:
             dispatch_edit_shortcut(app, 'v', SHORTCUT_SRC_MENU);
+            break;
+
+        case MID_EDIT_FIND:
+            if (app->connected) {
+                net_send_url(app, "@FIND");
+            }
             break;
 
         case MID_NAV_BACK:
@@ -4747,6 +4757,10 @@ void gui_handle_events(VortexApp *app)
                             break;
                         }
                     }
+                    if (has_ctrl && base_ch == 'f') {
+                        handle_menu_command(app, MID_EDIT_FIND);
+                        break;
+                    }
                     /* When WFLG_RMBTRAP suppresses Intuition's menu bar, still honor core RAmiga menu keys */
                     if (has_ramiga && base_ch) {
                         switch (base_ch) {
@@ -4756,6 +4770,7 @@ void gui_handle_events(VortexApp *app)
                             case 'k': handle_menu_command(app, MID_PROJ_PASSWORDS);    break;
                             case 'd': handle_menu_command(app, MID_PROJ_DOWNLOADS);    break;
                             case 'u': handle_menu_command(app, MID_TOGGLE_DARK_THEME); break;
+                            case 'g': handle_menu_command(app, MID_EDIT_FIND);         break;
                             case 'b': handle_menu_command(app, MID_NAV_BACK);          break;
                             case 'f': handle_menu_command(app, MID_NAV_FORWARD);       break;
                             case 'r': handle_menu_command(app, MID_NAV_RELOAD);        break;
@@ -4770,7 +4785,12 @@ void gui_handle_events(VortexApp *app)
                 }
 
                 /* 2. Special non-text keys */
-                if (rawkey == RAWKEY_BACKSPACE) {
+                if (rawkey == 0x52) { /* F3: Find Next / Shift+F3: Find Previous */
+                    if (app->connected) {
+                        net_send_url(app, has_shift ? "@FIND_PREV" : "@FIND_NEXT");
+                    }
+                    break;
+                } else if (rawkey == RAWKEY_BACKSPACE) {
                     net_send_key(app, INPUT_KEY_DOWN, 0x08, "Backspace");
                     break;
                 } else if (rawkey == RAWKEY_TAB) {
@@ -5200,6 +5220,7 @@ void gui_handle_events(VortexApp *app)
                 CTX_EDIT_CUT,
                 CTX_EDIT_COPY,
                 CTX_EDIT_PASTE,
+                CTX_FIND_IN_PAGE,
                 CTX_PLAY_EXTERNAL
             };
 
@@ -5275,6 +5296,7 @@ void gui_handle_events(VortexApp *app)
                 } else {
                     menu_obj = PMMENU(hdr_buf),
                         PMA_MenuHandler, &pm_hook,
+                        PMITEM(GetVString(MSG_MENU_FIND)), PMIA_ID, CTX_FIND_IN_PAGE, PMEND,
                         PMITEM(GetVString(MSG_CTX_PLAY_EXTERNAL)), PMIA_ID, CTX_PLAY_EXTERNAL, PMEND,
                         PMBAR(), PMEND,
                         PMITEM(GetVString(MSG_MENU_CUT)), PMIA_ID, CTX_EDIT_CUT, PMEND,
@@ -5351,6 +5373,12 @@ void gui_handle_events(VortexApp *app)
 
                 case CTX_EDIT_PASTE:
                     dispatch_edit_shortcut(app, 'v', SHORTCUT_SRC_MENU);
+                    break;
+
+                case CTX_FIND_IN_PAGE:
+                    if (app->connected) {
+                        net_send_url(app, "@FIND");
+                    }
                     break;
 
                 case CTX_TOGGLE_DARK_THEME:
