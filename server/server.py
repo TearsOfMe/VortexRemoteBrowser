@@ -11865,6 +11865,9 @@ async def run_server(args: argparse.Namespace) -> None:
         "explicit --locale / VORTEX_LOCALE" if locale_explicit else "system auto-detect; Amiga @LANG override enabled",
     )
     engine = getattr(args, "engine", "chromium").lower()
+    if engine == "webkit" and platform.system() == "Linux" and not os.path.exists("/etc/debian_version"):
+        # Playwright's Ubuntu host validator checks apt package names (libicu74) and blocks launch on Arch/CachyOS/Fedora
+        os.environ.setdefault("PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS", "1")
     config_dir = get_vortex_config_dir()
     pid_file = os.path.join(config_dir, "server.pid")
     profile_dir = get_vortex_profile_dir(engine)
