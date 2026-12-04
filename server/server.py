@@ -300,6 +300,105 @@ def _cleanup_cpu_gov() -> None:
 
 atexit.register(_cleanup_cpu_gov)
 
+_xvfb_proc_global: Optional[subprocess.Popen] = None
+
+
+def _cleanup_managed_xvfb() -> None:
+    global _xvfb_proc_global
+    proc = _xvfb_proc_global
+    _xvfb_proc_global = None
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=3.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+
+
+atexit.register(_cleanup_managed_xvfb)
+
+
+def _start_managed_xvfb(width: int = 1920, height: int = 1080) -> Optional[str]:
+    """Starts a managed Xvfb virtual X11 display on Linux and returns e.g. ':99'."""
+    global _xvfb_proc_global
+    if platform.system() != "Linux":
+        return None
+    xvfb_bin = shutil.which("Xvfb")
+    if not xvfb_bin:
+        logger.warning(
+            "Headed mode requested (--headed / VORTEX_HEADED=1) without DISPLAY, "
+            "but 'Xvfb' was not found. Install 'xorg-server-xvfb' (Arch/CachyOS) or 'xvfb' (Debian/Ubuntu). "
+            "Falling back to headless mode."
+        )
+        return None
+
+    r_fd, w_fd = os.pipe()
+    try:
+        os.set_inheritable(w_fd, True)
+        w = max(int(width), 1280)
+        h = max(int(height), 720)
+        cmd = [
+            xvfb_bin,
+            "-displayfd", str(w_fd),
+            "-screen", "0", f"{w}x{h}x24",
+            "-nolisten", "tcp",
+            "-ac",
+        ]
+        proc = subprocess.Popen(
+            cmd,
+            pass_fds=(w_fd,),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        os.close(w_fd)
+        w_fd = -1
+
+        buf = b""
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            rem = max(0.05, deadline - time.monotonic())
+            ready, _, _ = select.select([r_fd], [], [], rem)
+            if ready:
+                chunk = os.read(r_fd, 64)
+                if not chunk:
+                    break
+                buf += chunk
+                if b"\n" in buf:
+                    break
+            if proc.poll() is not None:
+                break
+
+        disp_str = buf.decode("ascii", errors="ignore").strip()
+        if disp_str.isdigit() and proc.poll() is None:
+            _xvfb_proc_global = proc
+            display_val = f":{disp_str}"
+            logger.info("Started managed Xvfb virtual X11 display %s (%dx%dx24, PID=%d)", display_val, w, h, proc.pid)
+            return display_val
+
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+        logger.warning("Managed Xvfb failed to report a display number; falling back to headless mode.")
+        return None
+    except Exception as exc:
+        logger.warning("Failed to start managed Xvfb: %s; falling back to headless mode.", exc)
+        return None
+    finally:
+        if r_fd >= 0:
+            try:
+                os.close(r_fd)
+            except OSError:
+                pass
+        if w_fd >= 0:
+            try:
+                os.close(w_fd)
+            except OSError:
+                pass
+
 
 # ============================================================================
 # PipeWire / PulseAudio Virtual Sink & Full Chromium Binary Discovery
@@ -11773,6 +11872,18 @@ async def run_server(args: argparse.Namespace) -> None:
     if audio_ready and tab_audio_bridge is None and platform.system() == "Linux":
         browser_env["PULSE_SINK"] = AUDIO_SINK_NAME
 
+    use_headed = bool(getattr(args, "headed", False))
+    if use_headed and platform.system() == "Linux":
+        if not browser_env.get("DISPLAY"):
+            xvfb_disp = _start_managed_xvfb(max(args.width, 1920), max(args.height, 1080))
+            if xvfb_disp:
+                browser_env["DISPLAY"] = xvfb_disp
+                browser_env.pop("WAYLAND_DISPLAY", None)
+            else:
+                use_headed = False
+        else:
+            logger.info("Headed mode enabled using existing DISPLAY=%s", browser_env.get("DISPLAY"))
+
     cdp_port = 9222 if args.port == 7788 else (9222 + (args.port % 1000))
     if engine == "chromium":
         custom_bin = getattr(args, "browser_bin", None)
@@ -11863,8 +11974,11 @@ async def run_server(args: argparse.Namespace) -> None:
             raster_threads = 4
 
         if platform.system() == "Linux":
-            ozone_flags = ["--ozone-platform=headless"]
-        elif _IS_WINDOWS and os.environ.get("VORTEX_SHOW_BROWSER", "0") != "1":
+            if use_headed:
+                ozone_flags = ["--ozone-platform=x11", f"--window-size={args.width},{args.height}"]
+            else:
+                ozone_flags = ["--ozone-platform=headless"]
+        elif _IS_WINDOWS and not use_headed and os.environ.get("VORTEX_SHOW_BROWSER", "0") != "1":
             # Full Chromium headless=new on Windows: supports extensions, D3D11 GPU & WASAPI audio with zero visible window
             ozone_flags = ["--headless=new"]
         else:
@@ -11941,7 +12055,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 )
                 br = await pw.firefox.launch_persistent_context(
                     user_data_dir=profile_dir,
-                    headless=True,
+                    headless=not use_headed,
                     ignore_default_args=["--mute-audio"],
                     env=browser_env,
                     viewport={"width": args.width, "height": args.height},
@@ -12015,7 +12129,7 @@ async def run_server(args: argparse.Namespace) -> None:
                     fallback_args.append("--disable-extensions")
                 fallback_kwargs: Dict[str, Any] = {
                     "user_data_dir": profile_dir,
-                    "headless": True,
+                    "headless": not use_headed,
                     "ignore_default_args": ["--mute-audio", "--enable-automation"],
                     "env": browser_env,
                     "args": fallback_args,
@@ -12336,6 +12450,12 @@ def parse_args() -> argparse.Namespace:
         choices=["chromium", "firefox"],
         default=os.environ.get("VORTEX_ENGINE", "chromium"),
         help="Headless browser engine: 'chromium' (default, CDP-accelerated) or 'firefox' (Playwright Firefox) [env: VORTEX_ENGINE]",
+    )
+    parser.add_argument(
+        "--headed",
+        action="store_true",
+        default=os.environ.get("VORTEX_HEADED", "").strip().lower() in ("1", "true", "yes"),
+        help="Run browser in headed (non-headless) mode; on Linux automatically starts a virtual X11 framebuffer (Xvfb) if DISPLAY is unset [env: VORTEX_HEADED=1]",
     )
     parser.add_argument(
         "--exit-on-stdin-eof",
