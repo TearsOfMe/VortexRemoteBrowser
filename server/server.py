@@ -3045,14 +3045,12 @@ async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: 
                 hk, hv = hstr.split(":", 1)
                 headers[hk.strip().lower()] = hv.strip()
 
-        # Extract stream ID from /video/<id>.mp4
-        m = re.search(r"/video/(\d+)", path)
+        # Extract stream ID strictly from /video/<id>.<video_ext> so player sidecar
+        # probes (.ifo, .idx, .sub, .srt, .vtt, etc.) get an immediate 404 Not Found
+        # instead of hitting upstream YouTube URLs.
+        m = re.match(r"^/video/(\d+)\.(?:mp4|m3u8|ts|mkv|webm)(?:\?.*)?$", path, re.I)
         sid = m.group(1) if m else ""
-        entry = _EXT_STREAM_REGISTRY.get(sid)
-        if not entry and _EXT_STREAM_REGISTRY:
-            # Fallback to most recently registered stream
-            sid = list(_EXT_STREAM_REGISTRY.keys())[-1]
-            entry = _EXT_STREAM_REGISTRY.get(sid)
+        entry = _EXT_STREAM_REGISTRY.get(sid) if sid else None
 
         if not entry:
             writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -3149,6 +3147,11 @@ async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: 
                                     sent_total += len(chunk)
                                     if not _put_item(("data", chunk)):
                                         return
+                        except urllib.error.HTTPError as he:
+                            if not sent_meta:
+                                _put_item(("http_err", (he.code, str(he))))
+                                return
+                            logger.debug("External Player upstream HTTP %d at %d/%s bytes", he.code, sent_total, expected_len)
                         except Exception as exc:
                             if not sent_meta:
                                 _put_item(("err", str(exc)))
@@ -3203,6 +3206,15 @@ async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: 
                     except Exception:
                         pass
                     return
+                elif first_kind == "http_err":
+                    err_code, err_msg = first_payload
+                    if err_code in (416, 429, 503):
+                        logger.warning("Direct upstream relay HTTP %d (%s) — returning status without ffmpeg loop", err_code, err_msg)
+                        reason = {416: "Range Not Satisfiable", 429: "Too Many Requests", 503: "Service Unavailable"}.get(err_code, "Error")
+                        writer.write(f"HTTP/1.1 {err_code} {reason}\r\nContent-Length: 0\r\nRetry-After: 5\r\nConnection: close\r\n\r\n".encode("latin-1"))
+                        await writer.drain()
+                        return
+                    logger.warning("Direct upstream relay failed (%s), falling back to ffmpeg transcode", err_msg)
                 else:
                     logger.warning("Direct upstream relay failed (%s), falling back to ffmpeg transcode", first_payload)
             finally:
