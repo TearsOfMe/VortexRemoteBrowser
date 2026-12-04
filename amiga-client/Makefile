@@ -16,8 +16,12 @@ OPTIMIZE_G4 = -O3 -mcpu=7450 -mtune=7450 -m32 -mhard-float -maltivec -mabi=altiv
               -fsched-pressure -falign-functions=32 -falign-loops=32 \
               -finline-functions -fweb -frename-registers $(DEBUG_CFLAGS)
 
-# 3. Dedicated AmigaOne X1000 (PA6T / PPC970-class 32-bit + AltiVec) build
-OPTIMIZE_X1000 = -O3 -mcpu=970 -mtune=970 -m32 -mhard-float -maltivec -mabi=altivec -mno-vsx \
+# 3. Dedicated AmigaOne X1000 (PA6T / PPC970-tuned 32-bit + AltiVec) build
+# Note: Use -mcpu=7450 (pure 32-bit PPC + AltiVec ISA) with -mtune=970 (PA6T/970
+# superscalar pipeline scheduling & 32-byte alignment). Avoid -mcpu=970 on GCC 15
+# because it activates 64-bit ISA GCSE codegen paths that miscompile 32-bit loops
+# (e.g., dropping initial register setup before IExec->RemHead in gui_tabs_rebuild).
+OPTIMIZE_X1000 = -O3 -mcpu=7450 -mtune=970 -m32 -mhard-float -maltivec -mabi=altivec -mno-vsx \
                  -fomit-frame-pointer -fno-strict-aliasing \
                  -fno-math-errno -fno-trapping-math -ffp-contract=fast \
                  -fsched-pressure -falign-functions=32 -falign-loops=32 \
