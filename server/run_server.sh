@@ -85,11 +85,19 @@ for arg in "$@"; do
     fi
 done
 
+if [ "$DISPLAY_ENGINE" != "chromium" ]; then
+    BROWSER_ARGS=()
+fi
+
 echo "============================================================================"
 echo " Starting VortexRemoteBrowser Universal Server"
 echo " Resolution: ${WIDTH}x${HEIGHT} @ ${FPS} FPS | Format: YUV420P + 2D Dirty-Rect"
 if [ "$DISPLAY_ENGINE" = "firefox" ]; then
     echo " Engine: firefox | Browser: Playwright Firefox"
+elif [ "$DISPLAY_ENGINE" = "webkit" ]; then
+    echo " Engine: webkit | Browser: Playwright WebKit"
+elif [ "$DISPLAY_ENGINE" = "brave" ]; then
+    echo " Engine: brave | Browser: Brave Browser (CDP)"
 else
     echo " Engine: ${DISPLAY_ENGINE} | Browser: ${SAVED_BIN:-System-Default}"
 fi

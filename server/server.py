@@ -537,9 +537,13 @@ _VORTEX_AUDIO_EXT_PUBKEY_B64 = (
 )
 
 
+def _is_chromium_engine(engine: str) -> bool:
+    return (engine or "").strip().lower() in ("chromium", "brave")
+
+
 def _should_use_tabcapture_audio(engine: str, audio_device: str = "", no_audio: bool = False) -> bool:
     """Determines whether silent browser-internal MV3 TabCapture audio should be used."""
-    if no_audio or engine.lower() != "chromium" or not _HAS_WEBSOCKETS or websockets is None:
+    if no_audio or not _is_chromium_engine(engine) or not _HAS_WEBSOCKETS or websockets is None:
         return False
     explicit = (audio_device or os.environ.get("VORTEX_AUDIO_DEVICE", "")).strip().lower()
     if explicit in ("tabcapture", "silent", "browser"):
@@ -1094,6 +1098,47 @@ def is_snap_binary(path: str) -> bool:
     except Exception:
         pass
     return False
+
+
+def find_brave_executable(custom_bin: Optional[str] = None) -> Optional[str]:
+    """Finds a native Brave Browser binary on Linux, macOS, or Windows."""
+    if custom_bin and os.path.isfile(custom_bin) and os.access(custom_bin, os.X_OK):
+        return custom_bin
+
+    if _IS_WINDOWS:
+        local_app = os.environ.get("LOCALAPPDATA", os.path.expanduser("~\\AppData\\Local"))
+        prog_files = os.environ.get("PROGRAMFILES", r"C:\Program Files")
+        prog_files_x86 = os.environ.get("PROGRAMFILES(X86)", r"C:\Program Files (x86)")
+        for p in (
+            os.path.join(prog_files, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+            os.path.join(prog_files_x86, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+            os.path.join(local_app, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+        ):
+            if os.path.isfile(p):
+                return p
+        return None
+
+    if platform.system() == "Darwin":
+        mac_p = "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"
+        if os.path.isfile(mac_p) and os.access(mac_p, os.X_OK):
+            return mac_p
+
+    for name in ("brave", "brave-browser", "brave-browser-stable", "brave-bin"):
+        found = shutil.which(name)
+        if found and os.path.isfile(found) and os.access(found, os.X_OK):
+            return found
+
+    for p in (
+        "/usr/bin/brave",
+        "/usr/bin/brave-browser",
+        "/usr/bin/brave-browser-stable",
+        "/opt/brave.com/brave/brave",
+        "/usr/lib/brave-bin/brave",
+        "/usr/lib/brave/brave",
+    ):
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
 
 
 def find_full_chromium_executable(custom_bin: Optional[str] = None) -> Optional[str]:
@@ -2443,7 +2488,15 @@ def get_vortex_config_dir() -> str:
 
 
 def get_vortex_profile_dir(engine: str) -> str:
-    subdir = "firefox_profile" if engine == "firefox" else "chromium_profile"
+    eng = (engine or "chromium").lower()
+    if eng == "firefox":
+        subdir = "firefox_profile"
+    elif eng == "webkit":
+        subdir = "webkit_profile"
+    elif eng == "brave":
+        subdir = "brave_profile"
+    else:
+        subdir = "chromium_profile"
     return os.path.join(get_vortex_config_dir(), subdir)
 
 
@@ -2462,6 +2515,11 @@ def check_profile_needs_recovery(profile_dir: str, state_file: str, engine: str,
         if engine == "firefox":
             cookies_db = os.path.join(profile_dir, "cookies.sqlite")
             if not os.path.isfile(cookies_db) or os.path.getsize(cookies_db) < 4096:
+                return True
+            return state_mtime > (os.path.getmtime(cookies_db) + 2.0)
+        if engine == "webkit":
+            cookies_db = os.path.join(profile_dir, "cookies.sqlite")
+            if not os.path.isfile(cookies_db) or os.path.getsize(cookies_db) < 512:
                 return True
             return state_mtime > (os.path.getmtime(cookies_db) + 2.0)
 
@@ -3315,6 +3373,7 @@ class AmigaClientSession:
         self.close_browser_on_exit: bool = bool(close_browser_on_exit)
         self._storage_saved_on_exit: bool = False
         self.engine: str = engine.lower()
+        self.is_chromium_engine: bool = _is_chromium_engine(self.engine)
         self.storage_state_file: str = storage_state_file or get_vortex_storage_state_path(self.engine)
         self._context_state: Dict[str, Any] = context_state if context_state is not None else {}
         self.browser_locale: str = normalize_bcp47_locale(browser_locale) or _SERVER_LOCALE
@@ -3511,7 +3570,7 @@ class AmigaClientSession:
             await self._detach_cdp_unlocked()
             if (
                 not self.context
-                or self.engine != "chromium"
+                or not self.is_chromium_engine
                 or self._tab_generation != gen
                 or self.page is not target_page
                 or not self.running
@@ -3845,7 +3904,7 @@ class AmigaClientSession:
             if not self.running or not self.context or getattr(self, "_creating_tab", False):
                 return
             try:
-                live_ids = await self._fetch_live_page_target_ids() if self.engine == "chromium" else None
+                live_ids = await self._fetch_live_page_target_ids() if self.is_chromium_engine else None
                 known = {self._page_identity(t) for t in self.tabs}
                 if live_ids is not None:
                     known_tid_strs = {v for kind, v in known if kind == "target_id"}
@@ -4141,7 +4200,7 @@ class AmigaClientSession:
                     await new_page.bring_to_front()
                 except Exception:
                     pass
-                if self.engine == "chromium":
+                if self.is_chromium_engine:
                     await self._attach_direct_cdp(new_page)
                     await self._start_screencast()
                 else:
@@ -4253,7 +4312,7 @@ class AmigaClientSession:
         return target_page
 
     def _schedule_popup_adopt_check(self) -> None:
-        if not (self.running and self.use_rustwright and self.engine == "chromium"):
+        if not (self.running and self.use_rustwright and self.is_chromium_engine):
             return
 
         async def _poll() -> None:
@@ -6283,6 +6342,10 @@ class AmigaClientSession:
             try:
                 if self.engine == "firefox":
                     eng_label = "Firefox (Playwright)"
+                elif self.engine == "webkit":
+                    eng_label = "WebKit (Playwright)"
+                elif self.engine == "brave":
+                    eng_label = "Brave (Rustwright DirectCDP)" if self.use_rustwright else "Brave (Playwright)"
                 elif self.use_rustwright:
                     eng_label = "Chromium (Rustwright DirectCDP)"
                 else:
@@ -6327,7 +6390,7 @@ class AmigaClientSession:
             self.tabs = [self.page]
             self.active_tab_idx = 0
             self.context.on("page", self._on_popup_page)
-            if self.engine == "chromium":
+            if self.is_chromium_engine:
                 await self._attach_direct_cdp(self.page)
                 await self._start_browser_download_monitor()
             else:
@@ -6340,7 +6403,7 @@ class AmigaClientSession:
             self._ensure_work_buffers(self.width, self.height, self.pixel_format)
 
             # Start CDP screencast (push-based frame streaming, no request/response overhead)
-            if self.engine == "chromium":
+            if self.is_chromium_engine:
                 await self._start_screencast()
 
             tasks = [
@@ -7254,7 +7317,7 @@ class AmigaClientSession:
                     and self._tab_generation == gen
                     and self.context
                     and self.page is page_ref
-                    and self.engine == "chromium"
+                    and self.is_chromium_engine
                 ):
                     try:
                         await asyncio.wait_for(
@@ -9221,7 +9284,7 @@ class AmigaClientSession:
             except Exception:
                 pass
 
-            if self.context and self.engine == "chromium":
+            if self.context and self.is_chromium_engine:
                 await self._attach_direct_cdp(target_page)
                 await self._start_screencast()
             else:
@@ -9318,7 +9381,7 @@ class AmigaClientSession:
         is_twitch = "twitch.tv" in lower_url
         is_kindle = ("read.amazon." in lower_url) or ("lesen.amazon." in lower_url)
 
-        if self.cdp is not None and self.engine == "chromium":
+        if self.cdp is not None and self.is_chromium_engine:
             try:
                 # Do NOT force Chromium Emulation.setAutoDarkModeOverride on Twitch or Kindle
                 # because AutoDarkMode forcefully inverts video/canvas book surfaces into unreadable boxes!
@@ -9495,7 +9558,7 @@ class AmigaClientSession:
             fsize = max(10, min(36, int(getattr(self, "web_font_size", 16) or 16)))
             base_zoom = max(50, min(300, int(self.web_zoom_pct or 100)))
 
-            if self.cdp is not None and self.engine == "chromium":
+            if self.cdp is not None and self.is_chromium_engine:
                 try:
                     await self.cdp.send(
                         "Page.setFontSizes",
@@ -9722,7 +9785,7 @@ class AmigaClientSession:
                             self.current_screencast_quality = 85
                     self._trigger_full_refresh(True)
                     await self.page.set_viewport_size({"width": new_w, "height": new_h})
-                    if self.engine == "chromium":
+                    if self.is_chromium_engine:
                         await self._stop_screencast()
                         await self._start_screencast()
                     self._trigger_full_refresh(True)
@@ -9813,7 +9876,7 @@ class AmigaClientSession:
                         await self.context.add_init_script(f"window.__vortex_languages = {nav_langs_json};")
                     except Exception:
                         pass
-                if self.cdp and self.engine == "chromium":
+                if self.cdp and self.is_chromium_engine:
                     try:
                         await self.cdp.send("Emulation.setLocaleOverride", {"locale": norm})
                     except Exception:
@@ -9906,7 +9969,7 @@ class AmigaClientSession:
                         await new_page.set_viewport_size({"width": self.width, "height": self.height})
                     except Exception:
                         pass
-                    if self.engine == "chromium":
+                    if self.is_chromium_engine:
                         await self._attach_direct_cdp(new_page)
                         await self._start_screencast()
                     else:
@@ -9938,7 +10001,7 @@ class AmigaClientSession:
                 tidx = int(cmd.split(":", 1)[1].strip())
                 if 0 <= tidx < len(self.tabs):
                     cdp_ok = (
-                        self.engine != "chromium"
+                        not self.is_chromium_engine
                         or (
                             self.cdp is not None
                             and (not isinstance(self.cdp, DirectCDPSession) or self.cdp.connected)
@@ -10341,7 +10404,7 @@ class AmigaClientSession:
         a browser-level CDP WebSocket so the Amiga ASL requester pops up within milliseconds
         of clicking any download link, instead of waiting for Chromium to finish downloading
         the entire file first."""
-        if self.engine != "chromium" or not _HAS_WEBSOCKETS or websockets is None:
+        if not self.is_chromium_engine or not _HAS_WEBSOCKETS or websockets is None:
             return
         await self._stop_browser_download_monitor()
         try:
@@ -11570,7 +11633,7 @@ def _cleanup_browser_processes_and_locks(profile_dir: str, engine: str = "chromi
             matched = False
             if any(a in user_data_flags for a in argv):
                 matched = True
-            elif engine == "firefox" and (profile_dir in argv or real_profile in argv):
+            elif engine in ("firefox", "webkit") and (profile_dir in argv or real_profile in argv):
                 matched = True
             if not matched:
                 return False
@@ -11910,9 +11973,19 @@ async def run_server(args: argparse.Namespace) -> None:
             logger.info("Headed mode enabled using existing DISPLAY=%s", browser_env.get("DISPLAY"))
 
     cdp_port = 9222 if args.port == 7788 else (9222 + (args.port % 1000))
-    if engine == "chromium":
+    is_chromium_family = _is_chromium_engine(engine)
+    if is_chromium_family:
         custom_bin = getattr(args, "browser_bin", None)
-        full_chrome = find_full_chromium_executable(custom_bin)
+        if engine == "brave":
+            full_chrome = find_brave_executable(custom_bin)
+            if not full_chrome:
+                logger.error(
+                    "Brave Browser executable not found! Install 'brave-bin' (Arch/CachyOS) or 'brave-browser' (Debian/Ubuntu), "
+                    "or pass --browser-bin /path/to/brave. Falling back to default Chromium."
+                )
+                full_chrome = find_full_chromium_executable(None)
+        else:
+            full_chrome = find_full_chromium_executable(custom_bin)
         enable_exts = getattr(args, "enable_extensions", False)
         all_exts = list(find_all_extension_paths()) if enable_exts else []
         if tab_audio_bridge is not None and tab_audio_bridge.ext_dir:
@@ -12047,24 +12120,24 @@ async def run_server(args: argparse.Namespace) -> None:
     use_rustwright = (
         _HAS_RUSTWRIGHT
         and _rustwright_async is not None
-        and engine == "chromium"
+        and is_chromium_family
         and not disable_rustwright
     )
     pw_factory = _rustwright_async if use_rustwright else _playwright_async
     if use_rustwright:
-        logger.info("Browser Automation Core: Rustwright (native Rust PyO3 + DirectCDP)")
-    elif disable_rustwright and engine == "chromium":
-        logger.info("Browser Automation Core: Playwright (chromium; Rustwright disabled via --no-rustwright / VORTEX_DISABLE_RUSTWRIGHT)")
+        logger.info("Browser Automation Core: Rustwright (native Rust PyO3 + DirectCDP) [%s]", engine)
+    elif disable_rustwright and is_chromium_family:
+        logger.info("Browser Automation Core: Playwright (%s; Rustwright disabled via --no-rustwright / VORTEX_DISABLE_RUSTWRIGHT)", engine)
     else:
         logger.info("Browser Automation Core: Playwright (%s)", engine)
 
-    full_chrome = full_chrome if engine == "chromium" else None
-    all_exts = all_exts if engine == "chromium" else []
-    launch_args = launch_args if engine == "chromium" else []
-    gpu_flags = gpu_flags if engine == "chromium" else []
-    raster_threads = raster_threads if engine == "chromium" else 2
-    js_heap_mb = js_heap_mb if engine == "chromium" else 1024
-    renderer_limit = renderer_limit if engine == "chromium" else 4
+    full_chrome = full_chrome if is_chromium_family else None
+    all_exts = all_exts if is_chromium_family else []
+    launch_args = launch_args if is_chromium_family else []
+    gpu_flags = gpu_flags if is_chromium_family else []
+    raster_threads = raster_threads if is_chromium_family else 2
+    js_heap_mb = js_heap_mb if is_chromium_family else 1024
+    renderer_limit = renderer_limit if is_chromium_family else 4
 
     async def _launch_browser_runtime() -> Tuple[Any, BrowserContext, Dict[str, Any]]:
         """Launches a fresh browser instance on-demand when an Amiga client connects."""
@@ -12082,7 +12155,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 else:
                     cur_headed = False
         cur_launch_args = list(launch_args)
-        if engine == "chromium":
+        if is_chromium_family:
             cur_launch_args = [
                 a for a in cur_launch_args
                 if not a.startswith("--ozone-platform=")
@@ -12126,8 +12199,23 @@ async def run_server(args: argparse.Namespace) -> None:
                         "media.ffmpeg.vaapi.enabled": True,
                     },
                 )
+            elif engine == "webkit":
+                logger.info("Launching Playwright WebKit persistent context at %s (headed=%s)...", profile_dir, cur_headed)
+                br = await pw.webkit.launch_persistent_context(
+                    user_data_dir=profile_dir,
+                    headless=not cur_headed,
+                    env=cur_env,
+                    viewport={"width": args.width, "height": args.height},
+                    accept_downloads=True,
+                    locale=server_locale,
+                )
             elif full_chrome:
-                browser_name = "Ungoogled-Chromium" if "ungoogled" in full_chrome.lower() else "Chromium"
+                if engine == "brave" or "brave" in full_chrome.lower():
+                    browser_name = "Brave"
+                elif "ungoogled" in full_chrome.lower():
+                    browser_name = "Ungoogled-Chromium"
+                else:
+                    browser_name = "Chromium"
                 logger.info("Launching %s (%s) persistent context at %s (headed=%s)...", browser_name, full_chrome, profile_dir, cur_headed)
                 launch_kwargs: Dict[str, Any] = {
                     "user_data_dir": profile_dir,
@@ -12501,9 +12589,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--engine",
-        choices=["chromium", "firefox"],
+        choices=["chromium", "brave", "firefox", "webkit"],
         default=os.environ.get("VORTEX_ENGINE", "chromium"),
-        help="Headless browser engine: 'chromium' (default, CDP-accelerated) or 'firefox' (Playwright Firefox) [env: VORTEX_ENGINE]",
+        help="Browser engine: 'chromium' (default, CDP-accelerated), 'brave' (Brave CDP-accelerated), 'firefox' (Playwright Firefox), or 'webkit' (Playwright WebKit) [env: VORTEX_ENGINE]",
     )
     parser.add_argument(
         "--headed",
