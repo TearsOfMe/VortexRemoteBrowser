@@ -1351,3 +1351,9 @@ YouTube Click -> External Player: OFF
 MSG_MENU_FIND (965//)
 Find in Page...
 ;
+MSG_PREFS_LBL_SRV_HEADED (966//)
+Browser Mode:
+;
+MSG_PREFS_CHK_SRV_HEADED (967//)
+Headed mode (X11/Xvfb, on next connect)
+;

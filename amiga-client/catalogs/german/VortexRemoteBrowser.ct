@@ -1349,3 +1349,11 @@ YouTube-Klick -> Externer Player: AUS
 MSG_MENU_FIND
 Auf Seite suchen...
 ;
+MSG_PREFS_LBL_SRV_HEADED
+Browser-Modus:
+; Browser Mode:
+;
+MSG_PREFS_CHK_SRV_HEADED
+Headed-Modus (X11/Xvfb, ab nächster Verbindung)
+; Headed mode (X11/Xvfb, on next connect)
+;

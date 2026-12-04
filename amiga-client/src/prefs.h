@@ -112,6 +112,7 @@ typedef struct VortexPrefs {
     uint16_t         video_bitrate_k;   /* H.264 Video-Bitrate in kbps (1000..10000, Default: 8000) */
     BOOL             dynamic_video_quality; /* TRUE = Dynamische Video-Qualitaet bei Video (Default: TRUE) */
     BOOL             save_server_on_exit;   /* TRUE = Aktuellen Server beim Beenden merken (Default: TRUE) */
+    BOOL             server_headed;         /* TRUE = Headed-Browser (X11/Xvfb) auf dem Server (Default: FALSE) */
     char             download_dir[256];     /* Standard Download-Ordner (Default: "RAM:") */
     BOOL             always_ask_download;  /* TRUE = Immer nach Zielordner fragen (ASL-Requester) */
     BOOL             auto_close_download;  /* TRUE = Download-Fenster nach Abschluss automatisch schliessen */

@@ -552,6 +552,8 @@ static const StringEntry s_builtins[] = {
     { MSG_CTX_AUTO_YT_ON,           "YouTube Click -> External Player: ON" },
     { MSG_CTX_AUTO_YT_OFF,          "YouTube Click -> External Player: OFF" },
     { MSG_MENU_FIND,                "Find in Page..." },
+    { MSG_PREFS_LBL_SRV_HEADED,     "Browser Mode:" },
+    { MSG_PREFS_CHK_SRV_HEADED,     "Headed mode (X11/Xvfb, on next connect)" },
 };
 
 #define NUM_BUILTINS (sizeof(s_builtins) / sizeof(s_builtins[0]))

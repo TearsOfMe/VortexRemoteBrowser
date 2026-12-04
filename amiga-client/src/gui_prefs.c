@@ -50,6 +50,7 @@ enum {
     GID_P_SERVER_VIDEO_BITRATE,
     GID_P_SERVER_DYN_VIDEO,
     GID_P_SERVER_SAVE_EXIT,
+    GID_P_SERVER_HEADED,
 
     /* Tab 1: Schnellwahl */
     GID_P_QL_CHOOSER = 15,
@@ -570,6 +571,13 @@ void gui_prefs_open(VortexApp *app)
         CHECKBOX_Checked, app->prefs.auto_ext_youtube,
         TAG_DONE);
 
+    Object *gad_srv_headed = IIntuition->NewObject(NULL, "checkbox.gadget",
+        GA_ID,            GID_P_SERVER_HEADED,
+        GA_RelVerify,     TRUE,
+        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_SRV_HEADED),
+        CHECKBOX_Checked, app->prefs.server_headed,
+        TAG_DONE);
+
     Object *server_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
@@ -689,6 +697,18 @@ void gui_prefs_open(VortexApp *app)
                                                             TAG_DONE),
                                   CHILD_WeightedWidth,  28,
                                   LAYOUT_AddChild,      gad_save_exit,
+                                  CHILD_WeightedWidth,  72,
+                                  TAG_DONE),
+        CHILD_WeightedHeight, 0,
+        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
+                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
+                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
+                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SRV_HEADED),
+                                                            GA_ReadOnly,          TRUE,
+                                                            BUTTON_Justification, BCJ_RIGHT,
+                                                            TAG_DONE),
+                                  CHILD_WeightedWidth,  28,
+                                  LAYOUT_AddChild,      gad_srv_headed,
                                   CHILD_WeightedWidth,  72,
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
@@ -2079,10 +2099,16 @@ void gui_prefs_open(VortexApp *app)
         uint32 ext_yt_val = 0;
         IIntuition->GetAttr(CHECKBOX_Checked, gad_ext_auto_yt, &ext_yt_val);
         app->prefs.auto_ext_youtube = (ext_yt_val != 0);
+        uint32 srv_headed_val = 0;
+        IIntuition->GetAttr(CHECKBOX_Checked, gad_srv_headed, &srv_headed_val);
+        app->prefs.server_headed = (srv_headed_val != 0);
         if (app->connected) {
             char epcmd[32];
             snprintf(epcmd, sizeof(epcmd), "@EXTPLAY_AUTO:%d", app->prefs.auto_ext_youtube ? 1 : 0);
             net_send_url(app, epcmd);
+            char hdcmd[32];
+            snprintf(hdcmd, sizeof(hdcmd), "@HEADED:%d", app->prefs.server_headed ? 1 : 0);
+            net_send_url(app, hdcmd);
         }
 
         /* If user explicitly picked a fixed window resolution preset, resize window now */

@@ -1349,3 +1349,11 @@ Clic YouTube -> Lettore esterno: OFF
 MSG_MENU_FIND
 Trova nella pagina...
 ;
+MSG_PREFS_LBL_SRV_HEADED
+Modalità browser:
+; Browser Mode:
+;
+MSG_PREFS_CHK_SRV_HEADED
+Modalità con finestra (X11/Xvfb, alla prossima connessione)
+; Headed mode (X11/Xvfb, on next connect)
+;

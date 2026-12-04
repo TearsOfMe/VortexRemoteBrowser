@@ -301,12 +301,15 @@ def _cleanup_cpu_gov() -> None:
 atexit.register(_cleanup_cpu_gov)
 
 _xvfb_proc_global: Optional[subprocess.Popen] = None
+_xvfb_display_global: Optional[str] = None
+_server_headed_override: Optional[bool] = None
 
 
 def _cleanup_managed_xvfb() -> None:
-    global _xvfb_proc_global
+    global _xvfb_proc_global, _xvfb_display_global
     proc = _xvfb_proc_global
     _xvfb_proc_global = None
+    _xvfb_display_global = None
     if proc is not None and proc.poll() is None:
         try:
             proc.terminate()
@@ -323,9 +326,11 @@ atexit.register(_cleanup_managed_xvfb)
 
 def _start_managed_xvfb(width: int = 1920, height: int = 1080) -> Optional[str]:
     """Starts a managed Xvfb virtual X11 display on Linux and returns e.g. ':99'."""
-    global _xvfb_proc_global
+    global _xvfb_proc_global, _xvfb_display_global
     if platform.system() != "Linux":
         return None
+    if _xvfb_proc_global is not None and _xvfb_proc_global.poll() is None and _xvfb_display_global:
+        return _xvfb_display_global
     xvfb_bin = shutil.which("Xvfb")
     if not xvfb_bin:
         logger.warning(
@@ -375,6 +380,7 @@ def _start_managed_xvfb(width: int = 1920, height: int = 1080) -> Optional[str]:
         if disp_str.isdigit() and proc.poll() is None:
             _xvfb_proc_global = proc
             display_val = f":{disp_str}"
+            _xvfb_display_global = display_val
             logger.info("Started managed Xvfb virtual X11 display %s (%dx%dx24, PID=%d)", display_val, w, h, proc.pid)
             return display_val
 
@@ -9650,6 +9656,13 @@ class AmigaClientSession:
             logger.info("Client set automatic external player for YouTube clicks: %s", self.ext_play_auto_youtube)
             return
 
+        if cmd.upper().startswith("@HEADED:"):
+            global _server_headed_override
+            val = cmd.split(":", 1)[1].strip().lower()
+            _server_headed_override = val not in ("0", "false", "off", "no")
+            logger.info("Client set server headed browser mode (applies on next connect): %s", _server_headed_override)
+            return
+
         if cmd.startswith("@EXTPLAY:"):
             raw_target = cmd.split(":", 1)[1].strip()
             asyncio.create_task(self._launch_external_player(raw_target))
@@ -12045,6 +12058,33 @@ async def run_server(args: argparse.Namespace) -> None:
         """Launches a fresh browser instance on-demand when an Amiga client connects."""
         await loop.run_in_executor(None, _cleanup_browser_processes_and_locks, profile_dir, engine)
         local_needs_recovery = check_profile_needs_recovery(profile_dir, state_file, engine, is_fallback_profile)
+
+        cur_headed = _server_headed_override if _server_headed_override is not None else use_headed
+        cur_env = dict(browser_env)
+        if cur_headed and platform.system() == "Linux":
+            if not cur_env.get("DISPLAY"):
+                xvfb_disp = _start_managed_xvfb(max(args.width, 1920), max(args.height, 1080))
+                if xvfb_disp:
+                    cur_env["DISPLAY"] = xvfb_disp
+                    cur_env.pop("WAYLAND_DISPLAY", None)
+                else:
+                    cur_headed = False
+        cur_launch_args = list(launch_args)
+        if engine == "chromium":
+            cur_launch_args = [
+                a for a in cur_launch_args
+                if not a.startswith("--ozone-platform=")
+                and a != "--headless=new"
+                and not a.startswith("--window-size=")
+            ]
+            if platform.system() == "Linux":
+                if cur_headed:
+                    cur_launch_args = ["--ozone-platform=x11", f"--window-size={args.width},{args.height}"] + cur_launch_args
+                else:
+                    cur_launch_args = ["--ozone-platform=headless"] + cur_launch_args
+            elif _IS_WINDOWS and not cur_headed and os.environ.get("VORTEX_SHOW_BROWSER", "0") != "1":
+                cur_launch_args = ["--headless=new"] + cur_launch_args
+
         pw_cm = pw_factory()
         pw = await pw_cm.__aenter__()
         try:
@@ -12055,9 +12095,9 @@ async def run_server(args: argparse.Namespace) -> None:
                 )
                 br = await pw.firefox.launch_persistent_context(
                     user_data_dir=profile_dir,
-                    headless=not use_headed,
+                    headless=not cur_headed,
                     ignore_default_args=["--mute-audio"],
-                    env=browser_env,
+                    env=cur_env,
                     viewport={"width": args.width, "height": args.height},
                     accept_downloads=True,
                     locale=server_locale,
@@ -12076,14 +12116,14 @@ async def run_server(args: argparse.Namespace) -> None:
                 )
             elif full_chrome:
                 browser_name = "Ungoogled-Chromium" if "ungoogled" in full_chrome.lower() else "Chromium"
-                logger.info("Launching %s (%s) persistent context at %s...", browser_name, full_chrome, profile_dir)
+                logger.info("Launching %s (%s) persistent context at %s (headed=%s)...", browser_name, full_chrome, profile_dir, cur_headed)
                 launch_kwargs: Dict[str, Any] = {
                     "user_data_dir": profile_dir,
                     "executable_path": full_chrome,
                     "headless": False,
                     "ignore_default_args": ["--mute-audio", "--enable-automation"],
-                    "env": browser_env,
-                    "args": launch_args,
+                    "env": cur_env,
+                    "args": cur_launch_args,
                     "viewport": {"width": args.width, "height": args.height},
                     "accept_downloads": True,
                 }
@@ -12129,9 +12169,9 @@ async def run_server(args: argparse.Namespace) -> None:
                     fallback_args.append("--disable-extensions")
                 fallback_kwargs: Dict[str, Any] = {
                     "user_data_dir": profile_dir,
-                    "headless": not use_headed,
+                    "headless": not cur_headed,
                     "ignore_default_args": ["--mute-audio", "--enable-automation"],
-                    "env": browser_env,
+                    "env": cur_env,
                     "args": fallback_args,
                     "viewport": {"width": args.width, "height": args.height},
                     "accept_downloads": True,
@@ -12187,6 +12227,8 @@ async def run_server(args: argparse.Namespace) -> None:
         br = None
         pw_cm = None
         await loop.run_in_executor(None, _cleanup_browser_processes_and_locks, profile_dir, engine)
+        if not use_headed and _server_headed_override is not True:
+            _cleanup_managed_xvfb()
         _reclaim_python_memory()
         logger.info("Browser instance fully stopped; server is now idle with zero browser processes.")
 

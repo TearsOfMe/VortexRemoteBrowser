@@ -487,6 +487,8 @@ extern "C" {
 #define MSG_CTX_AUTO_YT_ON           963
 #define MSG_CTX_AUTO_YT_OFF          964
 #define MSG_MENU_FIND                965
+#define MSG_PREFS_LBL_SRV_HEADED     966
+#define MSG_PREFS_CHK_SRV_HEADED     967
 
 /* Get localized string or built-in default */
 CONST_STRPTR GetVString(ULONG id);

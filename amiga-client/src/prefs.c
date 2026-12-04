@@ -103,6 +103,7 @@ void prefs_init(VortexApp *app)
     app->prefs.video_bitrate_k              = 8000; /* Default: 8000 kbps (8 Mbit/s) */
     app->prefs.dynamic_video_quality        = TRUE;
     app->prefs.save_server_on_exit          = TRUE;
+    app->prefs.server_headed                = FALSE;
     strncpy(app->prefs.download_dir, "RAM:", sizeof(app->prefs.download_dir) - 1);
     app->prefs.download_dir[sizeof(app->prefs.download_dir) - 1] = '\0';
     app->prefs.always_ask_download          = TRUE;
@@ -302,6 +303,8 @@ static BOOL load_from_file(VortexApp *app, const char *path)
             }
         } else if (strcmp(key, "auto_ext_youtube") == 0) {
             app->prefs.auto_ext_youtube = (atoi(val) != 0);
+        } else if (strcmp(key, "server_headed") == 0) {
+            app->prefs.server_headed = (atoi(val) != 0);
         } else if (strcmp(key, "has_dl_win_pos") == 0) {
             app->prefs.has_dl_win_pos = (atoi(val) != 0);
         } else if (strcmp(key, "dl_win_x") == 0) {
@@ -688,7 +691,8 @@ static BOOL save_to_file(const VortexApp *app, const char *path)
     fprintf(fp, "video_stream_mode=%u\n", (unsigned)app->prefs.video_stream_mode);
     fprintf(fp, "video_bitrate=%u\n", (unsigned)(app->prefs.video_bitrate_k ? app->prefs.video_bitrate_k : 8000));
     fprintf(fp, "dynamic_video_quality=%d\n", app->prefs.dynamic_video_quality ? 1 : 0);
-    fprintf(fp, "save_server_on_exit=%d\n\n", app->prefs.save_server_on_exit ? 1 : 0);
+    fprintf(fp, "save_server_on_exit=%d\n", app->prefs.save_server_on_exit ? 1 : 0);
+    fprintf(fp, "server_headed=%d\n\n", app->prefs.server_headed ? 1 : 0);
 
     /* Download Manager */
     fprintf(fp, "# Download Manager Configuration\n");
@@ -953,6 +957,11 @@ void prefs_apply(VortexApp *app)
         char epcmd[32];
         snprintf(epcmd, sizeof(epcmd), "@EXTPLAY_AUTO:%d", app->prefs.auto_ext_youtube ? 1 : 0);
         net_send_url(app, epcmd);
+
+        /* Server headed browser mode (X11 / Xvfb, applies on next connect) */
+        char hdcmd[32];
+        snprintf(hdcmd, sizeof(hdcmd), "@HEADED:%d", app->prefs.server_headed ? 1 : 0);
+        net_send_url(app, hdcmd);
     }
 }
 
