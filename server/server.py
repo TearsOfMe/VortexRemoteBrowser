@@ -9085,8 +9085,8 @@ class AmigaClientSession:
                     return
                 await self.page.keyboard.press("End")
                 return
-            elif text_or_url == "Shift+Tab":
-                await asyncio.wait_for(self.page.keyboard.press("Shift+Tab"), timeout=1.5)
+            elif text_or_url in ("Shift+Tab", "Shift+Enter"):
+                await asyncio.wait_for(self.page.keyboard.press(text_or_url), timeout=1.5)
                 return
             elif text_or_url in ("Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown", "Shift+Home", "Shift+End"):
                 base_k = text_or_url.split("+", 1)[1]

@@ -4668,9 +4668,11 @@ void gui_handle_events(VortexApp *app)
                 } else if (ascii == 0x08) {
                     net_send_key(app, INPUT_KEY_DOWN, ascii, "Backspace");
                 } else if (ascii == 0x09) {
-                    net_send_key(app, INPUT_KEY_DOWN, ascii, "Tab");
+                    BOOL v_shift = (vqual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0;
+                    net_send_key(app, INPUT_KEY_DOWN, ascii, v_shift ? "Shift+Tab" : "Tab");
                 } else if (ascii == 0x0D || ascii == 0x0A) {
-                    net_send_key(app, INPUT_KEY_DOWN, ascii, "Enter");
+                    BOOL v_shift = (vqual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0;
+                    net_send_key(app, INPUT_KEY_DOWN, ascii, v_shift ? "Shift+Enter" : "Enter");
                 } else if (ascii == 0x1B) {
                     net_send_key(app, INPUT_KEY_DOWN, ascii, "Escape");
                 } else if (ascii == 0x7F) {
@@ -4797,7 +4799,7 @@ void gui_handle_events(VortexApp *app)
                     net_send_key(app, INPUT_KEY_DOWN, 0x09, has_shift ? "Shift+Tab" : "Tab");
                     break;
                 } else if (rawkey == RAWKEY_RETURN || rawkey == RAWKEY_ENTER) {
-                    net_send_key(app, INPUT_KEY_DOWN, 0x0D, "Enter");
+                    net_send_key(app, INPUT_KEY_DOWN, 0x0D, has_shift ? "Shift+Enter" : "Enter");
                     break;
                 } else if (rawkey == RAWKEY_ESC) {
                     net_send_key(app, INPUT_KEY_DOWN, 0x1B, "Escape");
