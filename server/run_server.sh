@@ -72,27 +72,41 @@ FPS="${VORTEX_FPS:-60}"
 VIDEO_BITRATE="${VORTEX_VIDEO_BITRATE:-$DEFAULT_BITRATE}"
 LOG_LEVEL="${VORTEX_LOG_LEVEL:-CRITICAL}"
 
+DISPLAY_ENGINE="$ENGINE"
+prev_arg=""
+for arg in "$@"; do
+    if [ "$prev_arg" = "--engine" ]; then
+        DISPLAY_ENGINE="$arg"
+        prev_arg=""
+    elif [[ "$arg" == --engine=* ]]; then
+        DISPLAY_ENGINE="${arg#--engine=}"
+    else
+        prev_arg="$arg"
+    fi
+done
+
 echo "============================================================================"
 echo " Starting VortexRemoteBrowser Universal Server"
 echo " Resolution: ${WIDTH}x${HEIGHT} @ ${FPS} FPS | Format: YUV420P + 2D Dirty-Rect"
-echo " Engine: ${ENGINE} | Browser: ${SAVED_BIN:-System-Default}"
+if [ "$DISPLAY_ENGINE" = "firefox" ]; then
+    echo " Engine: firefox | Browser: Playwright Firefox"
+else
+    echo " Engine: ${DISPLAY_ENGINE} | Browser: ${SAVED_BIN:-System-Default}"
+fi
 echo " C-Native SIMD + TurboJPEG + LZ4 Pipeline Active"
 echo "============================================================================"
 
-if [ $# -eq 0 ]; then
-    exec .venv/bin/python server.py \
-        --host 0.0.0.0 \
-        --port 7788 \
-        --width "$WIDTH" \
-        --height "$HEIGHT" \
-        --fps "$FPS" \
-        --format yuv420p \
-        --video-bitrate "$VIDEO_BITRATE" \
-        --log-level "$LOG_LEVEL" \
-        --jpeg-quality 82 \
-        --codec auto \
-        --engine "$ENGINE" \
-        "${BROWSER_ARGS[@]}"
-else
-    exec .venv/bin/python server.py "$@"
-fi
+exec .venv/bin/python server.py \
+    --host 0.0.0.0 \
+    --port 7788 \
+    --width "$WIDTH" \
+    --height "$HEIGHT" \
+    --fps "$FPS" \
+    --format yuv420p \
+    --video-bitrate "$VIDEO_BITRATE" \
+    --log-level "$LOG_LEVEL" \
+    --jpeg-quality 82 \
+    --codec auto \
+    --engine "$ENGINE" \
+    "${BROWSER_ARGS[@]}" \
+    "$@"
