@@ -17,8 +17,8 @@ if [ -f "${SCRIPT_DIR}/server/fast_pixconv.c" ]; then
         -o "${SCRIPT_DIR}/server/fast_pixconv.so" 2>/dev/null || true
 fi
 
-echo "=== [2/3] Cross-Compiling AmigaOS 4.1 PowerPC Client (Universal + AltiVec) via Docker (${DOCKER_IMAGE}) ==="
-echo "--- Compiling Universal (Dynamic CPU Detection) and Pure AltiVec builds ---"
+echo "=== [2/3] Cross-Compiling AmigaOS 4.1 PowerPC Client (Universal + G4 + X1000) via Docker (${DOCKER_IMAGE}) ==="
+echo "--- Compiling Universal (Scalar), G4 (7450 AltiVec), and X1000 (970/PA6T AltiVec) builds ---"
 docker run --rm \
     -v "${SCRIPT_DIR}:/src:ro" \
     -v "${SCRIPT_DIR}/amiga-client:/out_amiga" \
@@ -28,13 +28,17 @@ docker run --rm \
         cp -r /src/common /src/amiga-client /src/sdk_va /tmp/vb_build/
         cd /tmp/vb_build/amiga-client
         make clean && make
-        cp -f VortexRemoteBrowser VortexRemoteBrowser.stripped VortexRemoteBrowser-AltiVec VortexRemoteBrowser-AltiVec.stripped /out_amiga/
+        cp -f VortexRemoteBrowser VortexRemoteBrowser.stripped VortexRemoteBrowser-G4 VortexRemoteBrowser-G4.stripped VortexRemoteBrowser-X1000 VortexRemoteBrowser-X1000.stripped /out_amiga/
         cp -rf catalogs/. /out_amiga/catalogs/
-        chown -R ${HOST_UID}:${HOST_GID} /out_amiga/VortexRemoteBrowser /out_amiga/VortexRemoteBrowser.stripped /out_amiga/VortexRemoteBrowser-AltiVec /out_amiga/VortexRemoteBrowser-AltiVec.stripped /out_amiga/catalogs
+        chown -R ${HOST_UID}:${HOST_GID} /out_amiga/VortexRemoteBrowser /out_amiga/VortexRemoteBrowser.stripped /out_amiga/VortexRemoteBrowser-G4 /out_amiga/VortexRemoteBrowser-G4.stripped /out_amiga/VortexRemoteBrowser-X1000 /out_amiga/VortexRemoteBrowser-X1000.stripped /out_amiga/catalogs
     "
 
-if [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" ]; then
-    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" ] || cp -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info"
+if [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" ]; then
+    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" ] || cp -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info"
+    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" ] || cp -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info"
+elif [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" ]; then
+    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" ] || cp -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info"
+    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" ] || cp -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info"
 fi
 
 echo "=== [3/3] Deploying to QEMU Shared Folder ==="
@@ -44,10 +48,13 @@ if [ -d "${KYVOS_DOWNLOAD_DIR}" ]; then
     mkdir -p "${TARGET_DRAWER}"
     cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser" "${TARGET_DRAWER}/VortexRemoteBrowser"
     cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.stripped" "${TARGET_DRAWER}/VortexRemoteBrowser.stripped"
-    cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec" "${TARGET_DRAWER}/VortexRemoteBrowser-AltiVec"
-    cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.stripped" "${TARGET_DRAWER}/VortexRemoteBrowser-AltiVec.stripped"
+    cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4" "${TARGET_DRAWER}/VortexRemoteBrowser-G4"
+    cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.stripped" "${TARGET_DRAWER}/VortexRemoteBrowser-G4.stripped"
+    cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000" "${TARGET_DRAWER}/VortexRemoteBrowser-X1000"
+    cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.stripped" "${TARGET_DRAWER}/VortexRemoteBrowser-X1000.stripped"
     [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" ] && cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${TARGET_DRAWER}/VortexRemoteBrowser.info"
-    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" ] && cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" "${TARGET_DRAWER}/VortexRemoteBrowser-AltiVec.info"
+    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" ] && cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" "${TARGET_DRAWER}/VortexRemoteBrowser-G4.info"
+    [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" ] && cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" "${TARGET_DRAWER}/VortexRemoteBrowser-X1000.info"
     [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" ] && cp "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" "${KYVOS_DOWNLOAD_DIR}/VortexRemoteBrowser.info"
     if [ -d "${SCRIPT_DIR}/amiga-client/alt-icons" ]; then
         mkdir -p "${TARGET_DRAWER}/Alternative-Icons"
@@ -88,9 +95,11 @@ if [ -n "$AMIGA_FTP_AUTH" ] && [ -n "$AMIGA_FTP_HOST" ]; then
     if curl -s --connect-timeout 10 --max-time 20 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd "ftp://${FTP_HOST}/Work2/" >/dev/null 2>&1; then
         echo "=== Auto-Uploading to Amiga FTP (${FTP_URL}) ==="
         curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.stripped" "${FTP_URL}/VortexRemoteBrowser" >/dev/null 2>&1 || true
-        curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.stripped" "${FTP_URL}/VortexRemoteBrowser-AltiVec" >/dev/null 2>&1 || true
+        curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.stripped" "${FTP_URL}/VortexRemoteBrowser-G4" >/dev/null 2>&1 || true
+        curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.stripped" "${FTP_URL}/VortexRemoteBrowser-X1000" >/dev/null 2>&1 || true
         [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${FTP_URL}/VortexRemoteBrowser.info" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-AltiVec.info" "${FTP_URL}/VortexRemoteBrowser-AltiVec.info" >/dev/null 2>&1 || true
+        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" "${FTP_URL}/VortexRemoteBrowser-G4.info" >/dev/null 2>&1 || true
+        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" "${FTP_URL}/VortexRemoteBrowser-X1000.info" >/dev/null 2>&1 || true
         [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" "${FTP_URL}.info" >/dev/null 2>&1 || true
         if [ -d "${SCRIPT_DIR}/amiga-client/alt-icons" ]; then
             [ -f "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" "${FTP_URL}/Alternative-Icons.info" >/dev/null 2>&1 || true
@@ -115,4 +124,4 @@ if [ -n "$AMIGA_FTP_AUTH" ] && [ -n "$AMIGA_FTP_HOST" ]; then
     fi
 fi
 
-echo "Build complete: VortexRemoteBrowser (Universal + AltiVec) created!"
+echo "Build complete: VortexRemoteBrowser (Universal + G4 + X1000) created!"

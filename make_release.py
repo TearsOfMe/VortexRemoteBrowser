@@ -902,12 +902,16 @@ print("=== [2/6] Copying AmigaOS 4 Client Binaries and Icons ===")
 shutil.copy2("amiga-client/VortexRemoteBrowser.stripped", os.path.join(AMIGA_DRAWER, APP_NAME))
 shutil.copy2("amiga-client/VortexRemoteBrowser.info", os.path.join(AMIGA_DRAWER, f"{APP_NAME}.info"))
 
-if os.path.exists("amiga-client/VortexRemoteBrowser-AltiVec.stripped"):
-    shutil.copy2("amiga-client/VortexRemoteBrowser-AltiVec.stripped", os.path.join(AMIGA_DRAWER, "VortexRemoteBrowser-AltiVec"))
-    if os.path.exists("amiga-client/VortexRemoteBrowser-AltiVec.info"):
-        shutil.copy2("amiga-client/VortexRemoteBrowser-AltiVec.info", os.path.join(AMIGA_DRAWER, "VortexRemoteBrowser-AltiVec.info"))
-    else:
-        shutil.copy2("amiga-client/VortexRemoteBrowser.info", os.path.join(AMIGA_DRAWER, "VortexRemoteBrowser-AltiVec.info"))
+for variant in ("VortexRemoteBrowser-G4", "VortexRemoteBrowser-X1000"):
+    stripped_path = f"amiga-client/{variant}.stripped"
+    if os.path.exists(stripped_path):
+        shutil.copy2(stripped_path, os.path.join(AMIGA_DRAWER, variant))
+        if os.path.exists(f"amiga-client/{variant}.info"):
+            shutil.copy2(f"amiga-client/{variant}.info", os.path.join(AMIGA_DRAWER, f"{variant}.info"))
+        elif os.path.exists("amiga-client/VortexRemoteBrowser-AltiVec.info"):
+            shutil.copy2("amiga-client/VortexRemoteBrowser-AltiVec.info", os.path.join(AMIGA_DRAWER, f"{variant}.info"))
+        else:
+            shutil.copy2("amiga-client/VortexRemoteBrowser.info", os.path.join(AMIGA_DRAWER, f"{variant}.info"))
 
 # Copy Icons to icons/
 for icon in os.listdir("amiga-client/icons"):

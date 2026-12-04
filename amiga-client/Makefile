@@ -3,16 +3,25 @@ STRIP   = /opt/ppc-amigaos/bin/ppc-amigaos-strip
 SDK     = /opt/ppc-amigaos/ppc-amigaos/SDK
 
 # 1. Universal AmigaOS 4 PowerPC baseline (Compatible with ALL AmigaOS 4 machines:
-# AmigaOne X5000, A1222/A1222+, Sam460, Sam440, G4, G3, Classic PPC)
+# AmigaOne X5000, A1222/A1222+, Sam460, Sam440, G4, G3, Classic PPC, QEMU)
 # STRICTLY NO -maltivec, NO -mabi=altivec, NO -mcpu=7450!
 OPTIMIZE = -O2 -mcpu=powerpc \
            -fomit-frame-pointer -fno-strict-aliasing \
            -finline-functions -fweb -frename-registers $(DEBUG_CFLAGS)
 
-# 2. Pure AltiVec flags (for dedicated X1000 and G4 build)
-OPTIMIZE_ALTIVEC = -O3 -mcpu=7450 -maltivec -mabi=altivec \
-                   -fomit-frame-pointer -fno-strict-aliasing \
-                   -finline-functions -fweb -frename-registers $(DEBUG_CFLAGS)
+# 2. Dedicated PowerPC G4 (7450) AltiVec build (Pegasos II G4, AmigaOne XE/SE G4)
+OPTIMIZE_G4 = -O3 -mcpu=7450 -mtune=7450 -m32 -mhard-float -maltivec -mabi=altivec -mno-vsx \
+              -fomit-frame-pointer -fno-strict-aliasing \
+              -fno-math-errno -fno-trapping-math -ffp-contract=fast \
+              -fsched-pressure -falign-functions=32 -falign-loops=32 \
+              -finline-functions -fweb -frename-registers $(DEBUG_CFLAGS)
+
+# 3. Dedicated AmigaOne X1000 (PA6T / PPC970-class 32-bit + AltiVec) build
+OPTIMIZE_X1000 = -O3 -mcpu=970 -mtune=970 -m32 -mhard-float -maltivec -mabi=altivec -mno-vsx \
+                 -fomit-frame-pointer -fno-strict-aliasing \
+                 -fno-math-errno -fno-trapping-math -ffp-contract=fast \
+                 -fsched-pressure -falign-functions=32 -falign-loops=32 \
+                 -finline-functions -fweb -frename-registers $(DEBUG_CFLAGS)
 
 ifeq ($(DEBUG),1)
   DEBUG_CFLAGS = -DDEBUG -g
@@ -28,8 +37,9 @@ INCLUDES = -I../common \
            -I$(SDK)/local/common/include \
            -I$(SDK)/local/newlib/include
 
-CFLAGS         = $(OPTIMIZE) -Wall -Wno-deprecated-declarations -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 $(INCLUDES)
-CFLAGS_ALTIVEC = $(OPTIMIZE_ALTIVEC) -Wall -Wno-deprecated-declarations -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 $(INCLUDES)
+CFLAGS       = $(OPTIMIZE) -Wall -Wno-deprecated-declarations -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 $(INCLUDES)
+CFLAGS_G4    = $(OPTIMIZE_G4) -Wall -Wno-deprecated-declarations -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 $(INCLUDES)
+CFLAGS_X1000 = $(OPTIMIZE_X1000) -Wall -Wno-deprecated-declarations -finput-charset=UTF-8 -fexec-charset=ISO-8859-1 $(INCLUDES)
 
 LDFLAGS = -L../sdk_va -L$(SDK)/local/newlib/lib -lavcodec -lavutil -lva -llz4 -ljpeg -lauto
 
@@ -40,14 +50,19 @@ HDRS_ALL    = $(wildcard src/*.h ../common/*.h)
 # Universal objects (100% pure scalar PowerPC ABI — zero -mabi=altivec mismatch on any OS4 machine)
 OBJS_UNIVERSAL = $(SRCS_ALL:.c=.o)
 
-# Dedicated Pure AltiVec objects
-OBJS_ALTIVEC_DIR = obj_altivec
-OBJS_PURE_ALTIVEC = $(patsubst src/%.c,$(OBJS_ALTIVEC_DIR)/%.o,$(SRCS_ALL)) $(OBJS_ALTIVEC_DIR)/renderer_altivec.o
+# Dedicated G4 AltiVec objects
+OBJS_G4_DIR = obj_g4
+OBJS_G4     = $(patsubst src/%.c,$(OBJS_G4_DIR)/%.o,$(SRCS_ALL)) $(OBJS_G4_DIR)/renderer_altivec.o
+
+# Dedicated X1000 (PA6T) AltiVec objects
+OBJS_X1000_DIR = obj_x1000
+OBJS_X1000     = $(patsubst src/%.c,$(OBJS_X1000_DIR)/%.o,$(SRCS_ALL)) $(OBJS_X1000_DIR)/renderer_altivec.o
 
 TARGET_UNIVERSAL = VortexRemoteBrowser
-TARGET_ALTIVEC   = VortexRemoteBrowser-AltiVec
+TARGET_G4        = VortexRemoteBrowser-G4
+TARGET_X1000     = VortexRemoteBrowser-X1000
 
-all: catalogs $(TARGET_UNIVERSAL) $(TARGET_ALTIVEC)
+all: catalogs $(TARGET_UNIVERSAL) $(TARGET_G4) $(TARGET_X1000)
 
 catalogs:
 	@mkdir -p catalogs/english catalogs/german catalogs/deutsch catalogs/french catalogs/francais catalogs/italian catalogs/italiano catalogs/spanish catalogs/espanol
@@ -65,23 +80,30 @@ $(TARGET_UNIVERSAL): $(OBJS_UNIVERSAL)
 	$(CC) $(OBJS_UNIVERSAL) -o $(TARGET_UNIVERSAL) $(LDFLAGS)
 	$(STRIP) -s -R.comment -R.note $(TARGET_UNIVERSAL) -o $(TARGET_UNIVERSAL).stripped
 
-src/renderer_altivec.o: src/renderer_altivec.c src/renderer_altivec.h $(HDRS_ALL)
-	$(CC) $(CFLAGS_ALTIVEC) -c $< -o $@
-
 src/%.o: src/%.c $(HDRS_ALL)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJS_ALTIVEC_DIR):
-	mkdir -p $(OBJS_ALTIVEC_DIR)
+$(OBJS_G4_DIR):
+	mkdir -p $(OBJS_G4_DIR)
 
-$(OBJS_ALTIVEC_DIR)/%.o: src/%.c $(HDRS_ALL) | $(OBJS_ALTIVEC_DIR)
-	$(CC) $(CFLAGS_ALTIVEC) -c $< -o $@
+$(OBJS_G4_DIR)/%.o: src/%.c $(HDRS_ALL) | $(OBJS_G4_DIR)
+	$(CC) $(CFLAGS_G4) -c $< -o $@
 
-$(TARGET_ALTIVEC): $(OBJS_PURE_ALTIVEC)
-	$(CC) $(OBJS_PURE_ALTIVEC) -o $(TARGET_ALTIVEC) $(LDFLAGS)
-	$(STRIP) -s -R.comment -R.note $(TARGET_ALTIVEC) -o $(TARGET_ALTIVEC).stripped
+$(TARGET_G4): $(OBJS_G4)
+	$(CC) $(OBJS_G4) -o $(TARGET_G4) $(LDFLAGS)
+	$(STRIP) -s -R.comment -R.note $(TARGET_G4) -o $(TARGET_G4).stripped
+
+$(OBJS_X1000_DIR):
+	mkdir -p $(OBJS_X1000_DIR)
+
+$(OBJS_X1000_DIR)/%.o: src/%.c $(HDRS_ALL) | $(OBJS_X1000_DIR)
+	$(CC) $(CFLAGS_X1000) -c $< -o $@
+
+$(TARGET_X1000): $(OBJS_X1000)
+	$(CC) $(OBJS_X1000) -o $(TARGET_X1000) $(LDFLAGS)
+	$(STRIP) -s -R.comment -R.note $(TARGET_X1000) -o $(TARGET_X1000).stripped
 
 clean:
-	rm -rf src/*.o $(OBJS_ALTIVEC_DIR) $(TARGET_UNIVERSAL) $(TARGET_UNIVERSAL).stripped $(TARGET_ALTIVEC) $(TARGET_ALTIVEC).stripped
+	rm -rf src/*.o $(OBJS_G4_DIR) $(OBJS_X1000_DIR) obj_altivec $(TARGET_UNIVERSAL) $(TARGET_UNIVERSAL).stripped $(TARGET_G4) $(TARGET_G4).stripped $(TARGET_X1000) $(TARGET_X1000).stripped VortexRemoteBrowser-AltiVec VortexRemoteBrowser-AltiVec.stripped
 
 .PHONY: all clean catalogs
