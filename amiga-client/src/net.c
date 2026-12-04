@@ -51,25 +51,77 @@ static BOOL send_all(LONG sock, const void *buf, uint32_t len)
     return TRUE;
 }
 
+#define VB_NET_RX_BUF_SIZE 65536U
+static uint8_t  s_rx_buf[VB_NET_RX_BUF_SIZE] __attribute__((aligned(32)));
+static uint32_t s_rx_pos = 0;
+static uint32_t s_rx_len = 0;
+
+BOOL net_has_buffered_bytes(void)
+{
+    return (s_rx_pos < s_rx_len) ? TRUE : FALSE;
+}
+
 static BOOL recv_exact(LONG sock, void *buf, uint32_t len)
 {
     uint8_t *ptr = (uint8_t *)buf;
     uint32_t remaining = len;
 
+    /* 1. Drain any bytes already prefetched in user-space read-ahead buffer */
+    if (s_rx_pos < s_rx_len) {
+        uint32_t avail = s_rx_len - s_rx_pos;
+        uint32_t take  = (remaining < avail) ? remaining : avail;
+        memcpy(ptr, s_rx_buf + s_rx_pos, take);
+        ptr       += take;
+        remaining -= take;
+        s_rx_pos  += take;
+        if (s_rx_pos >= s_rx_len) {
+            s_rx_pos = 0;
+            s_rx_len = 0;
+        }
+    }
+
     while (remaining > 0) {
-        LONG got = ISocket->recv(sock, (APTR)ptr, (LONG)remaining, 0);
-        if (got < 0) {
-            LONG err = ISocket->Errno();
-            if (err == 4 /* EINTR */ || err == 35 /* EAGAIN */ || err == 11) {
-                continue;
+        /* Large frame payloads (>= 32 KB): read directly into destination (zero extra copy) */
+        if (remaining >= (VB_NET_RX_BUF_SIZE / 2U)) {
+            LONG got = ISocket->recv(sock, (APTR)ptr, (LONG)remaining, 0);
+            if (got < 0) {
+                LONG err = ISocket->Errno();
+                if (err == 4 /* EINTR */ || err == 35 /* EAGAIN */ || err == 11) {
+                    continue;
+                }
+                return FALSE;
             }
-            return FALSE;
+            if (got == 0) {
+                return FALSE;
+            }
+            ptr       += (uint32_t)got;
+            remaining -= (uint32_t)got;
+        } else {
+            /* Headers, audio chunks, and dirty-rects: pull up to 64 KB in a single Roadshow syscall */
+            LONG got = ISocket->recv(sock, (APTR)s_rx_buf, (LONG)VB_NET_RX_BUF_SIZE, 0);
+            if (got < 0) {
+                LONG err = ISocket->Errno();
+                if (err == 4 /* EINTR */ || err == 35 /* EAGAIN */ || err == 11) {
+                    continue;
+                }
+                return FALSE;
+            }
+            if (got == 0) {
+                return FALSE;
+            }
+            uint32_t got_u = (uint32_t)got;
+            uint32_t take  = (remaining < got_u) ? remaining : got_u;
+            memcpy(ptr, s_rx_buf, take);
+            ptr       += take;
+            remaining -= take;
+            if (take < got_u) {
+                s_rx_pos = take;
+                s_rx_len = got_u;
+            } else {
+                s_rx_pos = 0;
+                s_rx_len = 0;
+            }
         }
-        if (got == 0) {
-            return FALSE;
-        }
-        ptr       += (uint32_t)got;
-        remaining -= (uint32_t)got;
     }
     return TRUE;
 }
@@ -124,7 +176,7 @@ BOOL net_connect(VortexApp *app, const char *host, uint16_t port)
     int flag = 1;
     ISocket->setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (APTR)&flag, sizeof(flag));
 
-    int rcvbuf = 512 * 1024;
+    int rcvbuf = 1024 * 1024;
     ISocket->setsockopt(sock, SOL_SOCKET, SO_RCVBUF, (APTR)&rcvbuf, sizeof(rcvbuf));
 
     LONG nonblock = 1;
@@ -193,6 +245,8 @@ void net_disconnect(VortexApp *app)
     }
     app->sock_fd   = -1;
     app->connected = FALSE;
+    s_rx_pos       = 0;
+    s_rx_len       = 0;
 }
 
 static const char *format_nav_url_title(const char *raw_url, const char *raw_title, char *clean_title, size_t clean_title_cap)
@@ -739,6 +793,9 @@ BOOL net_has_pending_data(VortexApp *app)
 {
     if (!app->connected || app->sock_fd < 0 || !ISocket) {
         return FALSE;
+    }
+    if (s_rx_pos < s_rx_len) {
+        return TRUE;
     }
     fd_set rfds;
     FD_ZERO(&rfds);

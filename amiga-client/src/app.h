@@ -129,7 +129,8 @@ typedef struct RendererState {
     uint8_t       *lz4_comp_buf;   /* Compressed LZ4 payload buffer */
     uint32_t       lz4_comp_cap;   /* Allocated capacity of lz4_comp_buf */
 
-    uint8_t       *raw_frame_buf;  /* Decompressed pixel buffer */
+    uint8_t       *raw_frame_buf;  /* 32-byte aligned decompressed pixel buffer */
+    void          *raw_frame_alloc;/* Underlying malloc pointer for raw_frame_buf */
     uint32_t       raw_frame_cap;  /* Allocated capacity of raw_frame_buf */
 
     uint32_t      *conv_argb_buf;  /* Converted 32-bit ARGB slice buffer for fast LUT upload */
@@ -159,6 +160,11 @@ typedef struct RendererState {
     BOOL           format_sent;    /* TRUE once initial @FORMAT command has been sent on connection */
 
     BOOL           dirty;          /* TRUE when new frame/slice awaits screen blit */
+    BOOL           dirty_full;     /* TRUE when full outer box must be blitted */
+    uint8_t        num_dirty_boxes;/* Number of disjoint dirty sub-rects (0..VB_MAX_MULTI_RECTS) */
+    struct {
+        uint16_t   x1, y1, x2, y2;
+    } dirty_boxes[VB_MAX_MULTI_RECTS];
     uint16_t       dirty_x1;       /* First dirty column (2D dirty box) */
     uint16_t       dirty_y1;       /* First dirty scanline */
     uint16_t       dirty_x2;       /* Last dirty column (exclusive) */

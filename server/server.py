@@ -117,8 +117,9 @@ CODEC_RAW       = 0
 CODEC_LZ4       = 1
 CODEC_LZ4_SLICE = 2
 CODEC_JPEG      = 3
-CODEC_LZ4_RECT  = 4
-CODEC_H264      = 5
+CODEC_LZ4_RECT       = 4
+CODEC_H264           = 5
+CODEC_LZ4_MULTI_RECT = 6
 
 STREAM_VIDEO_AUTO      = 0
 STREAM_VIDEO_DIRTYRECT = 1
@@ -1556,10 +1557,11 @@ _SERVER_LOCALE, _LOCALE_EXPLICIT = detect_system_locale()
 # ============================================================================
 _FAST_PIXCONV = None
 _HAS_NATIVE_PACKET_ENCODER = False
+_HAS_B64_PACKET_ENCODER = False
 _HAS_NATIVE_YUV_DECODER = False
 
 def _bind_fast_pixconv_symbols(_lib) -> bool:
-    global _HAS_NATIVE_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER
+    global _HAS_NATIVE_PACKET_ENCODER, _HAS_B64_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER
     _lib.rgb24_to_be_argb32.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
     _lib.rgb24_to_be_argb32.restype = None
     _lib.rgb24_to_be_rgb565.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
@@ -1645,8 +1647,28 @@ def _bind_fast_pixconv_symbols(_lib) -> bool:
         ]
         _lib.encode_jpeg_to_frame_packet.restype = ctypes.c_int
         _HAS_NATIVE_PACKET_ENCODER = True
+        if hasattr(_lib, "encode_b64_jpeg_to_frame_packet"):
+            _lib.encode_b64_jpeg_to_frame_packet.argtypes = [
+                ctypes.c_char_p,
+                ctypes.c_size_t,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+                ctypes.c_int,
+            ]
+            _lib.encode_b64_jpeg_to_frame_packet.restype = ctypes.c_int
+            _HAS_B64_PACKET_ENCODER = True
+        else:
+            _HAS_B64_PACKET_ENCODER = False
         return True
     _HAS_NATIVE_PACKET_ENCODER = False
+    _HAS_B64_PACKET_ENCODER = False
     return False
 
 try:
@@ -6716,12 +6738,22 @@ class AmigaClientSession:
         if full_frame:
             self.force_full_frame = True
             self.last_frame_hash = None
+            self._last_b64_frame = None
         self.active_until = time.monotonic() + 3.0
         self.force_frame_event.set()
 
-    def _ack_screencast_frame(self, session_id: Optional[int]) -> None:
+    def _ack_screencast_frame(self, params_or_sid: Any) -> None:
         cdp_ref = self.cdp
-        if session_id is None or cdp_ref is None or not self.running:
+        if params_or_sid is None or cdp_ref is None or not self.running:
+            return
+        if isinstance(params_or_sid, dict):
+            if params_or_sid.get("_acked"):
+                return
+            params_or_sid["_acked"] = True
+            session_id = params_or_sid.get("sessionId")
+        else:
+            session_id = params_or_sid
+        if session_id is None:
             return
         if self._pending_ack_tasks >= 8:
             return
@@ -6760,16 +6792,20 @@ class AmigaClientSession:
                 self.last_screencast_frame_time = time.monotonic()
                 q = self.screencast_queue
                 if q is not None:
-                    if q.full():
+                    was_full = q.full()
+                    if was_full:
                         try:
                             dropped = q.get_nowait()
-                            self._ack_screencast_frame(dropped.get("sessionId"))
+                            self._ack_screencast_frame(dropped)
                         except asyncio.QueueEmpty:
                             pass
+                    else:
+                        # Queue has room: ACK immediately so Chromium pipelines next GPU frame in parallel!
+                        self._ack_screencast_frame(params)
                     try:
                         q.put_nowait(params)
                     except asyncio.QueueFull:
-                        self._ack_screencast_frame(params.get("sessionId"))
+                        self._ack_screencast_frame(params)
                 self.force_frame_event.set()
 
             self._screencast_handler = _screencast_handler
@@ -7356,7 +7392,7 @@ class AmigaClientSession:
                 try:
                     nxt = self.screencast_queue.get_nowait()
                     if params is not None:
-                        self._ack_screencast_frame(params.get("sessionId"))
+                        self._ack_screencast_frame(params)
                     params = nxt
                 except asyncio.QueueEmpty:
                     break
@@ -7364,9 +7400,11 @@ class AmigaClientSession:
             if params is not None:
                 try:
                     b64_data = params.get("data")
-                    self._ack_screencast_frame(params.get("sessionId"))
+                    self._ack_screencast_frame(params)
                     if b64_data:
                         if self._switching_tab or self._tab_generation != gen:
+                            return
+                        if await self._try_fast_b64_screencast_send(b64_data, tab_gen=gen):
                             return
                         jpeg_bytes = base64.b64decode(b64_data)
                         await self._encode_and_send_png(jpeg_bytes, self.force_full_frame, tab_gen=gen)
@@ -7488,6 +7526,120 @@ class AmigaClientSession:
         elif self._pkt_buf is None or len(self._pkt_buf) < max_pkt_len:
             self._pkt_buf = ctypes.create_string_buffer(max_pkt_len)
         return bpp, frame_bytes_len
+
+    @staticmethod
+    def _encode_b64_frame_sync(
+        b64_ascii: bytes,
+        width: int,
+        height: int,
+        pixel_format: int,
+        prev_buf: ctypes.Array,
+        force_full: bool,
+        argb_buf: Optional[ctypes.Array],
+        rgb565_buf: Optional[ctypes.Array],
+        yuv_buf: Optional[ctypes.Array],
+        pkt_buf: Optional[ctypes.Array],
+        allow_yuv_rect: bool,
+        is_video_mode: bool,
+    ) -> Tuple[int, Optional[bytes]]:
+        if _FAST_PIXCONV is None or not _HAS_B64_PACKET_ENCODER or pkt_buf is None:
+            return -1, None
+        work_buf = yuv_buf if pixel_format == FMT_YUV420P else (rgb565_buf if pixel_format == FMT_RGB565 else argb_buf)
+        if work_buf is None:
+            return -1, None
+        lz4_accel = (3 | 0x100) if is_video_mode else 3
+        pkt_len = _FAST_PIXCONV.encode_b64_jpeg_to_frame_packet(
+            b64_ascii,
+            len(b64_ascii),
+            width,
+            height,
+            pixel_format,
+            1 if force_full else 0,
+            1 if allow_yuv_rect else 0,
+            lz4_accel,
+            prev_buf,
+            work_buf,
+            pkt_buf,
+            len(pkt_buf),
+        )
+        if pkt_len == 0:
+            return 0, None
+        if pkt_len > 0:
+            return pkt_len, ctypes.string_at(pkt_buf, pkt_len)
+        return pkt_len, None
+
+    async def _try_fast_b64_screencast_send(self, b64_data: str, tab_gen: Optional[int] = None) -> bool:
+        """Zero-Python-b64decode/MD5 fast path: decodes Base64 + JPEG + Multi-Rect + LZ4 entirely in C worker."""
+        if _FAST_PIXCONV is None or not _HAS_B64_PACKET_ENCODER:
+            return False
+        gen = self._tab_generation if tab_gen is None else tab_gen
+        if self._switching_tab or self._tab_generation != gen or not self.running:
+            return True
+
+        t0 = time.monotonic()
+        use_mjpeg = (self.codec_mode == "jpeg")
+        if use_mjpeg:
+            return False
+        cur_url = self._cached_page_url if self.page else ""
+        is_video_site = _is_video_platform_url(cur_url)
+        last_audio = getattr(self, "last_audio_time", 0.0)
+        audio_active = (last_audio > 0.0) and (last_audio > t0 - 2.0)
+        should_h264 = (
+            (self.codec_mode == "h264")
+            or (self.stream_mode == "h264")
+            or (self.stream_mode == "auto" and (self.is_video_mode or self._video_element_playing or (is_video_site and audio_active)))
+        )
+        if should_h264:
+            return False
+
+        was_h264 = getattr(self, "_was_h264", False)
+        force_full = self.force_full_frame or (self.last_frame_hash is None) or was_h264
+        last_b64 = getattr(self, "_last_b64_frame", None)
+        if not force_full and last_b64 is not None and b64_data == last_b64:
+            return True
+
+        w = self.width
+        h = self.height
+        fmt = self.pixel_format
+        prev_dims_before = self.prev_dims
+        prev_buf_before = self.prev_raw_buf
+        self._ensure_work_buffers(w, h, fmt)
+        if prev_buf_before is None or prev_dims_before != (w, h):
+            force_full = True
+
+        b64_ascii = b64_data.encode("ascii", errors="ignore")
+        loop = asyncio.get_running_loop()
+        status_code, header_and_payload = await loop.run_in_executor(
+            self._encode_executor,
+            self._encode_b64_frame_sync,
+            b64_ascii,
+            w,
+            h,
+            fmt,
+            self.prev_raw_buf,
+            force_full,
+            self._argb_buf,
+            self._rgb565_buf,
+            self._yuv_buf,
+            self._pkt_buf,
+            self.allow_yuv_rect,
+            self.is_video_mode or self._video_element_playing,
+        )
+        if status_code < 0:
+            # e.g. JPEG dimension mismatch during viewport resize -> let Python fallback handle resizing
+            return False
+        if self._switching_tab or self._tab_generation != gen or not self.running:
+            return True
+        self._last_b64_frame = b64_data
+        self.last_frame_hash = b"B64FAST"
+        self.force_full_frame = False
+        self._was_h264 = False
+        if header_and_payload:
+            await self.send_packet(header_and_payload)
+            if not hasattr(self, "_total_frames_sent"):
+                self._total_frames_sent = 0
+            self._total_frames_sent += 1
+        return True
 
     async def _encode_and_send_png(self, png_bytes: bytes, force: bool = False, tab_gen: Optional[int] = None) -> None:
         """Decode PNG/JPEG, run dirty-region detection, LZ4 compress, and send to Amiga."""
@@ -8861,7 +9013,7 @@ class AmigaClientSession:
                     while not self.screencast_queue.empty():
                         try:
                             dropped = self.screencast_queue.get_nowait()
-                            self._ack_screencast_frame(dropped.get("sessionId"))
+                            self._ack_screencast_frame(dropped)
                         except asyncio.QueueEmpty:
                             break
                 self._trigger_full_refresh(True)

@@ -708,11 +708,11 @@ int main(int argc, char **argv)
 
             struct timeval tv;
             tv.tv_sec  = 0;
-            tv.tv_usec = 20000; /* 20ms tick for low-latency audio & video */
+            tv.tv_usec = net_has_buffered_bytes() ? 0 : 20000; /* 0ms if user-space buffer already holds next packet */
 
             sel = ISocket->WaitSelect(g_app.sock_fd + 1, &rfds, NULL, NULL, &tv, &sigs);
 
-            if (sel > 0 && g_app.sock_fd >= 0 && FD_ISSET(g_app.sock_fd, &rfds)) {
+            if (g_app.sock_fd >= 0 && ((sel > 0 && FD_ISSET(g_app.sock_fd, &rfds)) || net_has_buffered_bytes())) {
                 uint32_t prev_frames = g_app.renderer.frames_decoded;
                 int batch = 0;
                 do {

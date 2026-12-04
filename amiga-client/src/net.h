@@ -9,6 +9,7 @@ void net_disconnect(VortexApp *app);
 /* Process incoming packet(s) from the Pi server */
 BOOL net_handle_incoming(VortexApp *app);
 BOOL net_has_pending_data(VortexApp *app);
+BOOL net_has_buffered_bytes(void);
 
 /* Send input & control packets to the Pi server */
 BOOL net_send_input(

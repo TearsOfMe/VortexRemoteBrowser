@@ -55,8 +55,10 @@
 #define CODEC_RAW       0
 #define CODEC_LZ4       1
 #define CODEC_LZ4_SLICE 2
-#define CODEC_JPEG      3
-#define CODEC_LZ4_RECT  4
+#define CODEC_JPEG           3
+#define CODEC_LZ4_RECT       4
+#define CODEC_LZ4_MULTI_RECT 6
+#define VB_MAX_MULTI_RECTS   8
 
 /* Fast SIMD 256-bit AVX2 / 128-bit SSE2 / SSE4.1 memory comparison returning 0 if equal, 1 if different */
 static inline int fast_memeq(const uint8_t *a, const uint8_t *b, size_t len)
@@ -513,6 +515,193 @@ VORTEX_EXPORT int find_and_update_dirty_rect(
     *out_w = rw;
     *out_h = rh;
     return 1;
+}
+
+typedef struct {
+    int rx, ry, rw, rh;
+} DirtySubRect;
+
+/*
+ * Splits disjoint vertical dirty regions (separated by >= 32 clean scanlines)
+ * into up to VB_MAX_MULTI_RECTS tight 2D bounding boxes so e.g. a small top
+ * spinner + bottom cursor doesn't inflate into a 1920x1080 full-screen update.
+ * Updates prev_buf in-place for all changed bands.
+ * Returns number of dirty rects (0 = identical frame, 1..VB_MAX_MULTI_RECTS).
+ */
+static int find_and_update_multi_rects(
+    const uint8_t * VORTEX_RESTRICT cur_buf,
+    uint8_t       * VORTEX_RESTRICT prev_buf,
+    int                             width,
+    int                             height,
+    int                             bpp,
+    DirtySubRect                   *out_rects
+)
+{
+    if (width < 2 || height < 2) return 0;
+    size_t row_bytes = (size_t)width * (size_t)bpp;
+    int half_w = width / 2;
+    int half_h = height / 2;
+    const uint8_t *cu = (bpp == 1) ? (cur_buf  + (size_t)width * (size_t)height) : NULL;
+    const uint8_t *pu = (bpp == 1) ? (prev_buf + (size_t)width * (size_t)height) : NULL;
+    const uint8_t *cv = (bpp == 1) ? (cu + (size_t)half_w * (size_t)half_h) : NULL;
+    const uint8_t *pv = (bpp == 1) ? (pu + (size_t)half_w * (size_t)half_h) : NULL;
+
+    /* 1. Scan 2-row pairs (chroma-aligned) and segment into dirty bands separated by >= 32 clean lines */
+    int band_y0[64];
+    int band_y1[64];
+    int nbands = 0;
+    int in_band = 0;
+    int clean_pairs = 0;
+    const int SPLIT_CLEAN_PAIRS = 16; /* 32 clean scanlines triggers a band split */
+
+    for (int py = 0; py < half_h; py++) {
+        int y0 = py * 2;
+        const uint8_t *c0 = cur_buf  + (size_t)y0 * row_bytes;
+        const uint8_t *p0 = prev_buf + (size_t)y0 * row_bytes;
+        int pair_dirty = !fast_memeq(c0, p0, row_bytes * 2);
+        if (!pair_dirty && bpp == 1) {
+            if (!fast_memeq(cu + (size_t)py * half_w, pu + (size_t)py * half_w, half_w) ||
+                !fast_memeq(cv + (size_t)py * half_w, pv + (size_t)py * half_w, half_w)) {
+                pair_dirty = 1;
+            }
+        }
+
+        if (pair_dirty) {
+            if (!in_band) {
+                if (nbands < 64) {
+                    band_y0[nbands] = y0;
+                    band_y1[nbands] = y0 + 1;
+                    nbands++;
+                } else {
+                    band_y1[nbands - 1] = y0 + 1;
+                }
+                in_band = 1;
+            } else {
+                band_y1[nbands - 1] = y0 + 1;
+            }
+            clean_pairs = 0;
+        } else if (in_band) {
+            clean_pairs++;
+            if (clean_pairs >= SPLIT_CLEAN_PAIRS) {
+                in_band = 0;
+                clean_pairs = 0;
+            }
+        }
+    }
+
+    if (nbands == 0) {
+        return 0;
+    }
+
+    /* 2. If more than VB_MAX_MULTI_RECTS bands exist, merge adjacent bands with smallest vertical gap */
+    while (nbands > VB_MAX_MULTI_RECTS) {
+        int best_i = 0;
+        int best_gap = band_y0[1] - band_y1[0];
+        for (int i = 1; i < nbands - 1; i++) {
+            int gap = band_y0[i + 1] - band_y1[i];
+            if (gap < best_gap) {
+                best_gap = gap;
+                best_i = i;
+            }
+        }
+        band_y1[best_i] = band_y1[best_i + 1];
+        for (int j = best_i + 1; j < nbands - 1; j++) {
+            band_y0[j] = band_y0[j + 1];
+            band_y1[j] = band_y1[j + 1];
+        }
+        nbands--;
+    }
+
+    /* 3. Compute tight horizontal [rx..rx+rw] per band and update prev_buf for dirty bands */
+    int out_count = 0;
+    for (int b = 0; b < nbands; b++) {
+        int min_y = band_y0[b] & ~1;
+        int max_y = band_y1[b] | 1;
+        if (max_y >= height) max_y = height - 1;
+        int min_x = width - 1;
+        int max_x = 0;
+
+        if (bpp == 2) {
+            for (int y = min_y; y <= max_y; y++) {
+                const uint16_t *c = (const uint16_t *)(cur_buf  + (size_t)y * row_bytes);
+                const uint16_t *p = (const uint16_t *)(prev_buf + (size_t)y * row_bytes);
+                int x = 0;
+                while (x + 4 <= min_x && load_u64_unaligned(c + x) == load_u64_unaligned(p + x)) x += 4;
+                for (; x < min_x; x++) { if (c[x] != p[x]) { min_x = x; break; } }
+                int xr = width - 1;
+                while (xr - 4 >= max_x && load_u64_unaligned(c + xr - 3) == load_u64_unaligned(p + xr - 3)) xr -= 4;
+                for (; xr > max_x; xr--) { if (c[xr] != p[xr]) { max_x = xr; break; } }
+            }
+        } else if (bpp == 4) {
+            for (int y = min_y; y <= max_y; y++) {
+                const uint32_t *c = (const uint32_t *)(cur_buf  + (size_t)y * row_bytes);
+                const uint32_t *p = (const uint32_t *)(prev_buf + (size_t)y * row_bytes);
+                int x = 0;
+                while (x + 2 <= min_x && load_u64_unaligned(c + x) == load_u64_unaligned(p + x)) x += 2;
+                for (; x < min_x; x++) { if (c[x] != p[x]) { min_x = x; break; } }
+                int xr = width - 1;
+                while (xr - 2 >= max_x && load_u64_unaligned(c + xr - 1) == load_u64_unaligned(p + xr - 1)) xr -= 2;
+                for (; xr > max_x; xr--) { if (c[xr] != p[xr]) { max_x = xr; break; } }
+            }
+        } else {
+            for (int y = min_y; y <= max_y; y++) {
+                const uint8_t *c = cur_buf  + (size_t)y * row_bytes;
+                const uint8_t *p = prev_buf + (size_t)y * row_bytes;
+                int x = 0;
+                while (x + 8 <= min_x && load_u64_unaligned(c + x) == load_u64_unaligned(p + x)) x += 8;
+                for (; x < min_x; x++) { if (c[x] != p[x]) { min_x = x; break; } }
+                int xr = width - 1;
+                while (xr - 8 >= max_x && load_u64_unaligned(c + xr - 7) == load_u64_unaligned(p + xr - 7)) xr -= 8;
+                for (; xr > max_x; xr--) { if (c[xr] != p[xr]) { max_x = xr; break; } }
+            }
+            for (int cy = min_y / 2; cy <= max_y / 2; cy++) {
+                const uint8_t *ur_c = cu + (size_t)cy * half_w;
+                const uint8_t *ur_p = pu + (size_t)cy * half_w;
+                const uint8_t *vr_c = cv + (size_t)cy * half_w;
+                const uint8_t *vr_p = pv + (size_t)cy * half_w;
+                int lim_l = min_x / 2;
+                for (int cx = 0; cx < lim_l; cx++) {
+                    if (ur_c[cx] != ur_p[cx] || vr_c[cx] != vr_p[cx]) { min_x = cx * 2; break; }
+                }
+                int lim_r = max_x / 2;
+                for (int cx = half_w - 1; cx > lim_r; cx--) {
+                    if (ur_c[cx] != ur_p[cx] || vr_c[cx] != vr_p[cx]) { max_x = cx * 2 + 1; break; }
+                }
+            }
+        }
+
+        if (min_x > max_x) {
+            min_x = 0;
+            max_x = 1;
+        }
+        min_x &= ~1;
+        if (!((max_x - min_x + 1) & 1) && max_x + 1 < width) max_x++;
+        int rw = (max_x - min_x + 2) & ~1;
+        int rh = (max_y - min_y + 2) & ~1;
+        if (min_x + rw > width)  rw = (width - min_x) & ~1;
+        if (min_y + rh > height) rh = (height - min_y) & ~1;
+        if (rw <= 0 || rh <= 0) continue;
+
+        memcpy(prev_buf + (size_t)min_y * row_bytes, cur_buf + (size_t)min_y * row_bytes, (size_t)rh * row_bytes);
+        if (bpp == 1) {
+            size_t u_off = (size_t)width * (size_t)height;
+            size_t v_off = u_off + (size_t)half_w * (size_t)half_h;
+            size_t hy = (size_t)min_y / 2;
+            size_t hh = (size_t)rh / 2;
+            if (hy + hh > (size_t)half_h) hh = ((size_t)half_h > hy) ? ((size_t)half_h - hy) : 0;
+            if (hh > 0) {
+                memcpy(prev_buf + u_off + hy * (size_t)half_w, cur_buf + u_off + hy * (size_t)half_w, hh * (size_t)half_w);
+                memcpy(prev_buf + v_off + hy * (size_t)half_w, cur_buf + v_off + hy * (size_t)half_w, hh * (size_t)half_w);
+            }
+        }
+
+        out_rects[out_count].rx = min_x;
+        out_rects[out_count].ry = min_y;
+        out_rects[out_count].rw = rw;
+        out_rects[out_count].rh = rh;
+        out_count++;
+    }
+    return out_count;
 }
 
 VORTEX_EXPORT void pack_sub_rect(
@@ -1051,37 +1240,99 @@ VORTEX_EXPORT int encode_jpeg_to_frame_packet(
             }
             memcpy(prev_buf, work_buf, raw_frame_bytes);
         } else {
-            int rx = 0, ry = 0, rw = 0, rh = 0;
-            int changed = find_and_update_dirty_rect(work_buf, prev_buf, width, height, bpp, &rx, &ry, &rw, &rh);
-            if (changed == 0) {
+            DirtySubRect rects[VB_MAX_MULTI_RECTS];
+            int nrects = find_and_update_multi_rects(work_buf, prev_buf, width, height, bpp, rects);
+            if (nrects == 0) {
                 return 0; /* Frame unchanged */
             }
-            if (rw > 0 && rh > 0 && ((size_t)rw * (size_t)rh < (num_pixels * 95) / 100)) {
-                size_t sub_bytes = (pixel_format == FMT_YUV420P)
-                    ? (((size_t)rw * (size_t)rh * 3) / 2)
-                    : ((size_t)rw * (size_t)rh * (size_t)bpp);
-                if (s_tls_rect_cap < sub_bytes) {
-                    uint8_t *nb = (uint8_t *)realloc(s_tls_rect_scratch, sub_bytes);
-                    if (!nb) return -8;
-                    s_tls_rect_scratch = nb;
-                    s_tls_rect_cap = sub_bytes;
+            if (nrects == 1) {
+                int rx = rects[0].rx, ry = rects[0].ry, rw = rects[0].rw, rh = rects[0].rh;
+                if (rw > 0 && rh > 0 && ((size_t)rw * (size_t)rh < (num_pixels * 95) / 100)) {
+                    size_t sub_bytes = (pixel_format == FMT_YUV420P)
+                        ? (((size_t)rw * (size_t)rh * 3) / 2)
+                        : ((size_t)rw * (size_t)rh * (size_t)bpp);
+                    if (s_tls_rect_cap < sub_bytes) {
+                        uint8_t *nb = (uint8_t *)realloc(s_tls_rect_scratch, sub_bytes);
+                        if (!nb) return -8;
+                        s_tls_rect_scratch = nb;
+                        s_tls_rect_cap = sub_bytes;
+                    }
+                    if (pixel_format == FMT_YUV420P) {
+                        pack_sub_rect_yuv420p(work_buf, s_tls_rect_scratch, width, height, rx, ry, rw, rh);
+                    } else {
+                        pack_sub_rect(work_buf, s_tls_rect_scratch, width, bpp, rx, ry, rw, rh);
+                    }
+                    int comp_len = LZ4_compress_fast(
+                        (const char *)s_tls_rect_scratch,
+                        (char *)(dst_pkt + 11 + 8),
+                        (int)sub_bytes,
+                        dst_pkt_cap - 19,
+                        lz4_accel
+                    );
+                    if (comp_len > 0) {
+                        write_rect_hdr(dst_pkt + 11, (uint16_t)rx, (uint16_t)ry, (uint16_t)rw, (uint16_t)rh);
+                        write_msg_frame_hdr(dst_pkt, (uint16_t)width, (uint16_t)height, (uint8_t)pixel_format, CODEC_LZ4_RECT, (uint32_t)(8 + comp_len));
+                        return 19 + comp_len;
+                    }
                 }
-                if (pixel_format == FMT_YUV420P) {
-                    pack_sub_rect_yuv420p(work_buf, s_tls_rect_scratch, width, height, rx, ry, rw, rh);
-                } else {
-                    pack_sub_rect(work_buf, s_tls_rect_scratch, width, bpp, rx, ry, rw, rh);
+            } else {
+                size_t total_area = 0;
+                size_t total_sub_bytes = 0;
+                for (int i = 0; i < nrects; i++) {
+                    size_t area_i = (size_t)rects[i].rw * (size_t)rects[i].rh;
+                    total_area += area_i;
+                    total_sub_bytes += (pixel_format == FMT_YUV420P) ? ((area_i * 3) / 2) : (area_i * (size_t)bpp);
                 }
-                int comp_len = LZ4_compress_fast(
-                    (const char *)s_tls_rect_scratch,
-                    (char *)(dst_pkt + 11 + 8),
-                    (int)sub_bytes,
-                    dst_pkt_cap - 19,
-                    lz4_accel
-                );
-                if (comp_len > 0) {
-                    write_rect_hdr(dst_pkt + 11, (uint16_t)rx, (uint16_t)ry, (uint16_t)rw, (uint16_t)rh);
-                    write_msg_frame_hdr(dst_pkt, (uint16_t)width, (uint16_t)height, (uint8_t)pixel_format, CODEC_LZ4_RECT, (uint32_t)(8 + comp_len));
-                    return 19 + comp_len;
+                int hdr_bytes = 2 + 8 * nrects;
+                if (total_area > 0 && total_area < (num_pixels * 88) / 100 && dst_pkt_cap > (11 + hdr_bytes + 64)) {
+                    if (s_tls_rect_cap < total_sub_bytes) {
+                        uint8_t *nb = (uint8_t *)realloc(s_tls_rect_scratch, total_sub_bytes);
+                        if (!nb) return -8;
+                        s_tls_rect_scratch = nb;
+                        s_tls_rect_cap = total_sub_bytes;
+                    }
+                    size_t off = 0;
+                    for (int i = 0; i < nrects; i++) {
+                        int rx = rects[i].rx, ry = rects[i].ry, rw = rects[i].rw, rh = rects[i].rh;
+                        size_t sb = (pixel_format == FMT_YUV420P)
+                            ? (((size_t)rw * (size_t)rh * 3) / 2)
+                            : ((size_t)rw * (size_t)rh * (size_t)bpp);
+                        if (pixel_format == FMT_YUV420P) {
+                            pack_sub_rect_yuv420p(work_buf, s_tls_rect_scratch + off, width, height, rx, ry, rw, rh);
+                        } else {
+                            pack_sub_rect(work_buf, s_tls_rect_scratch + off, width, bpp, rx, ry, rw, rh);
+                        }
+                        off += sb;
+                    }
+                    int comp_len = LZ4_compress_fast(
+                        (const char *)s_tls_rect_scratch,
+                        (char *)(dst_pkt + 11 + hdr_bytes),
+                        (int)total_sub_bytes,
+                        dst_pkt_cap - 11 - hdr_bytes,
+                        lz4_accel
+                    );
+                    if (comp_len > 0) {
+                        dst_pkt[11] = (uint8_t)((nrects >> 8) & 0xFF);
+                        dst_pkt[12] = (uint8_t)(nrects & 0xFF);
+                        for (int i = 0; i < nrects; i++) {
+                            write_rect_hdr(
+                                dst_pkt + 13 + i * 8,
+                                (uint16_t)rects[i].rx,
+                                (uint16_t)rects[i].ry,
+                                (uint16_t)rects[i].rw,
+                                (uint16_t)rects[i].rh
+                            );
+                        }
+                        write_msg_frame_hdr(
+                            dst_pkt,
+                            (uint16_t)width,
+                            (uint16_t)height,
+                            (uint8_t)pixel_format,
+                            CODEC_LZ4_MULTI_RECT,
+                            (uint32_t)(hdr_bytes + comp_len)
+                        );
+                        return 11 + hdr_bytes + comp_len;
+                    }
                 }
             }
             if ((width & 1) || (height & 1)) {
@@ -1107,6 +1358,107 @@ VORTEX_EXPORT int encode_jpeg_to_frame_packet(
     return 11 + comp_len;
 }
 
+static VORTEX_TLS uint8_t *s_tls_b64_scratch = NULL;
+static VORTEX_TLS size_t   s_tls_b64_cap     = 0;
+
+static const int8_t s_b64_dec_lut[256] = {
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,62,-1,-1,-1,63,
+    52,53,54,55,56,57,58,59,60,61,-1,-1,-1,-2,-1,-1,
+    -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9,10,11,12,13,14,
+    15,16,17,18,19,20,21,22,23,24,25,-1,-1,-1,-1,-1,
+    -1,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,
+    41,42,43,44,45,46,47,48,49,50,51,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,
+    -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+};
+
+static size_t fast_b64_decode(const uint8_t * VORTEX_RESTRICT src, size_t src_len, uint8_t * VORTEX_RESTRICT dst)
+{
+    size_t i = 0, o = 0;
+    while (i + 4 <= src_len) {
+        int8_t a = s_b64_dec_lut[src[i]];
+        int8_t b = s_b64_dec_lut[src[i + 1]];
+        int8_t c = s_b64_dec_lut[src[i + 2]];
+        int8_t d = s_b64_dec_lut[src[i + 3]];
+        if ((a | b | c | d) >= 0) {
+            uint32_t v = ((uint32_t)a << 18) | ((uint32_t)b << 12) | ((uint32_t)c << 6) | (uint32_t)d;
+            dst[o]     = (uint8_t)(v >> 16);
+            dst[o + 1] = (uint8_t)(v >> 8);
+            dst[o + 2] = (uint8_t)v;
+            o += 3;
+            i += 4;
+        } else {
+            break;
+        }
+    }
+    uint32_t acc = 0;
+    int bits = 0;
+    for (; i < src_len; i++) {
+        int8_t v = s_b64_dec_lut[src[i]];
+        if (v == -2) break; /* '=' padding */
+        if (v < 0) continue;
+        acc = (acc << 6) | (uint32_t)v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            dst[o++] = (uint8_t)((acc >> bits) & 0xFFU);
+        }
+    }
+    return o;
+}
+
+/*
+ * Zero-Python-allocation Base64 CDP screencast JPEG -> YUV420P/RGB -> Multi-Rect LZ4 packet encoder.
+ */
+VORTEX_EXPORT int encode_b64_jpeg_to_frame_packet(
+    const uint8_t *b64_buf,
+    size_t         b64_len,
+    int            width,
+    int            height,
+    int            pixel_format,
+    int            force_full,
+    int            allow_yuv_rect,
+    int            lz4_accel,
+    uint8_t       *prev_buf,
+    uint8_t       *work_buf,
+    uint8_t       *dst_pkt,
+    int            dst_pkt_cap
+)
+{
+    if (!b64_buf || b64_len < 4) return -1;
+    size_t max_dec = ((b64_len + 3) / 4) * 3 + 16;
+    if (s_tls_b64_cap < max_dec) {
+        uint8_t *nb = (uint8_t *)realloc(s_tls_b64_scratch, max_dec);
+        if (!nb) return -6;
+        s_tls_b64_scratch = nb;
+        s_tls_b64_cap = max_dec;
+    }
+    size_t jpeg_len = fast_b64_decode(b64_buf, b64_len, s_tls_b64_scratch);
+    if (jpeg_len == 0) return -3;
+    return encode_jpeg_to_frame_packet(
+        s_tls_b64_scratch,
+        jpeg_len,
+        width,
+        height,
+        pixel_format,
+        force_full,
+        allow_yuv_rect,
+        lz4_accel,
+        prev_buf,
+        work_buf,
+        dst_pkt,
+        dst_pkt_cap
+    );
+}
+
 /* Releases thread-local libturbojpeg handle and scratch buffers for the calling worker thread. */
 VORTEX_EXPORT void fast_pixconv_release_tls(void)
 {
@@ -1123,6 +1475,11 @@ VORTEX_EXPORT void fast_pixconv_release_tls(void)
         free(s_tls_rect_scratch);
         s_tls_rect_scratch = NULL;
         s_tls_rect_cap = 0;
+    }
+    if (s_tls_b64_scratch != NULL) {
+        free(s_tls_b64_scratch);
+        s_tls_b64_scratch = NULL;
+        s_tls_b64_cap = 0;
     }
 }
 #endif

@@ -62,6 +62,8 @@ extern "C" {
 #define CODEC_JPEG            3     /* Baseline Motion-JPEG */
 #define CODEC_LZ4_RECT        4     /* 2D Bounding Box sub-rect: [MsgRectHdr x,y,w,h] + LZ4 block */
 #define CODEC_H264            5     /* Full-frame H.264 Annex-B NAL Stream (va.library HW-accel) */
+#define CODEC_LZ4_MULTI_RECT  6     /* Disjoint 2D sub-rects: [uint16_t count] + count*[MsgRectHdr] + LZ4 block */
+#define VB_MAX_MULTI_RECTS    8
 
 /* Video Streaming Modes for adaptive switching */
 #define STREAM_VIDEO_AUTO      0     /* Adaptive: H.264 via va.library for video, LZ4 for browsing */

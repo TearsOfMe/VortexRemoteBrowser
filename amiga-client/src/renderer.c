@@ -240,10 +240,11 @@ void renderer_cleanup(VortexApp *app)
         r->lz4_comp_buf = NULL;
     }
     r->lz4_comp_cap = 0;
-    if (r->raw_frame_buf) {
-        free(r->raw_frame_buf);
-        r->raw_frame_buf = NULL;
+    if (r->raw_frame_alloc) {
+        free(r->raw_frame_alloc);
+        r->raw_frame_alloc = NULL;
     }
+    r->raw_frame_buf = NULL;
     r->raw_frame_cap = 0;
     if (r->conv_argb_buf) {
         free(r->conv_argb_buf);
@@ -649,6 +650,59 @@ static void upload_rect_to_bitmap(
     }
 }
 
+static BOOL ensure_aligned_raw_buf(RendererState *r, uint32_t needed_cap)
+{
+    if (r->raw_frame_cap >= needed_cap && r->raw_frame_buf != NULL) {
+        return TRUE;
+    }
+    uint32_t alloc_cap = needed_cap;
+    uint32_t min_fullhd = 1920U * 1080U * 2U;
+    if (alloc_cap < min_fullhd) {
+        alloc_cap = min_fullhd;
+    }
+    void *new_alloc = malloc((size_t)alloc_cap + 64U);
+    if (!new_alloc) {
+        return FALSE;
+    }
+    if (r->raw_frame_alloc) {
+        free(r->raw_frame_alloc);
+    }
+    r->raw_frame_alloc = new_alloc;
+    r->raw_frame_buf   = (uint8_t *)(((uintptr_t)new_alloc + 31U) & ~(uintptr_t)31U);
+    r->raw_frame_cap   = alloc_cap;
+    return TRUE;
+}
+
+static void record_dirty_rect(RendererState *r, uint16_t x1, uint16_t y1, uint16_t x2, uint16_t y2, BOOL is_full)
+{
+    if (!r->dirty) {
+        r->dirty           = TRUE;
+        r->dirty_full      = is_full;
+        r->num_dirty_boxes = 0;
+        r->dirty_x1        = x1;
+        r->dirty_y1        = y1;
+        r->dirty_x2        = x2;
+        r->dirty_y2        = y2;
+    } else {
+        if (x1 < r->dirty_x1) r->dirty_x1 = x1;
+        if (y1 < r->dirty_y1) r->dirty_y1 = y1;
+        if (x2 > r->dirty_x2) r->dirty_x2 = x2;
+        if (y2 > r->dirty_y2) r->dirty_y2 = y2;
+        if (is_full) r->dirty_full = TRUE;
+    }
+    if (!r->dirty_full) {
+        if (r->num_dirty_boxes < VB_MAX_MULTI_RECTS) {
+            uint8_t idx = r->num_dirty_boxes++;
+            r->dirty_boxes[idx].x1 = x1;
+            r->dirty_boxes[idx].y1 = y1;
+            r->dirty_boxes[idx].x2 = x2;
+            r->dirty_boxes[idx].y2 = y2;
+        } else {
+            r->dirty_full = TRUE;
+        }
+    }
+}
+
 static inline void fast_plane_copy(const RendererState *r, void * restrict dst, const void * restrict src, size_t len)
 {
     if (r->has_altivec && len >= 64) {
@@ -678,9 +732,24 @@ static void upload_yuv420p_to_bitmap(
         const uint8_t *y_src = yuv_data;
         const uint8_t *u_src = y_src + (size_t)w * (size_t)h;
         const uint8_t *v_src = u_src + ((size_t)w / 2) * ((size_t)h / 2);
+        uint16_t half_w = w / 2;
+        uint16_t half_h = h / 2;
+        uint8_t *y_dst = (uint8_t *)yuvInfo.YMemory;
+        uint8_t *u_dst = (uint8_t *)yuvInfo.UMemory;
+        uint8_t *v_dst = (uint8_t *)yuvInfo.VMemory;
+
+        /* Single continuous burst transfer if RTG allocated packed contiguous Y+U+V planes */
+        if (yuvInfo.YBytesPerRow == w &&
+            yuvInfo.UBytesPerRow == half_w &&
+            yuvInfo.VBytesPerRow == half_w &&
+            u_dst == y_dst + (size_t)w * (size_t)h &&
+            v_dst == u_dst + (size_t)half_w * (size_t)half_h) {
+            fast_plane_copy(r, y_dst, y_src, ((size_t)w * (size_t)h * 3U) / 2U);
+            IGraphics->UnlockBitMap(lock);
+            return;
+        }
 
         /* 1. Y plane: w x h (Luma, 8 bpp) */
-        uint8_t *y_dst = (uint8_t *)yuvInfo.YMemory;
         if (yuvInfo.YBytesPerRow == w) {
             fast_plane_copy(r, y_dst, y_src, (size_t)w * h);
         } else {
@@ -692,9 +761,6 @@ static void upload_yuv420p_to_bitmap(
         }
 
         /* 2. U plane: (w/2) x (h/2) (Chroma Blue) */
-        uint16_t half_w = w / 2;
-        uint16_t half_h = h / 2;
-        uint8_t *u_dst = (uint8_t *)yuvInfo.UMemory;
         if (yuvInfo.UBytesPerRow == half_w) {
             fast_plane_copy(r, u_dst, u_src, (size_t)half_w * half_h);
         } else {
@@ -706,7 +772,6 @@ static void upload_yuv420p_to_bitmap(
         }
 
         /* 3. V plane: (w/2) x (h/2) (Chroma Red) */
-        uint8_t *v_dst = (uint8_t *)yuvInfo.VMemory;
         if (yuvInfo.VBytesPerRow == half_w) {
             fast_plane_copy(r, v_dst, v_src, (size_t)half_w * half_h);
         } else {
@@ -1170,9 +1235,7 @@ static BOOL renderer_decode_jpeg(
     r->has_frame = TRUE;
     r->frames_decoded++;
 
-    r->dirty    = TRUE;
-    r->dirty_y1 = 0;
-    r->dirty_y2 = out_h;
+    record_dirty_rect(r, 0, 0, out_w, out_h, TRUE);
 
     return TRUE;
 }
@@ -1315,11 +1378,7 @@ static BOOL renderer_decode_h264(
     r->has_frame = TRUE;
     r->frames_decoded++;
 
-    r->dirty    = TRUE;
-    r->dirty_x1 = 0;
-    r->dirty_y1 = 0;
-    r->dirty_x2 = w;
-    r->dirty_y2 = h;
+    record_dirty_rect(r, 0, 0, w, h, TRUE);
 
     return TRUE;
 }
@@ -1350,6 +1409,138 @@ BOOL renderer_decode_and_present(
         return renderer_decode_jpeg(app, lz4_data, lz4_len, w, h);
     }
 
+    /* CODEC_LZ4_MULTI_RECT (6): Disjoint 2D Dirty Sub-Rects [uint16_t count] + count*[MsgRectHdr] + single LZ4 block */
+    if (codec == CODEC_LZ4_MULTI_RECT) {
+        if (lz4_len < 10) {
+            return FALSE;
+        }
+        uint16_t nrects = (uint16_t)(((uint16_t)lz4_data[0] << 8) | (uint16_t)lz4_data[1]);
+        if (nrects == 0 || nrects > VB_MAX_MULTI_RECTS) {
+            return FALSE;
+        }
+        uint32_t hdr_bytes = 2U + (uint32_t)nrects * (uint32_t)sizeof(MsgRectHdr);
+        if (lz4_len <= hdr_bytes) {
+            return FALSE;
+        }
+
+        MsgRectHdr rects[VB_MAX_MULTI_RECTS];
+        uint32_t rect_sizes[VB_MAX_MULTI_RECTS];
+        uint32_t total_raw_len = 0;
+        for (uint16_t i = 0; i < nrects; i++) {
+            const MsgRectHdr *src_rh = (const MsgRectHdr *)(lz4_data + 2U + (uint32_t)i * sizeof(MsgRectHdr));
+            uint16_t rx = VB_BE16(src_rh->x);
+            uint16_t ry = VB_BE16(src_rh->y);
+            uint16_t rw = VB_BE16(src_rh->w);
+            uint16_t rh = VB_BE16(src_rh->h);
+            if (rw == 0 || rh == 0 || (uint32_t)rx + (uint32_t)rw > (uint32_t)w || (uint32_t)ry + (uint32_t)rh > (uint32_t)h) {
+                return FALSE;
+            }
+            rects[i].x = rx;
+            rects[i].y = ry;
+            rects[i].w = rw;
+            rects[i].h = rh;
+            uint32_t sb = (fmt == FMT_YUV420P)
+                ? ((uint32_t)rw * (uint32_t)rh * 3U / 2U)
+                : ((uint32_t)rw * (uint32_t)rh * bpp);
+            if (sb == 0 || total_raw_len + sb > (32U * 1024U * 1024U)) {
+                return FALSE;
+            }
+            rect_sizes[i] = sb;
+            total_raw_len += sb;
+        }
+
+        if (!ensure_aligned_raw_buf(r, total_raw_len)) {
+            return FALSE;
+        }
+
+        const uint8_t *comp_ptr = lz4_data + hdr_bytes;
+        uint32_t       comp_len = lz4_len - hdr_bytes;
+        int dec_bytes = LZ4_decompress_safe(
+            (const char *)comp_ptr,
+            (char *)r->raw_frame_buf,
+            (int)comp_len,
+            (int)total_raw_len
+        );
+        if (dec_bytes < 0 || (uint32_t)dec_bytes != total_raw_len) {
+            return FALSE;
+        }
+
+        if (!ensure_source_bitmaps(app, w, h, fmt)) {
+            return FALSE;
+        }
+        r->src_format = fmt;
+
+        /* Fast single-lock VRAM upload across all disjoint sub-rects when using GPU YUV420P */
+        BOOL uploaded = FALSE;
+        if (fmt == FMT_YUV420P && r->src_bm_is_yuv) {
+            struct PlanarYUVInfo yuvInfo;
+            memset(&yuvInfo, 0, sizeof(yuvInfo));
+            APTR lock = IGraphics->LockBitMapTags(r->src_bm[0], LBM_PlanarYUVInfo, &yuvInfo, TAG_DONE);
+            if (lock && yuvInfo.YMemory && yuvInfo.UMemory && yuvInfo.VMemory) {
+                uint32_t off = 0;
+                for (uint16_t i = 0; i < nrects; i++) {
+                    uint16_t rx = rects[i].x, ry = rects[i].y, rw = rects[i].w, rh = rects[i].h;
+                    if (rw >= 2 && rh >= 2) {
+                        const uint8_t *y_src = r->raw_frame_buf + off;
+                        const uint8_t *u_src = y_src + (size_t)rw * (size_t)rh;
+                        const uint8_t *v_src = u_src + ((size_t)rw / 2) * ((size_t)rh / 2);
+                        uint8_t *y_dst = (uint8_t *)yuvInfo.YMemory + (size_t)ry * yuvInfo.YBytesPerRow + rx;
+                        for (uint16_t y = 0; y < rh; y++) {
+                            fast_plane_copy(r, y_dst, y_src, rw);
+                            y_src += rw;
+                            y_dst += yuvInfo.YBytesPerRow;
+                        }
+                        uint16_t hx = rx / 2, hy = ry / 2, hw_r = rw / 2, hh_r = rh / 2;
+                        uint8_t *u_dst = (uint8_t *)yuvInfo.UMemory + (size_t)hy * yuvInfo.UBytesPerRow + hx;
+                        for (uint16_t y = 0; y < hh_r; y++) {
+                            fast_plane_copy(r, u_dst, u_src, hw_r);
+                            u_src += hw_r;
+                            u_dst += yuvInfo.UBytesPerRow;
+                        }
+                        uint8_t *v_dst = (uint8_t *)yuvInfo.VMemory + (size_t)hy * yuvInfo.VBytesPerRow + hx;
+                        for (uint16_t y = 0; y < hh_r; y++) {
+                            fast_plane_copy(r, v_dst, v_src, hw_r);
+                            v_src += hw_r;
+                            v_dst += yuvInfo.VBytesPerRow;
+                        }
+                    }
+                    off += rect_sizes[i];
+                }
+                IGraphics->UnlockBitMap(lock);
+                uploaded = TRUE;
+            } else if (lock) {
+                IGraphics->UnlockBitMap(lock);
+            }
+        }
+
+        if (!uploaded) {
+            uint32_t off = 0;
+            for (uint16_t i = 0; i < nrects; i++) {
+                uint16_t rx = rects[i].x, ry = rects[i].y, rw = rects[i].w, rh = rects[i].h;
+                if (fmt == FMT_YUV420P) {
+                    upload_rect_yuv420p_to_bitmap(r, r->src_bm[0], r->raw_frame_buf + off, rx, ry, rw, rh);
+                } else {
+                    upload_rect_to_bitmap(r, r->src_bm[0], r->raw_frame_buf + off, w, rx, ry, rw, rh, fmt);
+                }
+                off += rect_sizes[i];
+            }
+        }
+
+        for (uint16_t i = 0; i < nrects; i++) {
+            record_dirty_rect(
+                r,
+                rects[i].x,
+                rects[i].y,
+                (uint16_t)(rects[i].x + rects[i].w),
+                (uint16_t)(rects[i].y + rects[i].h),
+                FALSE
+            );
+        }
+        r->has_frame = TRUE;
+        r->frames_decoded++;
+        return TRUE;
+    }
+
     /* CODEC_LZ4_RECT (4): 2D Dirty Bounding Box [MsgRectHdr: x, y, w, h] + LZ4 */
     if (codec == CODEC_LZ4_RECT) {
         if (lz4_len < sizeof(MsgRectHdr)) {
@@ -1377,14 +1568,8 @@ BOOL renderer_decode_and_present(
             return FALSE;
         }
 
-        if (r->raw_frame_cap < expected_raw_len) {
-            uint32_t alloc_cap = expected_raw_len;
-            uint32_t min_fullhd = 1920U * 1080U * 2U;
-            if (alloc_cap < min_fullhd) alloc_cap = min_fullhd;
-            uint8_t *new_buf = (uint8_t *)realloc(r->raw_frame_buf, alloc_cap);
-            if (!new_buf) return FALSE;
-            r->raw_frame_buf = new_buf;
-            r->raw_frame_cap = alloc_cap;
+        if (!ensure_aligned_raw_buf(r, expected_raw_len)) {
+            return FALSE;
         }
 
         int dec_bytes = LZ4_decompress_safe(
@@ -1410,22 +1595,7 @@ BOOL renderer_decode_and_present(
         r->has_frame = TRUE;
         r->frames_decoded++;
 
-        /* Accumulate dirty 2D bounding box */
-        uint16_t x_end = (uint16_t)(rx + rw);
-        uint16_t y_end = (uint16_t)(ry + rh);
-        if (!r->dirty) {
-            r->dirty    = TRUE;
-            r->dirty_x1 = rx;
-            r->dirty_y1 = ry;
-            r->dirty_x2 = x_end;
-            r->dirty_y2 = y_end;
-        } else {
-            if (rx    < r->dirty_x1) r->dirty_x1 = rx;
-            if (ry    < r->dirty_y1) r->dirty_y1 = ry;
-            if (x_end > r->dirty_x2) r->dirty_x2 = x_end;
-            if (y_end > r->dirty_y2) r->dirty_y2 = y_end;
-        }
-
+        record_dirty_rect(r, rx, ry, (uint16_t)(rx + rw), (uint16_t)(ry + rh), FALSE);
         return TRUE;
     }
 
@@ -1459,16 +1629,8 @@ BOOL renderer_decode_and_present(
     }
 
     uint32_t needed_cap = expected_raw_len + 65536U;
-    if (r->raw_frame_cap < needed_cap) {
-        uint32_t alloc_cap = needed_cap;
-        uint32_t min_fullhd = 1920U * 1080U * 2U;
-        if (alloc_cap < min_fullhd) alloc_cap = min_fullhd;
-        uint8_t *new_buf = (uint8_t *)realloc(r->raw_frame_buf, alloc_cap);
-        if (!new_buf) {
-            return FALSE;
-        }
-        r->raw_frame_buf = new_buf;
-        r->raw_frame_cap = alloc_cap;
+    if (!ensure_aligned_raw_buf(r, needed_cap)) {
+        return FALSE;
     }
 
     int dec_bytes = LZ4_decompress_safe(
@@ -1503,18 +1665,7 @@ BOOL renderer_decode_and_present(
     /* Accumulate dirty scanline interval for coalesced screen presentation */
     uint16_t y_start = (fmt == FMT_YUV420P) ? 0 : y_offset;
     uint16_t y_end   = (fmt == FMT_YUV420P) ? h : (uint16_t)(y_offset + slice_h);
-    if (!r->dirty) {
-        r->dirty    = TRUE;
-        r->dirty_x1 = 0;
-        r->dirty_y1 = y_start;
-        r->dirty_x2 = w;
-        r->dirty_y2 = y_end;
-    } else {
-        r->dirty_x1 = 0;
-        r->dirty_x2 = w;
-        if (y_start < r->dirty_y1) r->dirty_y1 = y_start;
-        if (y_end   > r->dirty_y2) r->dirty_y2 = y_end;
-    }
+    record_dirty_rect(r, 0, y_start, w, y_end, (fmt == FMT_YUV420P) ? TRUE : FALSE);
 
     return TRUE;
 }
@@ -1603,6 +1754,8 @@ void renderer_flush_dirty(VortexApp *app)
     if (r->decoded_va_surface || r->is_h264_active || r->frames_decoded <= 2 || !is_1to1) {
         renderer_present(app, app->win->RPort, area);
         r->dirty = FALSE;
+        r->dirty_full = FALSE;
+        r->num_dirty_boxes = 0;
         return;
     }
 
@@ -1610,33 +1763,66 @@ void renderer_flush_dirty(VortexApp *app)
     if (r->src_bm_is_yuv) {
         uint16_t max_w = (uint16_t)(dw & ~1U);
         uint16_t max_h = (uint16_t)(dh & ~1U);
-        uint16_t x1 = (uint16_t)(r->dirty_x1 & ~1U);
-        uint16_t y1 = (uint16_t)(r->dirty_y1 & ~1U);
-        uint16_t x2 = (r->dirty_x2 >= max_w) ? max_w : (uint16_t)((r->dirty_x2 + 1U) & ~1U);
-        uint16_t y2 = (r->dirty_y2 >= max_h) ? max_h : (uint16_t)((r->dirty_y2 + 1U) & ~1U);
-        if (x2 > max_w) x2 = max_w;
-        if (y2 > max_h) y2 = max_h;
-        if (x2 > x1 && y2 > y1) {
-            renderer_present_region(app, app->win->RPort, area, x1, y1, x2, y2);
+        if (!r->dirty_full && r->num_dirty_boxes > 0) {
+            for (uint8_t i = 0; i < r->num_dirty_boxes; i++) {
+                uint16_t x1 = (uint16_t)(r->dirty_boxes[i].x1 & ~1U);
+                uint16_t y1 = (uint16_t)(r->dirty_boxes[i].y1 & ~1U);
+                uint16_t x2 = (r->dirty_boxes[i].x2 >= max_w) ? max_w : (uint16_t)((r->dirty_boxes[i].x2 + 1U) & ~1U);
+                uint16_t y2 = (r->dirty_boxes[i].y2 >= max_h) ? max_h : (uint16_t)((r->dirty_boxes[i].y2 + 1U) & ~1U);
+                if (x2 > max_w) x2 = max_w;
+                if (y2 > max_h) y2 = max_h;
+                if (x2 > x1 && y2 > y1) {
+                    renderer_present_region(app, app->win->RPort, area, x1, y1, x2, y2);
+                }
+            }
+        } else {
+            uint16_t x1 = (uint16_t)(r->dirty_x1 & ~1U);
+            uint16_t y1 = (uint16_t)(r->dirty_y1 & ~1U);
+            uint16_t x2 = (r->dirty_x2 >= max_w) ? max_w : (uint16_t)((r->dirty_x2 + 1U) & ~1U);
+            uint16_t y2 = (r->dirty_y2 >= max_h) ? max_h : (uint16_t)((r->dirty_y2 + 1U) & ~1U);
+            if (x2 > max_w) x2 = max_w;
+            if (y2 > max_h) y2 = max_h;
+            if (x2 > x1 && y2 > y1) {
+                renderer_present_region(app, app->win->RPort, area, x1, y1, x2, y2);
+            }
         }
         r->dirty = FALSE;
+        r->dirty_full = FALSE;
+        r->num_dirty_boxes = 0;
         return;
     }
 
     /* 1:1 Partial Dirty 2D-Box Blit Fast Path (RGB bitmaps).
      * Blit through the window's LAYERED RastPort: Intuition clips against
      * window borders, tabs/toolbars and overlapping windows automatically. */
-    uint16_t x1 = r->dirty_x1;
-    uint16_t y1 = r->dirty_y1;
-    uint16_t x2 = (r->dirty_x2 <= copy_w) ? r->dirty_x2 : copy_w;
-    uint16_t y2 = (r->dirty_y2 <= copy_h) ? r->dirty_y2 : copy_h;
-    if (x2 > x1 && y2 > y1) {
-        IGraphics->BltBitMapRastPort(
-            r->src_bm[0], x1, y1,
-            app->win->RPort, area->Left + x1, area->Top + y1,
-            (uint16_t)(x2 - x1), (uint16_t)(y2 - y1), 0xC0);
+    if (!r->dirty_full && r->num_dirty_boxes > 0) {
+        for (uint8_t i = 0; i < r->num_dirty_boxes; i++) {
+            uint16_t x1 = r->dirty_boxes[i].x1;
+            uint16_t y1 = r->dirty_boxes[i].y1;
+            uint16_t x2 = (r->dirty_boxes[i].x2 <= copy_w) ? r->dirty_boxes[i].x2 : copy_w;
+            uint16_t y2 = (r->dirty_boxes[i].y2 <= copy_h) ? r->dirty_boxes[i].y2 : copy_h;
+            if (x2 > x1 && y2 > y1) {
+                IGraphics->BltBitMapRastPort(
+                    r->src_bm[0], x1, y1,
+                    app->win->RPort, area->Left + x1, area->Top + y1,
+                    (uint16_t)(x2 - x1), (uint16_t)(y2 - y1), 0xC0);
+            }
+        }
+    } else {
+        uint16_t x1 = r->dirty_x1;
+        uint16_t y1 = r->dirty_y1;
+        uint16_t x2 = (r->dirty_x2 <= copy_w) ? r->dirty_x2 : copy_w;
+        uint16_t y2 = (r->dirty_y2 <= copy_h) ? r->dirty_y2 : copy_h;
+        if (x2 > x1 && y2 > y1) {
+            IGraphics->BltBitMapRastPort(
+                r->src_bm[0], x1, y1,
+                app->win->RPort, area->Left + x1, area->Top + y1,
+                (uint16_t)(x2 - x1), (uint16_t)(y2 - y1), 0xC0);
+        }
     }
     r->dirty = FALSE;
+    r->dirty_full = FALSE;
+    r->num_dirty_boxes = 0;
 }
 
 typedef struct {
