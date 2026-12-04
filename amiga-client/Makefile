@@ -37,8 +37,8 @@ SRCS_COMMON = src/net.c src/renderer.c src/favorites.c src/download.c src/audio.
 SRCS_ALL    = src/main.c src/gui.c src/gui_prefs.c src/gui_passwords.c src/gui_download.c $(SRCS_COMMON)
 HDRS_ALL    = $(wildcard src/*.h ../common/*.h)
 
-# Universal objects (Hybrid: scalar app code + isolated AltiVec SIMD unit for dynamic dispatch)
-OBJS_UNIVERSAL = $(SRCS_ALL:.c=.o) src/renderer_altivec.o
+# Universal objects (100% pure scalar PowerPC ABI — zero -mabi=altivec mismatch on any OS4 machine)
+OBJS_UNIVERSAL = $(SRCS_ALL:.c=.o)
 
 # Dedicated Pure AltiVec objects
 OBJS_ALTIVEC_DIR = obj_altivec

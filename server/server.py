@@ -3249,6 +3249,8 @@ class AmigaClientSession:
         self.pause_bg_media: bool = False
         self.ext_play_auto_youtube: bool = False
         self._last_ext_play_time: float = 0.0
+        self._active_drag_data: Optional[Dict[str, Any]] = None
+        self._drag_entered: bool = False
         self.last_hover_url: Optional[str] = None
         self.last_hover_time: float = 0.0
         self.hover_task: Optional[asyncio.Task] = None
@@ -3452,6 +3454,7 @@ class AmigaClientSession:
                             try:
                                 await self.cdp.send("Page.enable")
                                 await self.cdp.send("Page.setInterceptFileChooserDialog", {"enabled": True})
+                                await self.cdp.send("Input.setInterceptDrags", {"enabled": True})
                                 await self.cdp.send("Page.addScriptToEvaluateOnNewDocument", {"source": self._init_turbo_js})
                                 await self.cdp.send("Runtime.evaluate", {"expression": self._init_turbo_js})
                                 try:
@@ -3464,9 +3467,10 @@ class AmigaClientSession:
                             try:
                                 await self.cdp.send("Page.enable")
                                 await self.cdp.send("Page.setInterceptFileChooserDialog", {"enabled": True})
+                                await self.cdp.send("Input.setInterceptDrags", {"enabled": True})
                             except Exception:
                                 pass
-                        # Listen for Page.fileChooserOpened, Page.windowOpen & unexpected close on DirectCDP
+                        # Listen for Page.fileChooserOpened, Input.dragIntercepted, Page.windowOpen & unexpected close on DirectCDP
                         if (
                             self.cdp is direct
                             and self._tab_generation == gen
@@ -3474,6 +3478,7 @@ class AmigaClientSession:
                             and self.running
                         ):
                             self.cdp.on("Page.fileChooserOpened", self._on_cdp_file_chooser_opened)
+                            self.cdp.on("Input.dragIntercepted", self._on_cdp_drag_intercepted)
                             self.cdp.on("Page.windowOpen", self._on_cdp_window_open)
                             self.cdp.on("Page.javascriptDialogOpening", self._on_cdp_js_dialog)
                             self.cdp.on(
@@ -4875,7 +4880,7 @@ class AmigaClientSession:
                             this.isDragging = true;
 
                             let el = document.elementFromPoint(this.startX, this.startY);
-                            if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.tagName === 'IFRAME' || el.shadowRoot || (el.closest && el.closest('[data-vortex-select-popup]')))) return;
+                            if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.tagName === 'IFRAME' || el.shadowRoot || (el.closest && el.closest('[data-vortex-select-popup], [draggable="true"], [role="row"], [role="listitem"], [role="option"], [role="treeitem"], .draggable, .ui-draggable, button, a')))) return;
 
                             let r1 = document.caretRangeFromPoint ? document.caretRangeFromPoint(this.startX, this.startY) : null;
                             let r2 = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -8196,6 +8201,8 @@ class AmigaClientSession:
                 self._mouse_down_btn = btn
                 self._mouse_down_time = now
                 self._scrollbar_drag_offset = None
+                self._active_drag_data = None
+                self._drag_entered = False
 
                 if btn == "right":
                     await self._send_native_context_menu(cx, cy)
@@ -8254,6 +8261,35 @@ class AmigaClientSession:
                 if btn == "left" and self._scrollbar_drag_offset is not None:
                     self._scrollbar_drag_offset = None
                     self._mouse_down_btn = ""
+                    self._trigger_full_refresh(True)
+                    self._schedule_delayed_frames()
+                    return
+
+                if btn == "left" and self._active_drag_data is not None:
+                    drag_data = self._active_drag_data
+                    was_entered = self._drag_entered
+                    self._active_drag_data = None
+                    self._drag_entered = False
+                    self._mouse_down_btn = ""
+                    if isinstance(self.cdp, DirectCDPSession) and self.cdp.connected:
+                        try:
+                            if not was_entered:
+                                await asyncio.wait_for(
+                                    self.cdp.send("Input.dispatchDragEvent", {"type": "dragEnter", "x": float(cx), "y": float(cy), "data": drag_data}),
+                                    timeout=0.4,
+                                )
+                            await asyncio.wait_for(
+                                self.cdp.send("Input.dispatchDragEvent", {"type": "dragOver", "x": float(cx), "y": float(cy), "data": drag_data}),
+                                timeout=0.4,
+                            )
+                            await asyncio.wait_for(
+                                self.cdp.send("Input.dispatchDragEvent", {"type": "drop", "x": float(cx), "y": float(cy), "data": drag_data}),
+                                timeout=0.5,
+                            )
+                            logger.info("Dispatched HTML5 Drag&Drop 'drop' at (%d, %d)", cx, cy)
+                        except Exception as drag_err:
+                            logger.debug("HTML5 Drag&Drop drop notice: %s", drag_err)
+                    await self._cdp_mouse("mouseReleased", cx, cy, "left", 1, buttons=0)
                     self._trigger_full_refresh(True)
                     self._schedule_delayed_frames()
                     return
@@ -8507,14 +8543,30 @@ class AmigaClientSession:
                             )
                             self._trigger_full_refresh(False)
                         else:
-                            # If user moves mouse with button down, update selection directly via caretRangeFromPoint
-                            dist = ((cx - self._mouse_down_x) ** 2 + (cy - self._mouse_down_y) ** 2) ** 0.5
-                            if dist > 4:
-                                self._click_count = 1
-                                await self._safe_eval("([x, y]) => window.__vortex_selection && window.__vortex_selection.update(x, y)", [cx, cy], timeout=0.25)
-                            if not await self._cdp_mouse("mouseMoved", cx, cy, "left", 0, timeout=0.2):
-                                await asyncio.wait_for(self.page.mouse.move(cx, cy), timeout=0.2)
-                            self._trigger_full_refresh(False)
+                            if self._active_drag_data is not None and isinstance(self.cdp, DirectCDPSession) and self.cdp.connected:
+                                try:
+                                    if not self._drag_entered:
+                                        await asyncio.wait_for(
+                                            self.cdp.send("Input.dispatchDragEvent", {"type": "dragEnter", "x": float(cx), "y": float(cy), "data": self._active_drag_data}),
+                                            timeout=0.25,
+                                        )
+                                        self._drag_entered = True
+                                    await asyncio.wait_for(
+                                        self.cdp.send("Input.dispatchDragEvent", {"type": "dragOver", "x": float(cx), "y": float(cy), "data": self._active_drag_data}),
+                                        timeout=0.25,
+                                    )
+                                except Exception:
+                                    pass
+                                self._trigger_full_refresh(False)
+                            else:
+                                # Dispatch mouseMoved with buttons=1 FIRST so Blink can initiate HTML5 dragstart / dragIntercepted
+                                if not await self._cdp_mouse("mouseMoved", cx, cy, "left", 0, timeout=0.2, buttons=1):
+                                    await asyncio.wait_for(self.page.mouse.move(cx, cy), timeout=0.2)
+                                dist = ((cx - self._mouse_down_x) ** 2 + (cy - self._mouse_down_y) ** 2) ** 0.5
+                                if dist > 4 and self._active_drag_data is None:
+                                    self._click_count = 1
+                                    await self._safe_eval("([x, y]) => window.__vortex_selection && window.__vortex_selection.update(x, y)", [cx, cy], timeout=0.25)
+                                self._trigger_full_refresh(False)
                     else:
                         if not await self._cdp_mouse("mouseMoved", cx, cy, "none", 0, timeout=0.15):
                             await asyncio.wait_for(self.page.mouse.move(cx, cy), timeout=0.15)
@@ -10785,6 +10837,14 @@ class AmigaClientSession:
                     os.remove(tmp_path)
             except Exception:
                 pass
+
+    def _on_cdp_drag_intercepted(self, params: dict) -> None:
+        """Triggered by Chromium CDP Input.dragIntercepted when user drags a draggable HTML5 element."""
+        data = params.get("data") if isinstance(params, dict) else None
+        if data:
+            self._active_drag_data = data
+            self._drag_entered = False
+            logger.info("DirectCDP Input.dragIntercepted: items=%d", len(data.get("items") or []))
 
     # ------------------------------------------------------------------------
     # File Upload Interceptor (Amiga ASL FileRequester -> Server -> Browser)

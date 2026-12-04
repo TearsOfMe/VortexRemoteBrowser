@@ -38,7 +38,11 @@ void renderer_init(VortexApp *app)
 
     uint32 vec_unit = VECTORTYPE_NONE;
     IExec->GetCPUInfoTags(GCIT_VectorUnit, &vec_unit, TAG_DONE);
+#ifdef __ALTIVEC__
     app->renderer.has_altivec = (vec_unit == VECTORTYPE_ALTIVEC || vec_unit == 2);
+#else
+    app->renderer.has_altivec = FALSE;
+#endif
     DBG_LOG("[VortexRemoteBrowser] CPU Vector Unit: %lu -> AltiVec SIMD %s\n",
             (unsigned long)vec_unit,
             app->renderer.has_altivec ? "ACTIVE (AmigaOne X1000 / G4 detected)" : "DISABLED (X5000 / A1222+ / Sam460 / G3 scalar mode)");
