@@ -113,7 +113,10 @@ authentischen Look & Feel von AmigaOS 4!
 - @{b}Prozessor / Binary:@{ub}
   * @{b}VortexRemoteBrowser@{ub} (Universal PowerPC): AmigaOne X5000, A1222/A1222+, Sam440, Sam460,
     Pegasos II, AmigaOne XE/SE/uA1, Classic PPC oder QEMU (pegasos2/sam460ex)
-  * @{b}VortexRemoteBrowser-AltiVec@{ub}: PowerPC mit AltiVec (AmigaOne X1000, G4, G5)
+  * @{b}VortexRemoteBrowser-G4@{ub}: Optimierte AltiVec-Version fuer PowerPC G4 7450
+    (Pegasos II G4, AmigaOne XE/SE/uA1 G4)
+  * @{b}VortexRemoteBrowser-X1000@{ub}: Optimierte AltiVec-Version fuer AmigaOne X1000
+    (PA6T / 970-Klasse 32-Bit + AltiVec)
 - @{b}Arbeitsspeicher:@{ub} Mindestens 256 MB RAM (512 MB+ RAM fuer HD-Streams empfohlen)
 - @{b}Grafikkarte:@{ub} RTG (Picasso96) mit 24/32-Bit TrueColor; Radeon HD oder Radeon RX
   fuer Hardware-Composite-Scaling empfohlen
@@ -341,7 +344,8 @@ Das Einstellungsfenster ist uebersichtlich in fuenf Reiter unterteilt:
 @{b}Workbench ToolTypes (Icon-Infos)@{ub}
 
 VortexRemoteBrowser unterstuetzt die typische Amiga-Konfiguration ueber @{b}ToolTypes@{ub} in
-den Programm-Icons (@{i}VortexRemoteBrowser.info@{ui}, @{i}VortexRemoteBrowser-AltiVec.info@{ui}).
+den Programm-Icons (@{i}VortexRemoteBrowser.info@{ui}, @{i}VortexRemoteBrowser-G4.info@{ui},
+@{i}VortexRemoteBrowser-X1000.info@{ui}).
 
 @{b}So bearbeiten Sie die ToolTypes auf der Workbench:@{ub}
 1. Markieren Sie das Icon mit einem einfachen Mausklick.
@@ -530,8 +534,8 @@ and 16-bit 48kHz audio directly to AmigaOS with native Reaction GUI controls.
 @{b}AmigaOS 4.1 Client Requirements:@{ub}
 - AmigaOS 4.1 Final Edition (Update 1 or Update 2 recommended).
 - PowerPC CPU: @{b}VortexRemoteBrowser@{ub} works on all AmigaOS 4 PPC machines (X5000, A1222/+,
-  Sam440/460, Pegasos II, XE/SE/uA1, Classic PPC, QEMU); @{b}VortexRemoteBrowser-AltiVec@{ub} for
-  G4, G5 and AmigaOne X1000.
+  Sam440/460, Pegasos II, XE/SE/uA1, Classic PPC, QEMU); @{b}VortexRemoteBrowser-G4@{ub} for
+  PowerPC G4 (7450) AltiVec machines; @{b}VortexRemoteBrowser-X1000@{ub} for AmigaOne X1000.
 - 256 MB RAM minimum (512 MB+ RAM recommended); 24/32-bit RTG screen (Radeon HD/RX
   recommended; optional va.library for hardware H.264 decoding).
 - Roadshow TCP/IP (ports 7788 & 9757), AHI (ahi.device Unit 0), standard ReAction
@@ -605,7 +609,8 @@ using planar YUV420p + 2D Dirty-Rect + LZ4 (or H.264 via va.library) plus
 - Launch:
   * @{b}VortexRemoteBrowser@{ub}         -> All AmigaOS 4 systems (X5000, A1222+, Sam440/460,
                              Pegasos II, QEMU, Classic PPC)
-  * @{b}VortexRemoteBrowser-AltiVec@{ub} -> AltiVec CPUs (X1000, G4, G5)
+  * @{b}VortexRemoteBrowser-G4@{ub}    -> PowerPC G4 (7450) AltiVec (Pegasos II, XE/SE/uA1 G4)
+  * @{b}VortexRemoteBrowser-X1000@{ub} -> AmigaOne X1000 (PA6T / 970-class 32-bit AltiVec)
 - Configure Server Address in Icon ToolTypes (SERVER=<IP-or-host>, PORT=7788)
   or directly in Settings (Amiga+E).
 
@@ -726,8 +731,9 @@ WebGL, etc.) fluessig und ressourcenschonend auf den Amiga bringt.
 ------------------------------------------------------------------------------
 1. INHALT DIESES ARCHIVS
 ------------------------------------------------------------------------------
-- {APP_NAME}             : Universelles Programm fuer AmigaOS 4 (automatische CPU-Erkennung)
-- {APP_NAME}-AltiVec     : Optimierte Version fuer CPUs mit AltiVec/VMX (G4, X1000)
+- {APP_NAME}             : Universelles Programm fuer alle AmigaOS 4 PowerPC-Systeme
+- {APP_NAME}-G4          : Optimierte AltiVec-Version fuer PowerPC G4 (7450)
+- {APP_NAME}-X1000       : Optimierte AltiVec-Version fuer AmigaOne X1000 (PA6T/970)
 - {APP_NAME}.guide       : Ausfuehrliches AmigaGuide-Handbuch mit allen Details
 - LIESMICH.txt          : Diese Schnellstartanleitung (Deutsch)
 - README.txt            : Schnellstartanleitung (Englisch)
@@ -828,8 +834,9 @@ YouTube, and Twitch with low Amiga CPU usage and native Reaction GUI.
 ------------------------------------------------------------------------------
 1. PACKAGE CONTENTS
 ------------------------------------------------------------------------------
-- {APP_NAME}             : Universal executable with dynamic CPU detection (newlib)
-- {APP_NAME}-AltiVec     : Dedicated SIMD build for PowerPC G4 and AmigaOne X1000
+- {APP_NAME}             : Universal executable for all AmigaOS 4 PowerPC systems (newlib)
+- {APP_NAME}-G4          : Dedicated AltiVec SIMD build for PowerPC G4 (7450)
+- {APP_NAME}-X1000       : Dedicated AltiVec SIMD build for AmigaOne X1000 (PA6T/970)
 - {APP_NAME}.guide       : Comprehensive AmigaGuide manual
 - LIESMICH.txt          : German quickstart guide
 - README.txt            : English quickstart guide
@@ -1267,8 +1274,9 @@ auf AmigaOS 4.1 sowie dem Rendering-Server auf Linux oder Raspberry Pi 4/5.
 VERZEICHNISSTRUKTUR:
 --------------------
 - {APP_NAME}/          : Der vollstaendige AmigaOS 4 Client-Ordner
-  * {APP_NAME}         : Ausfuehrbares Programm (ReAction Standard)
-  * {APP_NAME}-AltiVec : Ausfuehrbares Programm (PowerPC G4 AltiVec SIMD)
+  * {APP_NAME}         : Ausfuehrbares Programm (Universal PowerPC)
+  * {APP_NAME}-G4      : Ausfuehrbares Programm (PowerPC G4 7450 AltiVec)
+  * {APP_NAME}-X1000   : Ausfuehrbares Programm (AmigaOne X1000 PA6T/970 AltiVec)
   * {APP_NAME}.info    : Echtes AmigaOS 4 Dual-State Glow Icon
   * {APP_NAME}.guide   : Ausfuehrliches AmigaGuide-Handbuch
   * LIESMICH.txt       : Deutsche Kurzanleitung
@@ -1302,6 +1310,8 @@ with open(os.path.join(STAGING_DIR, "ANLEITUNG_DEUTSCH.txt"), "w", encoding="utf
 # -------------------------------------------------------------
 print(f"=== [4/6] Creating AmigaOS 4 LHA Archive ({APP_NAME}-{VER_STR}-AmigaOS4.lha) ===")
 LHA_ARCHIVE = os.path.join(DIST_DIR, f"{APP_NAME}-{VER_STR}-AmigaOS4.lha")
+if os.path.exists(LHA_ARCHIVE):
+    os.unlink(LHA_ARCHIVE)
 cmd = ["lha", "a", LHA_ARCHIVE, APP_NAME, f"{APP_NAME}.info"]
 res = subprocess.run(cmd, cwd=STAGING_DIR, capture_output=True, text=True)
 if res.returncode != 0:
