@@ -1,0 +1,2592 @@
+{
+  "extName": {
+    "message": "RumbleX",
+    "description": "Name der Erweiterung. Nicht uebersetzen, Eigenname."
+  },
+  "extDescription": {
+    "message": "Rumble-Erweiterung: Werbeblocker, Theatermodus, Video-Downloads, sieben Themes und über 140 konfigurierbare Funktionen.",
+    "description": "Kurzbeschreibung im Erweiterungs-Store. Erstbersetzung, vor Veroeffentlichung pruefen."
+  },
+  "actionTitle": {
+    "message": "RumbleX",
+    "description": "Tooltip des Symbols in der Symbolleiste."
+  },
+  "openSettingsEditor": {
+    "message": "Einstellungseditor oeffnen",
+    "description": "Schaltflaeche auf der Optionsseite, die den Bearbeitungsdialog oeffnet."
+  },
+  "exportBackup": {
+    "message": "Sicherung exportieren",
+    "description": "Schaltflaeche, die das vollstaendige JSON-Backup herunterlaed."
+  },
+  "importBackup": {
+    "message": "Sicherung importieren",
+    "description": "Schaltflaeche, die aus einer zuvor exportierten JSON-Datei wiederherstellt."
+  },
+  "resetAllData": {
+    "message": "Alle Daten zuruecksetzen",
+    "description": "Destruktive Schaltflaeche, die Einstellungen und localStorage pro Herkunft loescht. Erstellt automatisch einen Snapshot, wenn backupHistory aktiviert ist."
+  },
+  "snapshotHistory": {
+    "message": "Snapshot-Verlauf",
+    "description": "Abschnittueberschrift fuer die Snapshot-Liste (v3.1.0)."
+  },
+  "snapshotTakeNow": {
+    "message": "Snapshot jetzt erstellen",
+    "description": "Schaltflaeche, die einen manuellen Snapshot erstellt."
+  },
+  "snapshotRestore": {
+    "message": "Wiederherstellen",
+    "description": "Schaltflaeche pro Snapshot zum Wiederherstellen. Erstellt vorher einen weiteren Snapshot."
+  },
+  "privacyReport": {
+    "message": "Datenschutzbericht",
+    "description": "Abschnittueberschrift fuer den lokalen Datenschutzbericht (v3.1.0)."
+  },
+  "telemetryNone": {
+    "message": "Telemetrie: keine, keine Analysen, keine Fernprotokollierung, keine Nutzungssignale",
+    "description": "Hinweis im Bericht. Muss mit der Zeichenkette `telemetry` in rxBuildPrivacyReport uebereinstimmen."
+  },
+  "settingsTotal": {
+    "message": "Einstellungen",
+    "description": "Pluralsubstantiv neben der Anzahl in der Kopfzeile des Dialogs."
+  },
+  "settingsUnsaved": {
+    "message": "ungespeichert",
+    "description": "Beschriftung fuer den Chip mit geaenderten Schluesseln."
+  },
+  "saveBtn": {
+    "message": "Speichern",
+    "description": "Speichern-Schaltflaeche im Einstellungsdialog."
+  },
+  "discardBtn": {
+    "message": "Verwerfen",
+    "description": "Verwerfen-Schaltflaeche im Einstellungsdialog."
+  },
+  "restoreDefaultsBtn": {
+    "message": "Standardwerte wiederherstellen",
+    "description": "Schaltflaeche, die die Standardwerte in den Entwurf laedt (erfordert Speichern zum Uebernehmen)."
+  },
+  "groupAll": {
+    "message": "Alle Einstellungen",
+    "description": "Name der Seitenleistengruppe, die alle Einstellungen anzeigt."
+  },
+  "groupCore": {
+    "message": "Kern",
+    "description": "Einstellungsgruppe fuer die Kern-Engine, Design und Barrierefreiheit."
+  },
+  "groupAdBlocking": {
+    "message": "Werbeblocker",
+    "description": "Einstellungsgruppe."
+  },
+  "groupVideoPlayer": {
+    "message": "Videoplayer",
+    "description": "Einstellungsgruppe."
+  },
+  "groupDownloads": {
+    "message": "Downloads und Aufnahme",
+    "description": "Einstellungsgruppe."
+  },
+  "groupHistory": {
+    "message": "Verlauf und Lesezeichen",
+    "description": "Einstellungsgruppe."
+  },
+  "groupChat": {
+    "message": "Kommentare und Chat",
+    "description": "Einstellungsgruppe."
+  },
+  "groupFeedControls": {
+    "message": "Feed-Steuerung",
+    "description": "Einstellungsgruppe."
+  },
+  "groupAutomation": {
+    "message": "Automatisierung",
+    "description": "Einstellungsgruppe."
+  },
+  "groupCreator": {
+    "message": "Creator und Studio",
+    "description": "Einstellungsgruppe."
+  },
+  "groupIntegrations": {
+    "message": "Integrationen",
+    "description": "Einstellungsgruppe."
+  },
+  "groupPrivacy": {
+    "message": "Datenschutz und Daten",
+    "description": "Einstellungsgruppe."
+  },
+  "groupAdvanced": {
+    "message": "Erweitert",
+    "description": "Einstellungsgruppe fuer Experten und Debug-Schluessel."
+  },
+  "tipDisableShortsFeed": {
+    "message": "Shorts-Feed deaktivieren",
+    "description": "Bezeichnung des Schalters, der rumble.com/shorts zu /subscriptions umleitet (v3.1.0)."
+  },
+  "tipHideWalletTipButton": {
+    "message": "Wallet-Trinkgeld-Button ausblenden",
+    "description": "Bezeichnung des Schalters, der den Trinkgeld-Button des Rumble Wallet pro Creator ausblendet (v3.1.0)."
+  },
+  "popupLocalAutosave": {
+    "message": "Lokale Aenderungen werden automatisch gespeichert",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "popupOpenOptionsHint": {
+    "message": "Suche, Gruppen, Import/Export, Zuruecksetzen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "reloadAfterChanges": {
+    "message": "Nach Aenderungen neu laden",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "settingsSaved": {
+    "message": "Gespeichert",
+    "description": "Brief popup status after local settings are stored."
+  },
+  "groupRumbleTabs": {
+    "message": "Alle Rumble-Tabs gruppieren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "openOptionsPage": {
+    "message": "Optionsseite oeffnen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "githubRepo": {
+    "message": "GitHub-Repository",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "checkForUpdates": {
+    "message": "Nach Updates suchen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "themeLabel": {
+    "message": "Design",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "noRumbleTabsOpen": {
+    "message": "Keine Rumble-Tabs geoeffnet",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "tabGroupsUnsupported": {
+    "message": "Tabgruppen werden in diesem Browser nicht unterstuetzt",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupFailed": {
+    "message": "Gruppieren fehlgeschlagen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "checkingUpdates": {
+    "message": "Pruefe...",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "checkFailed": {
+    "message": "Pruefung fehlgeschlagen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "githubApiPermissionDenied": {
+    "message": "Der GitHub-Zugriff wurde nicht gewährt. Es wurde keine Anfrage gesendet.",
+    "description": "Shown when the user declines optional GitHub API access."
+  },
+  "checkRateLimited": {
+    "message": "GitHub-Ratenlimit erreicht, später erneut versuchen",
+    "description": "Tooltip on the popup update button when GitHub's unauthenticated API quota is exhausted."
+  },
+  "upToDate": {
+    "message": "Aktuell",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "appStatusLocal": {
+    "message": "Lokal",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "storageStatus": {
+    "message": "Speicherstatus",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "controlCenter": {
+    "message": "Kontrollzentrum",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "optionsSettingsTitle": {
+    "message": "Einstellungen und lokale Daten",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "optionsIntro": {
+    "message": "Pruefe jeden RumbleX-Schalter, sichere lokale Daten und verwalte blockierte Kanaele, Schlagwoerter, Chat-Nutzer und SponsorBlock-Segmente an einem Ort.",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "storageStatistics": {
+    "message": "Speicherstatistik",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "enabledLabel": {
+    "message": "Aktiv",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "storageLabel": {
+    "message": "Speicher",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "channelsLabel": {
+    "message": "Kanaele",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "keywordsLabel": {
+    "message": "Schlagwoerter",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "chattersLabel": {
+    "message": "Chatter",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "readingLocalStorage": {
+    "message": "Lokalen Speicher lesen...",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "dataManagement": {
+    "message": "Datenverwaltung",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "loading": {
+    "message": "Laedt...",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "refreshList": {
+    "message": "Liste aktualisieren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "privacyReportCopy": {
+    "message": "Jede externe Netzwerkflaeche, die RumbleX beruehren kann, Telemetriestatus und aktueller Speicherbedarf. Reine Leseansicht: Beim Oeffnen werden keine Netzwerkaufrufe ausgeloest.",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "refresh": {
+    "message": "Aktualisieren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "exportJson": {
+    "message": "JSON exportieren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "exportSelectorTelemetry": {
+    "message": "Selektor-Telemetrie exportieren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "exportErrorLog": {
+    "message": "Fehlerprotokoll exportieren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "clearErrorLog": {
+    "message": "Fehlerprotokoll leeren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "exportPerfReport": {
+    "message": "Frame-Budget-Bericht exportieren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "copyDownloadDiagnostics": {
+    "message": "Download-Diagnose kopieren",
+    "description": "Kopiert das lokale bereinigte Fehlerpaket fuer Downloads."
+  },
+  "exportDownloadDiagnostics": {
+    "message": "Download-Diagnose exportieren",
+    "description": "Exportiert das lokale bereinigte Fehlerpaket fuer Downloads."
+  },
+  "clearDownloadDiagnostics": {
+    "message": "Download-Diagnose leeren",
+    "description": "Leert den lokalen Ringpuffer fuer Downloadfehler."
+  },
+  "preparingDownloadDiagnostics": {
+    "message": "Bereinigte Diagnose wird vorbereitet…",
+    "description": "Status waehrend der Erstellung des Diagnosepakets."
+  },
+  "downloadDiagnosticsUnavailable": {
+    "message": "Diagnose nicht verfuegbar:",
+    "description": "Praefix bei fehlgeschlagenem Kopieren oder Exportieren."
+  },
+  "downloadDiagnosticsCopied": {
+    "message": "Bereinigte Diagnose kopiert.",
+    "description": "Erfolgsmeldung nach dem Kopieren der Download-Diagnose."
+  },
+  "downloadDiagnosticsExported": {
+    "message": "Bereinigte Diagnose exportiert.",
+    "description": "Erfolgsmeldung nach dem Export der Download-Diagnose."
+  },
+  "downloadDiagnosticsEmpty": {
+    "message": "Die Download-Diagnose ist leer. Nach einem fehlgeschlagenen Download oder Clip-Export wird automatisch ein bereinigter Eintrag erfasst.",
+    "description": "Status, wenn noch keine Downloadfehler erfasst wurden."
+  },
+  "downloadDiagnosticsCleared": {
+    "message": "Download-Diagnose geleert.",
+    "description": "Erfolgsmeldung nach dem Leeren der Download-Diagnose."
+  },
+  "copyDownloadDiagnosticsFailed": {
+    "message": "Download-Diagnose konnte nicht kopiert werden:",
+    "description": "Praefix, wenn das Kopieren der Download-Diagnose fehlschlaegt."
+  },
+  "exportDownloadDiagnosticsFailed": {
+    "message": "Download-Diagnose konnte nicht exportiert werden:",
+    "description": "Praefix, wenn der Export der Download-Diagnose fehlschlaegt."
+  },
+  "clearDownloadDiagnosticsFailed": {
+    "message": "Download-Diagnose konnte nicht geleert werden:",
+    "description": "Praefix, wenn das Leeren der Download-Diagnose fehlschlaegt."
+  },
+  "settingsTitle": {
+    "message": "Einstellungen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "closeSettings": {
+    "message": "Einstellungen schliessen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "searchSettings": {
+    "message": "Einstellungen suchen...",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "clearSearch": {
+    "message": "Suche leeren",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "settingGroups": {
+    "message": "Einstellungsgruppen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "settingsInSync": {
+    "message": "Alles ist synchron",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "settingsLocalUntilSave": {
+    "message": "Aenderungen bleiben lokal, bis du sie speicherst.",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "clearFilters": {
+    "message": "Filter loeschen",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "filteredView": {
+    "message": "Gefilterte Ansicht",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "noSettingsMatch": {
+    "message": "Keine Einstellungen passen zu dieser Ansicht",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "broaderSearchOrGroup": {
+    "message": "Suche breiter oder wechsle zurueck zu Alle Einstellungen.",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "catalogLabel": {
+    "message": "Katalog",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "noSettingsAvailable": {
+    "message": "Keine Einstellungen verfuegbar",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "noSettingsFound": {
+    "message": "Keine Standardwerte oder gespeicherten Einstellungen gefunden.",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "noSettingsMatchSearchHere": {
+    "message": "Keine Einstellungen passen hier zu dieser Suche",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "switchGroupsOrAll": {
+    "message": "Gruppe wechseln oder zu Alle Einstellungen zurueckkehren.",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "noSettingsMatchSearch": {
+    "message": "Keine Einstellungen passen zu dieser Suche",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "shorterKeywordOrClear": {
+    "message": "Kuerzeres Stichwort verwenden oder Filter loeschen.",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupThemeLayout": {
+    "message": "Design und Layout",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupNavigation": {
+    "message": "Navigation und Chrome",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupMainPage": {
+    "message": "Startseitenlayout",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupVideoPage": {
+    "message": "Videoseitenlayout",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupPlayerControls": {
+    "message": "Player-Steuerung",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupVideoButtons": {
+    "message": "Videobuttons",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "groupCommentsExtra": {
+    "message": "Kommentare und Chat (Extras)",
+    "description": "UI string used by popup/options i18n pass."
+  },
+  "networkShieldActive": {
+    "message": "Netzwerkschutz aktiv",
+    "description": "Status der Anfrageblockierung fur Werbung."
+  },
+  "networkShieldDescription": {
+    "message": "Verifizierte Anfragen zur Anzeigenauslieferung und Messung werden vor dem Seitencode blockiert.",
+    "description": "Erklart den Netzwerkschutz der Erweiterung."
+  },
+  "networkShieldVerified": {
+    "message": "7 verifizierte Anfrageregeln",
+    "description": "Anzahl der gepruften Regeln zur Werbeblockierung."
+  },
+  "networkShieldDomNote": {
+    "message": "Ad Nuker steuert die verbleibende DOM-Bereinigung.",
+    "description": "Unterscheidet Anfrageblockierung und DOM-Bereinigung."
+  },
+  "networkShieldManagerLimited": {
+    "message": "Der Netzwerkschutz hangt vom Userscript-Manager ab",
+    "description": "Status der Userscript-Einschrankung."
+  },
+  "networkShieldManagerNote": {
+    "message": "Die DOM-Bereinigung bleibt aktiv; Chromium-MV3-Manager bieten keine fruhe Anfrageblockierung.",
+    "description": "Detail zur Userscript-Einschrankung."
+  },
+  "toastSelectorHealth": {
+    "message": "{message}. Öffne den Datenschutzbericht für Details.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlTitle": {
+    "message": "Video herunterladen",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlCopyLink": {
+    "message": "Link kopieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlScanningCdn": {
+    "message": "Noch keine Qualitäten von der Embed-API, das CDN wird durchsucht…",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlDeepScan": {
+    "message": "Tiefensuche nach weiteren Qualitäten",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNoDownloads": {
+    "message": "Keine Downloads gefunden. Spiele das Video zuerst ab und öffne dieses Fenster dann erneut.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlDeepScanFailed": {
+    "message": "Tiefensuche fehlgeschlagen, es werden nur die Ergebnisse der Embed-API verwendet",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStartingBrowser": {
+    "message": "Download über den Browser wird gestartet…",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlOpeningFile": {
+    "message": "Ausgewählte Datei wird geöffnet…",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlCancel": {
+    "message": "Abbrechen",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlTsSaved": {
+    "message": "TS-Stream direkt in die ausgewählte Datei gespeichert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlError": {
+    "message": "Fehler: {reason}",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFetchingPlaylist": {
+    "message": "Stream-Playlist wird abgerufen…",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastArchiveFailed": {
+    "message": "Archivierung fehlgeschlagen: {reason}",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastArchiveSkipped": {
+    "message": " · {count} bereits eingereiht",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastArchiveQueuedOne": {
+    "message": "1 Video eingereiht{skipped}. Siehe RumbleX-Optionen → Kanal-Archivwarteschlange.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastArchiveQueuedMany": {
+    "message": "{count} Videos eingereiht{skipped}. Siehe RumbleX-Optionen → Kanal-Archivwarteschlange.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastSelectRowFirst": {
+    "message": "Wähle zuerst mindestens eine Zeile aus",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastDryRunOne": {
+    "message": "Testlauf: 1 Kanal würde abbestellt. Schalte bulkUnsubscribeDryRun in den Einstellungen AUS, um es wirklich auszuführen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastDryRunMany": {
+    "message": "Testlauf: {count} Kanäle würden abbestellt. Schalte bulkUnsubscribeDryRun in den Einstellungen AUS, um es wirklich auszuführen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastUnsubStoppedOne": {
+    "message": "Nach 1 Abbestellung gestoppt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastUnsubStoppedMany": {
+    "message": "Nach {count} Abbestellungen gestoppt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastUnsubDoneOne": {
+    "message": "Fertig: 1 Kanal abbestellt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastUnsubDoneMany": {
+    "message": "Fertig: {count} Kanäle abbestellt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastSavedWatchLater": {
+    "message": "Zu „Später ansehen“ hinzugefügt",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastBookmarked": {
+    "message": "Lokal als Lesezeichen gespeichert",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastAlreadySaved": {
+    "message": "Bereits gespeichert",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastEnableFailed": {
+    "message": "{feature} konnte nicht aktiviert werden, lade die Seite neu und versuche es erneut",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastEnabled": {
+    "message": "Aktiviert",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastDisabled": {
+    "message": "Deaktiviert",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastReloadToApply": {
+    "message": "Seite neu laden, um zu übernehmen",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalTheme": {
+    "message": "Design",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastThemeChanged": {
+    "message": "Design geändert. Seite neu laden, um zu übernehmen",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalPlaybackSpeed": {
+    "message": "Wiedergabegeschwindigkeit",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastSpeed": {
+    "message": "Geschwindigkeit: {speed}x",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalBlockedChannels": {
+    "message": "Blockierte Kanäle",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalNoChannelsBlocked": {
+    "message": "Keine Kanäle blockiert",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalUnblockChannel": {
+    "message": "{channel} freigeben",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalHomepageCategories": {
+    "message": "Startseiten-Kategorien",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalSearchFeatures": {
+    "message": "Funktionen suchen...",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalExport": {
+    "message": "Exportieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalImport": {
+    "message": "Importieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastImportTooLarge": {
+    "message": "Import fehlgeschlagen: Die Datei überschreitet das Limit von 5 MB",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastImportFailed": {
+    "message": "Import fehlgeschlagen: {reason}",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalOpenSettings": {
+    "message": "RumbleX-Einstellungen",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastNoComments": {
+    "message": "Noch keine Kommentare geladen, scrolle zuerst, um Kommentare zu laden",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastExportedCsvOne": {
+    "message": "1 Kommentar als CSV exportiert",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastExportedCsvMany": {
+    "message": "{count} Kommentare als CSV exportiert",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastExportedJsonOne": {
+    "message": "1 Kommentar als JSON exportiert (Umschalt-Klick für CSV)",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastExportedJsonMany": {
+    "message": "{count} Kommentare als JSON exportiert (Umschalt-Klick für CSV)",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastWasReset": {
+    "message": "RumbleX wurde zurückgesetzt, neu laden, um die Standardwerte zu sehen",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastChangedElsewhere": {
+    "message": "Einstellungen anderswo geändert, zum Übernehmen neu laden",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_ad_blocking_label": {
+    "message": "Werbeblocker",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_video_player_label": {
+    "message": "Videoplayer",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_theme_layout_label": {
+    "message": "Design & Layout",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_downloads_label": {
+    "message": "Downloads & Aufnahme",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_history_label": {
+    "message": "Verlauf & Lesezeichen",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_comments_chat_label": {
+    "message": "Kommentare & Chat",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_feed_controls_label": {
+    "message": "Feed-Steuerung",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_nav_chrome_label": {
+    "message": "Navigation & Oberfläche",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_main_page_label": {
+    "message": "Zeilen der Startseite",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_video_page_label": {
+    "message": "Layout der Videoseite",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_player_controls_label": {
+    "message": "Player-Steuerung",
+    "description": "In-page UI string (shared core)."
+  },
+  "cat_video_buttons_label": {
+    "message": "Video-Schaltflächen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_adNuker_label": {
+    "message": "Werbe-Vernichter",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_adNuker_desc": {
+    "message": "DOM-Bereinigung für Werbecontainer, Pause-Overlays und Premium-Hinweise, nachdem der Netzwerkschutz gelaufen ist",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_feedCleanup_label": {
+    "message": "Feed-Bereinigung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_feedCleanup_desc": {
+    "message": "Premium-Werbung aus Feeds entfernen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideReposts_label": {
+    "message": "Reposts ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideReposts_desc": {
+    "message": "Erneut geteilte Videos aus Feeds ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePremium_label": {
+    "message": "Premium ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePremium_desc": {
+    "message": "Premium-/PPV-Videos aus Feeds ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_shortsFilter_label": {
+    "message": "Shorts-Filter",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_shortsFilter_desc": {
+    "message": "Shorts in allen Feeds ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_sponsorBlock_label": {
+    "message": "SponsorBlock",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_sponsorBlock_desc": {
+    "message": "Lokale Segmente pro Video mit automatischem Überspringen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_theaterSplit_label": {
+    "message": "Kinomodus-Split",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_theaterSplit_desc": {
+    "message": "Vollbildvideo neben einer Chat- oder Kommentarleiste in voller Höhe",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoTheater_label": {
+    "message": "Auto-Kinomodus",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoTheater_desc": {
+    "message": "Nativen Kinomodus beim Laden automatisch aktivieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_speedController_label": {
+    "message": "Geschwindigkeitsregler",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_speedController_desc": {
+    "message": "Dauerhafte Wiedergabegeschwindigkeit mit Live-Erkennung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_scrollVolume_label": {
+    "message": "Scroll-Lautstärke",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_scrollVolume_desc": {
+    "message": "Lautstärke per Mausrad + Stummschalten per Mittelklick",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_defaultMaxVolume_label": {
+    "message": "Standard-Maximallautstärke",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_defaultMaxVolume_desc": {
+    "message": "Videos mit 100 % Lautstärke starten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoMaxQuality_label": {
+    "message": "Automatische Höchstqualität",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoMaxQuality_desc": {
+    "message": "Beim Laden eine Auflösung wählen, innerhalb der in den Optionen gesetzten Ober- und Untergrenze",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoplayBlock_label": {
+    "message": "Autoplay blockieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoplayBlock_desc": {
+    "message": "Automatische Wiedergabe des nächsten Videos verhindern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_loopControl_label": {
+    "message": "Schleifensteuerung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_loopControl_desc": {
+    "message": "Ganzes Video in Schleife + A-B-Abschnittsschleife",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_miniPlayer_label": {
+    "message": "Mini-Player",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_miniPlayer_desc": {
+    "message": "Schwebendes, verschiebbares Video beim Wegscrollen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_legacyKeyboardNav_label": {
+    "message": "Tastaturnavigation (veraltet)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_legacyKeyboardNav_desc": {
+    "message": "Tastenkürzel im YouTube-Stil (J/K/L, F, M, 0-9), in v2 standardmäßig aus",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoStats_label": {
+    "message": "Videostatistik",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoStats_desc": {
+    "message": "Overlay mit Auflösung, Codec, Puffer und Frames",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chapters_label": {
+    "message": "Kapitel",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chapters_desc": {
+    "message": "Zeitstempel aus der Beschreibung auswerten + Markierungen auf der Leiste",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoplayScheduler_label": {
+    "message": "Autoplay-Warteschlange",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoplayScheduler_desc": {
+    "message": "Rumble-URLs einreihen und am Ende automatisch weiterschalten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_darkEnhance_label": {
+    "message": "Dunkles Design",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_darkEnhance_desc": {
+    "message": "Design-Engine mit eingefärbter Player-Leiste",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_wideLayout_label": {
+    "message": "Breites Layout",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_wideLayout_desc": {
+    "message": "Responsives Raster in voller Breite auf Start- und Abo-Seite",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_logoToFeed_label": {
+    "message": "Logo zum Feed",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_logoToFeed_desc": {
+    "message": "Das Rumble-Logo führt zu den Abonnements",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoExpand_label": {
+    "message": "Automatisch ausklappen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoExpand_desc": {
+    "message": "Beschreibungen und Kommentare automatisch ausklappen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_notifEnhance_label": {
+    "message": "Benachrichtigungen aufwerten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_notifEnhance_desc": {
+    "message": "Gestaltetes Benachrichtigungsmenü + pulsierende Glocke",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_fullTitles_label": {
+    "message": "Vollständige Titel",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_fullTitles_desc": {
+    "message": "Titelkürzung auf Videokacheln entfernen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_titleFont_label": {
+    "message": "Titelschrift",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_titleFont_desc": {
+    "message": "Titeltypografie entfetten und vereinheitlichen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_denseMode_label": {
+    "message": "Kompaktmodus",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_denseMode_desc": {
+    "message": "Kompaktere Abstände in Rastern und auf der Videoseite",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_reducedMotion_label": {
+    "message": "Reduzierte Bewegung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_reducedMotion_desc": {
+    "message": "Schimmer-, Staffel- und Federanimationen deaktivieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideThumbnails_label": {
+    "message": "Vorschaubilder ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideThumbnails_desc": {
+    "message": "Alle Vorschaubilder ausblenden (Hauptschalter)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideThumbnailsFeeds_label": {
+    "message": "Vorschaubilder (Feeds)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideThumbnailsFeeds_desc": {
+    "message": "Vorschaubilder nur auf Start-/Abo-/Für-dich-Seiten ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideThumbnailsRelated_label": {
+    "message": "Vorschaubilder (Ähnliche)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideThumbnailsRelated_desc": {
+    "message": "Vorschaubilder nur in der Seitenleiste für ähnliche Videos ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_realFramePreviews_label": {
+    "message": "Echte Videobild-Vorschauen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_realFramePreviews_desc": {
+    "message": "Nach bewusstem Darüberfahren lokal ein Videobild erfassen; erneut darüberfahren, um das Original zu sehen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_compactAccountPagination_label": {
+    "message": "Kompakte Kontoseiten-Navigation",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_compactAccountPagination_desc": {
+    "message": "Die autoPg-Seitennavigation unter /account/content verkleinern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoDownload_label": {
+    "message": "Video-Download",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoDownload_desc": {
+    "message": "Direkte MP4-Datei laden, begrenzte HLS-zu-MP4-Umwandlung oder TS direkt auf die Festplatte streamen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_audioOnly_label": {
+    "message": "Nur-Audio-Download",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_audioOnly_desc": {
+    "message": "Speichert Rumbles eigenen reinen Audiostream als .m4a, wenn das Video einen anbietet",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoClips_label": {
+    "message": "Videoclips",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoClips_desc": {
+    "message": "Ein- und Ausstieg markieren und Clip als MP4 exportieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_liveDVR_label": {
+    "message": "Live-DVR",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_liveDVR_desc": {
+    "message": "Die letzten N Sekunden eines Livestreams speichern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_batchDownload_label": {
+    "message": "Stapel-Download",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_batchDownload_desc": {
+    "message": "Mehrere Vorschaubilder aus Feeds zum Herunterladen auswählen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_screenshotBtn_label": {
+    "message": "Screenshot",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_screenshotBtn_desc": {
+    "message": "Aktuelles Videobild als PNG aufnehmen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_shareTimestamp_label": {
+    "message": "Teilen@Zeit",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_shareTimestamp_desc": {
+    "message": "Video-URL mit der aktuellen Wiedergabezeit kopieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_subtitleSidecar_label": {
+    "message": "Untertitel-Beilage",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_subtitleSidecar_desc": {
+    "message": "Lokale SRT-/VTT-Dateien laden und Untertitel einblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_transcripts_label": {
+    "message": "Transkripte",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_transcripts_desc": {
+    "message": "Anklickbares Transkript, synchron zum Player",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_externalPlayerEnabled_label": {
+    "message": "Externer Player",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_externalPlayerEnabled_desc": {
+    "message": "Videos in MPV / PotPlayer / eigener URI öffnen (Vorlage in den Optionen einstellbar)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_watchProgress_label": {
+    "message": "Wiedergabefortschritt",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_watchProgress_desc": {
+    "message": "Position speichern und fortsetzen + rote Fortschrittsbalken",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_watchHistory_label": {
+    "message": "Wiedergabeverlauf",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_watchHistory_desc": {
+    "message": "Lokal durchsuchbarer Wiedergabeverlauf",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_searchHistory_label": {
+    "message": "Suchverlauf",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_searchHistory_desc": {
+    "message": "Menü mit letzten Suchanfragen im Suchfeld",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_quickBookmark_label": {
+    "message": "Lesezeichen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_quickBookmark_desc": {
+    "message": "Videos lokal für später speichern (max. 200)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_quickSave_label": {
+    "message": "Schnell speichern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_quickSave_desc": {
+    "message": "„Später ansehen“-Schaltfläche beim Überfahren des Vorschaubilds",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_liveChatEnhance_label": {
+    "message": "Chat aufwerten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_liveChatEnhance_desc": {
+    "message": "@Erwähnungen hervorheben, Filterleiste für Nachrichten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatAutoScroll_label": {
+    "message": "Chat-Scrollen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatAutoScroll_desc": {
+    "message": "Intelligentes Auto-Scrollen, hält beim Hochscrollen an",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_uniqueChatters_label": {
+    "message": "Eindeutige Chatter",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_uniqueChatters_desc": {
+    "message": "Live-Zähler für eindeutige Chatter und Nachrichten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatUserBlock_label": {
+    "message": "Nutzer blockieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatUserBlock_desc": {
+    "message": "Chat pro Nutzer ausblenden (auf „block“ in der Nachricht klicken)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatSpamDedup_label": {
+    "message": "Spam-Entdopplung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatSpamDedup_desc": {
+    "message": "Kürzlich wiederholte identische Nachrichten ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatExport_label": {
+    "message": "Chat-Export",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatExport_desc": {
+    "message": "Chat als TXT (Klick) oder JSON (Umschalt-Klick) exportieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_popoutChat_label": {
+    "message": "Chat ausklinken",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_popoutChat_desc": {
+    "message": "Chat in einem separaten, größenveränderbaren Fenster öffnen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoTimestamps_label": {
+    "message": "Zeitstempel",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_videoTimestamps_desc": {
+    "message": "Anklickbare Zeitstempel in Kommentaren und Beschreibung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentNav_label": {
+    "message": "Kommentar-Navigation",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentNav_desc": {
+    "message": "Navigieren, auf-/zuklappen, Filter nur für den Ersteller",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentSort_label": {
+    "message": "Kommentare sortieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentSort_desc": {
+    "message": "Kommentare sortieren: Top / Neu / Älteste / Umstritten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentExport_label": {
+    "message": "Kommentar-Export",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentExport_desc": {
+    "message": "Sichtbare Kommentare als JSON (Klick) oder CSV (Umschalt-Klick) exportieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rantHighlight_label": {
+    "message": "Rants hervorheben",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rantHighlight_desc": {
+    "message": "Rants nach Stufe leuchten lassen + laufende $-Summe",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rantPersist_label": {
+    "message": "Rants behalten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rantPersist_desc": {
+    "message": "Rants über den Ablauf hinaus sichtbar halten + als JSON exportieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentBlocking_label": {
+    "message": "Kommentare blockieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentBlocking_desc": {
+    "message": "Nutzer im Kommentarbereich blockieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoLoadComments_label": {
+    "message": "Kommentare automatisch laden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoLoadComments_desc": {
+    "message": "„Weitere Kommentare anzeigen“ beim Scrollen automatisch anklicken",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_moveReplyButton_label": {
+    "message": "Antworten-Schaltfläche verschieben",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_moveReplyButton_desc": {
+    "message": "„Antworten“ neben Gefällt mir / Gefällt mir nicht setzen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCommentReportLink_label": {
+    "message": "Kommentar-Meldung ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCommentReportLink_desc": {
+    "message": "Den „Melden“-Link an Kommentaren ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_cleanLiveChat_label": {
+    "message": "Aufgeräumter Live-Chat",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_cleanLiveChat_desc": {
+    "message": "Angeheftete Nachrichten, Chat-Kopfzeile und Rant-Oberfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_channelBlocker_label": {
+    "message": "Kanal-Blocker",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_channelBlocker_desc": {
+    "message": "Kanäle in allen Feeds blockieren bzw. ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_keywordFilter_label": {
+    "message": "Stichwortfilter",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_keywordFilter_desc": {
+    "message": "Videos ausblenden, deren Titel blockierte Stichwörter enthalten (Modi für Text, Regex und Platzhalter in den Optionen)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_relatedFilter_label": {
+    "message": "Filter für Ähnliche",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_relatedFilter_desc": {
+    "message": "Videos in der Seitenleiste für ähnliche Inhalte suchen und filtern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_exactCounts_label": {
+    "message": "Genaue Zahlen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_exactCounts_desc": {
+    "message": "Vollständige Zahlen statt 1,2 Tsd./3,5 Mio. anzeigen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_stripTrackingParams_label": {
+    "message": "Tracking-Parameter entfernen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_stripTrackingParams_desc": {
+    "message": "e9s, utm_*, ref, campaign, fbclid und gclid aus rumble.com-URLs entfernen (mit Positivliste; kanonische Parameter bleiben erhalten)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_disableShortsFeed_label": {
+    "message": "Shorts-Feed deaktivieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_disableShortsFeed_desc": {
+    "message": "rumble.com/shorts auf /subscriptions umleiten (Shorts kam im Februar 2026 ins Web)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideWalletTipButton_label": {
+    "message": "Wallet-Trinkgeld ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideWalletTipButton_desc": {
+    "message": "Die Rumble-Wallet-Trinkgeldschaltfläche pro Creator ausblenden (seit Januar 2026)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoHideHeader_label": {
+    "message": "Kopfzeile automatisch ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoHideHeader_desc": {
+    "message": "Kopfzeile ausblenden; erscheint beim Überfahren des oberen Rands",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoHideNavSidebar_label": {
+    "message": "Navigationsleiste automatisch ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoHideNavSidebar_desc": {
+    "message": "Seitenleiste ausblenden; erscheint beim Überfahren des linken Rands",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_widenSearchBar_label": {
+    "message": "Suchleiste verbreitern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_widenSearchBar_desc": {
+    "message": "Die Suchleiste in der Kopfzeile vergrößern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideUploadIcon_label": {
+    "message": "Upload-Symbol ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideUploadIcon_desc": {
+    "message": "Das Upload-/Stream-Symbol in der Kopfzeile ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideHeaderAd_label": {
+    "message": "„Werbefrei“ ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideHeaderAd_desc": {
+    "message": "Die Schaltfläche „Werbefrei“ in der Kopfzeile ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideProfileBacksplash_label": {
+    "message": "Profilbanner ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideProfileBacksplash_desc": {
+    "message": "Das große Kopfbild des Kanals ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFooter_label": {
+    "message": "Fußzeile ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFooter_desc": {
+    "message": "Die Fußzeile der Website vollständig ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFeaturedBanner_label": {
+    "message": "Empfohlenes Banner",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFeaturedBanner_desc": {
+    "message": "Oberes Banner der Startseite",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideEditorPicks_label": {
+    "message": "Redaktionstipps",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideEditorPicks_desc": {
+    "message": "Zeile mit Redaktionstipps",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideTopLiveCategories_label": {
+    "message": "Top-Live",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideTopLiveCategories_desc": {
+    "message": "Zeile mit den beliebtesten Live-Kategorien",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePremiumRow_label": {
+    "message": "Premium-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePremiumRow_desc": {
+    "message": "Zeile für Rumble Premium",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideHomepageAd_label": {
+    "message": "Werbung auf der Startseite",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideHomepageAd_desc": {
+    "message": "Werbecontainer auf der Startseite",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideForYouRow_label": {
+    "message": "Für dich",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideForYouRow_desc": {
+    "message": "Zeile mit Für-dich-Empfehlungen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideLiveRow_label": {
+    "message": "Live-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideLiveRow_desc": {
+    "message": "Zeile mit Live-Videos",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideGamingRow_label": {
+    "message": "Gaming",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideGamingRow_desc": {
+    "message": "Gaming-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFinanceRow_label": {
+    "message": "Finanzen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFinanceRow_desc": {
+    "message": "Zeile für Finanzen und Krypto",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFeaturedPlaylistsRow_label": {
+    "message": "Empfohlene Playlists",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFeaturedPlaylistsRow_desc": {
+    "message": "Zeile mit empfohlenen Playlists",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideSportsRow_label": {
+    "message": "Sport",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideSportsRow_desc": {
+    "message": "Sport-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideViralRow_label": {
+    "message": "Viral",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideViralRow_desc": {
+    "message": "Viral-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePodcastsRow_label": {
+    "message": "Podcasts",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePodcastsRow_desc": {
+    "message": "Podcast-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideLeaderboardRow_label": {
+    "message": "Bestenliste",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideLeaderboardRow_desc": {
+    "message": "Zeile mit der Bestenliste",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideVlogsRow_label": {
+    "message": "Vlogs",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideVlogsRow_desc": {
+    "message": "Vlog-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideNewsRow_label": {
+    "message": "Nachrichten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideNewsRow_desc": {
+    "message": "Nachrichten-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideScienceRow_label": {
+    "message": "Wissenschaft",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideScienceRow_desc": {
+    "message": "Zeile für Gesundheit und Wissenschaft",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideMusicRow_label": {
+    "message": "Musik",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideMusicRow_desc": {
+    "message": "Musik-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideEntertainmentRow_label": {
+    "message": "Unterhaltung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideEntertainmentRow_desc": {
+    "message": "Unterhaltungs-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCookingRow_label": {
+    "message": "Kochen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCookingRow_desc": {
+    "message": "Koch-Zeile",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_fullWidthPlayer_label": {
+    "message": "Player in voller Breite",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_fullWidthPlayer_desc": {
+    "message": "Playerbreite maximieren; live wird der Chat daneben angezeigt",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_adaptiveLiveLayout_label": {
+    "message": "Adaptives Live-Layout",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_adaptiveLiveLayout_desc": {
+    "message": "Bei Livestreams den Hauptinhalt vergrößern, wenn der Chat sichtbar ist",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRelatedSidebar_label": {
+    "message": "Seitenleiste „Ähnliche“ ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRelatedSidebar_desc": {
+    "message": "Die Seitenleiste mit ähnlichen Videos ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRelatedOnLive_label": {
+    "message": "Ähnliche bei Live ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRelatedOnLive_desc": {
+    "message": "Ähnliche Inhalte unter dem Player bei Livestreams ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_widenContent_label": {
+    "message": "Inhalt verbreitern",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_widenContent_desc": {
+    "message": "Hauptinhalt vergrößern (passend zur ausgeblendeten Seitenleiste)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideVideoDescription_label": {
+    "message": "Beschreibung ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideVideoDescription_desc": {
+    "message": "Beschreibung, Tags und Aufrufe ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePausedVideoAds_label": {
+    "message": "Pausen-Werbung ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePausedVideoAds_desc": {
+    "message": "Werbe-Overlays bei pausiertem Video ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoLike_label": {
+    "message": "Automatisch liken",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_autoLike_desc": {
+    "message": "Ein Video automatisch liken, sobald seine Seite geöffnet wird",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRewindButton_label": {
+    "message": "Zurückspulen ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRewindButton_desc": {
+    "message": "Die Zurückspul-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFastForwardButton_label": {
+    "message": "Vorspulen ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFastForwardButton_desc": {
+    "message": "Die Vorspul-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCCButton_label": {
+    "message": "Untertitel-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCCButton_desc": {
+    "message": "Die Schaltfläche für Untertitel ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideAutoplayButton_label": {
+    "message": "Autoplay-Schalter ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideAutoplayButton_desc": {
+    "message": "Den Schalter für die automatische Wiedergabe ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideTheaterButton_label": {
+    "message": "Kinomodus-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideTheaterButton_desc": {
+    "message": "Die Schaltfläche für den Kinomodus ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePipButton_label": {
+    "message": "Bild-im-Bild ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePipButton_desc": {
+    "message": "Die Bild-im-Bild-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFullscreenButton_label": {
+    "message": "Vollbild-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideFullscreenButton_desc": {
+    "message": "Die Vollbild-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePlayerRumbleLogo_label": {
+    "message": "Player-Logo ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePlayerRumbleLogo_desc": {
+    "message": "Das Rumble-Logo im Player ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePlayerGradient_label": {
+    "message": "Player-Verlauf ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePlayerGradient_desc": {
+    "message": "Den wolkigen Farbverlauf am unteren Rand entfernen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideLikeDislikeButton_label": {
+    "message": "Gefällt mir / nicht ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideLikeDislikeButton_desc": {
+    "message": "Die Schaltflächen für Gefällt mir und Gefällt mir nicht ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideShareButton_label": {
+    "message": "Teilen ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideShareButton_desc": {
+    "message": "Die Teilen-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRepostButton_label": {
+    "message": "Repost ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideRepostButton_desc": {
+    "message": "Die Repost-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideEmbedButton_label": {
+    "message": "Einbetten ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideEmbedButton_desc": {
+    "message": "Die Einbetten-Schaltfläche ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideSaveButton_label": {
+    "message": "Speichern ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideSaveButton_desc": {
+    "message": "Die Schaltfläche zum Speichern in einer Playlist ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCommentButton_label": {
+    "message": "Kommentieren ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideCommentButton_desc": {
+    "message": "Die Haupt-Schaltfläche zum Kommentieren ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideReportButton_label": {
+    "message": "Drei-Punkte-Menü ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hideReportButton_desc": {
+    "message": "Das Drei-Punkte-Menü ausblenden (dort liegt der Melden-Link)",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePremiumJoinButtons_label": {
+    "message": "Premium/Beitreten ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_hidePremiumJoinButtons_desc": {
+    "message": "Die Schaltflächen für Rumble Premium und Beitreten ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "modalEnableAll": {
+    "message": "Alle {category} aktivieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastQualityStepDown": {
+    "message": "Wiedergabe stockte wiederholt, Qualität auf {height}p gesenkt",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_stallRecovery_label": {
+    "message": "Stockungs-Ausgleich",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_stallRecovery_desc": {
+    "message": "Nach drei Stockungen in 30 Sekunden eine Stufe herunterschalten und den Grund nennen",
+    "description": "In-page UI string (shared core)."
+  },
+  "archivePlaylistButton": {
+    "message": "Playlist archivieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "archiveChannelButton": {
+    "message": "Kanal archivieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "archiveButtonTitle": {
+    "message": "Jedes Video auf dieser Seite für den direkten MP4-Download über RumbleX einreihen",
+    "description": "In-page UI string (shared core)."
+  },
+  "archiveQueuing": {
+    "message": "Wird eingereiht…",
+    "description": "In-page UI string (shared core)."
+  },
+  "miniPlayerPopOut": {
+    "message": "Ausklinken",
+    "description": "In-page UI string (shared core)."
+  },
+  "miniPlayerPopOutLabel": {
+    "message": "Den Mini-Player in einem separaten, immer sichtbaren Fenster öffnen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_timeRemaining_label": {
+    "message": "Verbleibende Zeit",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_timeRemaining_desc": {
+    "message": "Zeigt die verbleibende Zeit bei aktueller Geschwindigkeit und die Uhrzeit des Endes",
+    "description": "In-page UI string (shared core)."
+  },
+  "timeRemainingLeft": {
+    "message": "noch {time}",
+    "description": "In-page UI string (shared core)."
+  },
+  "timeRemainingEndsAt": {
+    "message": "Endet um {time}",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_titleNormalizer_label": {
+    "message": "Titel-Normalisierung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_titleNormalizer_desc": {
+    "message": "Beruhigt GROSSBUCHSTABEN, Emoji-Flut und wiederholte !!! in Videotiteln; das Original bleibt beim Überfahren sichtbar",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_sponsorSkipUndo_label": {
+    "message": "Sprung rückgängig",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_sponsorSkipUndo_desc": {
+    "message": "Nach dem Überspringen eines Abschnitts eine Rückgängig-Schaltfläche anbieten",
+    "description": "In-page UI string (shared core)."
+  },
+  "sbUndo": {
+    "message": "Rückgängig",
+    "description": "In-page UI string (shared core)."
+  },
+  "sbSkipped": {
+    "message": "{category} übersprungen",
+    "description": "In-page UI string (shared core)."
+  },
+  "sbSegmentHere": {
+    "message": "Abschnitt: {category}",
+    "description": "In-page UI string (shared core)."
+  },
+  "sbTimeSaved": {
+    "message": "Bisher {time} übersprungen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_perChannelVolumeMemory_label": {
+    "message": "Kanalbezogene Wiedergabe",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_perChannelVolumeMemory_desc": {
+    "message": "Lautstärke, Geschwindigkeit und eine Qualitätsgrenze pro Kanal merken",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rssExportEnabled_label": {
+    "message": "Kanal-RSS-Export",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rssExportEnabled_desc": {
+    "message": "Erzeugt einen RSS-Feed eines Kanals lokal, ganz ohne Server",
+    "description": "In-page UI string (shared core)."
+  },
+  "rssNoVideos": {
+    "message": "Auf dieser Seite wurden noch keine Videos gefunden",
+    "description": "In-page UI string (shared core)."
+  },
+  "rssCopied": {
+    "message": "RSS-Feed mit {count} Videos kopiert",
+    "description": "In-page UI string (shared core)."
+  },
+  "rssDownloaded": {
+    "message": "RSS-Feed als Datei gespeichert",
+    "description": "In-page UI string (shared core)."
+  },
+  "rssCopyButton": {
+    "message": "RSS kopieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "rssCopyTitle": {
+    "message": "Einen RSS-Feed dieses Kanals vollständig im Browser erzeugen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatMentionAutocomplete_label": {
+    "message": "Erwähnungs-Autovervollständigung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatMentionAutocomplete_desc": {
+    "message": "Nach der Eingabe von @ im Chatfeld Namen aus dieser Sitzung vorschlagen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatMentionHighlight_label": {
+    "message": "Stichwort-Hervorhebung",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatMentionHighlight_desc": {
+    "message": "Chatnachrichten mit den von dir gewählten Begriffen hervorheben",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatHighlightSound_label": {
+    "message": "Hervorhebungston",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatHighlightSound_desc": {
+    "message": "Einen kurzen Ton abspielen, wenn eine hervorgehobene Nachricht eintrifft",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatReadability_label": {
+    "message": "Chat-Lesbarkeit",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatReadability_desc": {
+    "message": "Abwechselnde Zeilenfarbe und einstellbare Chat-Textgröße",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatShowDeleted_label": {
+    "message": "Gelöschte Nachrichten anzeigen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatShowDeleted_desc": {
+    "message": "Entfernte Chatnachrichten durchgestrichen sichtbar lassen",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatMentionListLabel": {
+    "message": "Namensvorschläge für den Chat",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatParticipantsList_label": {
+    "message": "Chat-Benutzerkarten",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatParticipantsList_desc": {
+    "message": "Auf einen Chatnamen klicken, um dessen Nachrichten dieser Sitzung zu sehen, mit Erwaehnen, Blockieren und lokalem Spitznamen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatClickToMention_label": {
+    "message": "Klick auf Name erwaehnt",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_chatClickToMention_desc": {
+    "message": "Ein Klick auf einen Chatnamen fuegt eine @Erwaehnung ein (wenn Benutzerkarten aus sind)",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardCount": {
+    "message": "{count} Nachrichten in dieser Sitzung",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardMention": {
+    "message": "Erwaehnen",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardBlock": {
+    "message": "Blockieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardBlocked": {
+    "message": "{name} blockiert",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardNickPlaceholder": {
+    "message": "Lokaler Spitzname",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardNickLabel": {
+    "message": "Lokaler Spitzname fuer diese Person",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardSave": {
+    "message": "Speichern",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardNoMessages": {
+    "message": "In dieser Sitzung noch nichts aufgezeichnet",
+    "description": "In-page UI string (shared core)."
+  },
+  "chatCardLabel": {
+    "message": "Chat-Teilnehmer",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rantStatsPanel_label": {
+    "message": "Rant-Archiv",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_rantStatsPanel_desc": {
+    "message": "Summen und ein lokaler Export der fuer dieses Video erfassten Rants",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveEmpty": {
+    "message": "Fuer dieses Video wurden noch keine Rants erfasst",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveEmptyShort": {
+    "message": "Noch keine Rants",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveExported": {
+    "message": "{count} Rants exportiert",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveTitle": {
+    "message": "Rant-Archiv (lokal)",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveCount": {
+    "message": "Rants",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveAmount": {
+    "message": "gesamt",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveSupporters": {
+    "message": "Unterstuetzer",
+    "description": "In-page UI string (shared core)."
+  },
+  "rantArchiveExport": {
+    "message": "Exportieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSponsorTrimToggle": {
+    "message": "{count} markierte Abschnitte ({time}) aus diesem Download entfernen",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSponsorTrimNote": {
+    "message": "Entfernt werden nur Streamsegmente, die vollständig in einem markierten Bereich liegen. An den Rändern kann also ein Rest bleiben. Es wird nichts neu kodiert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSponsorRemoved": {
+    "message": "{count} markierte Abschnitte entfernt ({time}).",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSponsorTrimmed": {
+    "message": "{count} markierte Abschnitte werden übersprungen ({time} entfernt)…",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_sponsorTrimDownloads_label": {
+    "message": "Downloads kürzen",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_sponsorTrimDownloads_desc": {
+    "message": "Streamsegmente verwerfen, die vollständig in einem markierten Bereich liegen",
+    "description": "In-page UI string (shared core)."
+  },
+  "subLoadingNative": {
+    "message": "{label}-Untertitel werden geladen…",
+    "description": "In-page UI string (shared core)."
+  },
+  "subNativeLoaded": {
+    "message": "{count} Zeilen von Rumble ({label})",
+    "description": "In-page UI string (shared core)."
+  },
+  "subNativeAvailable": {
+    "message": "Von Rumble:",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_subtitleNativeTracks_label": {
+    "message": "Rumbles eigene Untertitel"
+  },
+  "feat_subtitleNativeTracks_desc": {
+    "message": "Die vom Kanal hochgeladene Untertitelspur laden, sofern vorhanden"
+  },
+  "feat_creatorMode_label": {
+    "message": "Creator-Programm-Panel",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_creatorMode_desc": {
+    "message": "Zählt die Shorts dieses Monats auf einer Kanalseite gegen die Programmvorgabe",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorPanelLabel": {
+    "message": "Fortschritt im Creator-Programm",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorPanelTitle": {
+    "message": "Creator-Programm · {month}",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorShorts": {
+    "message": "Shorts diesen Monat",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorVideos": {
+    "message": "Andere Videos",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorStreams": {
+    "message": "Streams",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorPanelNote": {
+    "message": "Gezählt wird, was auf dieser Seite gelistet ist, also nur so weit zurück, wie die Seite lädt. Raids werden nicht gezählt: die sind nur als Chat-Hinweis sichtbar, während sie passieren.",
+    "description": "In-page UI string (shared core)."
+  },
+  "theaterOpenPanelLabel": {
+    "message": "Panel öffnen",
+    "description": "In-page UI string (shared core)."
+  },
+  "theaterOpenPanel": {
+    "message": "Theater-Seitenpanel öffnen",
+    "description": "In-page UI string (shared core)."
+  },
+  "theaterHidePanelLabel": {
+    "message": "Seitenpanel ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "theaterHidePanelShort": {
+    "message": "Ausblenden",
+    "description": "In-page UI string (shared core)."
+  },
+  "theaterCollapsePanel": {
+    "message": "Theater-Seitenpanel einklappen",
+    "description": "In-page UI string (shared core)."
+  },
+  "playerToolsButton": {
+    "message": "Werkzeuge",
+    "description": "In-page UI string (shared core)."
+  },
+  "playerToolsTitle": {
+    "message": "RumbleX-Playerwerkzeuge",
+    "description": "In-page UI string (shared core)."
+  },
+  "playerToolsOpen": {
+    "message": "RumbleX-Playerwerkzeuge öffnen",
+    "description": "In-page UI string (shared core)."
+  },
+  "playerToolsHeading": {
+    "message": "Playerwerkzeuge",
+    "description": "In-page UI string (shared core)."
+  },
+  "screenshotCaptureAria": {
+    "message": "Videobild aufnehmen",
+    "description": "In-page UI string (shared core)."
+  },
+  "videoStatsShow": {
+    "message": "Videostatistiken anzeigen",
+    "description": "In-page UI string (shared core)."
+  },
+  "bookmarkVideoAria": {
+    "message": "Dieses Video als Lesezeichen speichern",
+    "description": "In-page UI string (shared core)."
+  },
+  "shareTimestampAria": {
+    "message": "Video-URL an der aktuellen Stelle kopieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "shareTimestampLabel": {
+    "message": "Ab diesem Zeitpunkt teilen",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStreamingMp4Convert": {
+    "message": "Stream wird in MP4 konvertiert…",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSelectedLarge": {
+    "message": "Ausgewählt: {quality} · großer Stream, Datenträgermodus erforderlich",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlMp4ToDisk": {
+    "message": "MP4 auf Datenträger",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlMp4ToDiskNote": {
+    "message": "Konvertiert während des Downloads",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlLargeMp4Ready": {
+    "message": "Die MP4- und TS-Datenträgermodi halten das vollständige Video aus dem Tabspeicher heraus. Beim Abbrechen werden Teiländerungen an der Datei verworfen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlLargeMp4Unavailable": {
+    "message": "MP4-Streaming benötigt WebCodecs in diesem Browser. TS auf Datenträger bleibt verfügbar und beim Abbrechen werden Teiländerungen an der Datei verworfen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlUnknownSizeMemoryLimit": {
+    "message": "Rumble hat keine Streamgröße veröffentlicht. Die Konvertierung im Browser stoppt bei {size}, um diesen Tab zu schützen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlDiskProgress": {
+    "message": "Fortschritt beim Streamen auf Datenträger",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlMp4ReadingProgress": {
+    "message": "Segmente {completed}/{total} werden gelesen · {size}",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlDiskWritingProgress": {
+    "message": "Segmente {completed}/{total} werden geschrieben · {size}",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFinalizingFile": {
+    "message": "Datei wird abgeschlossen…",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSavedToDisk": {
+    "message": "{size} auf Datenträger gespeichert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlMp4Saved": {
+    "message": "MP4 wurde direkt in der ausgewählten Datei gespeichert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlDiskCancelled": {
+    "message": "Download abgebrochen. Teiländerungen an der Datei wurden verworfen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSizeUnknown": {
+    "message": "Größe unbekannt",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSuppressedStubs": {
+    "message": "{count} Ergebnis(se) ausgeblendet, die zu klein für dieses Video sind (Vorschaustreifen und leere CDN-Antworten).",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlOnlyStubsFound": {
+    "message": "Hier gibt es nichts zum Herunterladen. Die {count} Antwort(en) von Rumble waren zu klein für dieses Video.",
+    "description": "In-page UI string (shared core)."
+  },
+  "commentDraftRestored": {
+    "message": "Nicht gesendeter Entwurf wiederhergestellt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "commentDraftSaved": {
+    "message": "Entwurf lokal gespeichert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentDrafts_label": {
+    "message": "Kommentarentwürfe",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_commentDrafts_desc": {
+    "message": "Ungesendeten Kommentartext über Neuladen und Autoplay hinweg behalten",
+    "description": "In-page UI string (shared core)."
+  },
+  "downloadAudioOnlyRow": {
+    "message": "Nur Audio",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlAudioNone": {
+    "message": "Dieses Video bietet keinen reinen Audiostream an, daher gibt es keine Audiodatei zum Speichern. Die Videozeilen oben enthalten den Ton.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlAudioSave": {
+    "message": "Nur Audio speichern (.m4a)",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlAudioSaveNote": {
+    "message": "Rumbles eigene Tonspur, ohne Umwandlung gespeichert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlAudioCopy": {
+    "message": "Link zum reinen Audiostream kopieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlAudioCopyNote": {
+    "message": "Für ein Download-Programm außerhalb des Browsers. Der Link führt zu Rumbles eigener Audiodatei, die als .m4a gespeichert wird.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlAudioCopied": {
+    "message": "Link zum Audiostream kopiert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlAudioCopyFailed": {
+    "message": "Link konnte nicht kopiert werden. Der Browser hat den Zugriff auf die Zwischenablage blockiert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStagePage": {
+    "message": "Video auf dieser Seite finden",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStageEmbed": {
+    "message": "Embed-Metadaten",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStageMaster": {
+    "message": "HLS-Master-Playlist",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStageRendition": {
+    "message": "Stream der gewählten Qualität",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStageConversion": {
+    "message": "MP4-Umwandlung",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStageFile": {
+    "message": "Datei schreiben",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStageDirect": {
+    "message": "Direkter MP4-Download",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlStageUnknown": {
+    "message": "Download",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailedAt": {
+    "message": "Fehlgeschlagen bei: {stage}",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailureGuide": {
+    "message": "Was schiefgelaufen ist",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailAuth": {
+    "message": "Rumble verlangt für dieses Video eine Anmeldung (HTTP 401).",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextAuth": {
+    "message": "Melde dich in diesem Tab bei Rumble an, lade die Seite neu und versuche es erneut. RumbleX kopiert oder exportiert niemals deine Cookies.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailForbidden": {
+    "message": "Rumble hat diese Anfrage abgelehnt (HTTP {status}).",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextForbidden": {
+    "message": "Lade die Qualitätsliste neu, um frische Links zu holen. Lehnt Rumble weiter ab, ist das Video vielleicht auf Mitglieder oder bestimmte Regionen beschränkt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailExpired": {
+    "message": "Dieser Stream-Link ist abgelaufen (HTTP {status}).",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextExpired": {
+    "message": "Lade die Qualitätsliste neu, um frische Links zu holen, und starte den Download dann erneut.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailCors": {
+    "message": "Der Browser hat dieser Seite den Zugriff auf Rumbles Medienserver verweigert.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextCors": {
+    "message": "Lade die Qualitätsliste neu. Passiert das in einem Userscript-Manager immer wieder, prüfe, ob er Anfragen an rumble.cloud und 1a-1791.com erlaubt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailParse": {
+    "message": "Rumble hat eine Playlist oder Metadaten geschickt, die RumbleX nicht lesen konnte.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextParse": {
+    "message": "Versuche eine direkte MP4-Zeile, falls es eine gibt. Sonst kopiere die Diagnose unten in einen Fehlerbericht.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailCodec": {
+    "message": "Dieser Browser konnte den Stream nicht in MP4 umwandeln.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextCodec": {
+    "message": "Speichere ihn stattdessen als TS. So bleibt der Stream genau so, wie Rumble ihn geschickt hat, ohne Umwandlung, und VLC spielt ihn ab.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailQuota": {
+    "message": "Es war nicht genug Platz, um diesen Download abzuschließen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextQuota": {
+    "message": "Wähle eine direkte MP4-Zeile oder, wo angeboten, TS auf die Festplatte. Keines von beiden hält das ganze Video in diesem Tab.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailNetwork": {
+    "message": "Die Verbindung zu Rumble ist abgebrochen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextNetwork": {
+    "message": "Prüfe, ob du online bist, lade dann die Qualitätsliste neu und versuche es erneut.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailUnknown": {
+    "message": "Der Download ist auf eine Weise fehlgeschlagen, die RumbleX nicht kennt.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextUnknown": {
+    "message": "Kopiere die Diagnose unten in einen Fehlerbericht. Sie nennt die Phase und enthält nie deine Cookies oder signierten Links.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlActionSaveTs": {
+    "message": "Stattdessen als TS speichern",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlActionReload": {
+    "message": "Qualitätsliste neu laden",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlRefreshingLink": {
+    "message": "Der Stream-Link war abgelaufen. Ein frischer wird versucht…",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_theaterChannelLayout_label": {
+    "message": "Theater-Layout pro Kanal",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_theaterChannelLayout_desc": {
+    "message": "Für jeden Kanal ein eigenes Theater-Layout merken",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_resultsFilter_label": {
+    "message": "Filter für geladene Ergebnisse",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_resultsFilter_desc": {
+    "message": "Die schon geladenen Ergebnisse auf Such- und Kanalseiten filtern und sortieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfSortRumble": {
+    "message": "Reihenfolge von Rumble",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfSortNewest": {
+    "message": "Neueste zuerst",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfSortOldest": {
+    "message": "Älteste zuerst",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfSortLongest": {
+    "message": "Längste zuerst",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfSortShortest": {
+    "message": "Kürzeste zuerst",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfSortViews": {
+    "message": "Meistgesehene zuerst",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfSortLabel": {
+    "message": "Geladene Ergebnisse sortieren",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfRegionSearch": {
+    "message": "Geladene Suchergebnisse filtern",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfRegionChannel": {
+    "message": "Die geladenen Videos dieses Kanals durchsuchen",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfPlaceholderSearch": {
+    "message": "Geladene Ergebnisse nach Titel oder Kanal filtern",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfPlaceholderChannel": {
+    "message": "Geladene Videos nach Titel durchsuchen",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfStatusAll": {
+    "message": "Alle {count} geladenen Ergebnisse werden angezeigt. Gefiltert und sortiert wird, was auf der Seite steht, nicht die Suche von Rumble.",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfStatusSome": {
+    "message": "{shown} von {count} geladenen Ergebnissen werden angezeigt. Beim Scrollen laden weitere, und sie kommen gleich in den Filter.",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfEmptyLocal": {
+    "message": "Keines der {count} geladenen Ergebnisse passt. Weiter unten hat Rumble vielleicht mehr, oder leere den Filter.",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfEmptyBackend": {
+    "message": "Rumble hat hier keine Ergebnisse geliefert, also gibt es nichts zu filtern.",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfEmptyChannel": {
+    "message": "Auf dieser Kanalseite sind noch keine Videos geladen, also gibt es nichts zu durchsuchen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlDirectInterrupted": {
+    "message": "Der Browser-Download von {quality} wurde vor dem Ende abgebrochen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlSelectedQuality": {
+    "message": "dieser Qualität",
+    "description": "In-page UI string (shared core)."
+  },
+  "rfEmptyOthers": {
+    "message": "Deine anderen RumbleX-Filter (gesperrte Kanäle, Stichwörter oder Shorts) blenden alle {count} passenden Ergebnisse aus.",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveTitle": {
+    "message": "Live-Stream-API",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveNotConfigured": {
+    "message": "Trage in den Optionen deine Live-Stream-API-URL ein, um hier Follower, Abonnenten und Geschenke zu sehen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveFailed": {
+    "message": "Rumble hat auf die Anfrage an die Live-Stream-API nicht geantwortet. Die Zahlen unten stammen aus früheren Abfragen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveFollowers": {
+    "message": "Follower",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveSubscribers": {
+    "message": "Abonnenten",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveWatching": {
+    "message": "Schauen gerade zu",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveObservedSince": {
+    "message": "Lokal beobachtet seit {date}, aus dem, was dieser Browser abgefragt hat. Rumble liefert jeweils nur die letzten 50, ein lebhafter Stream kann das überholen.",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveChatters": {
+    "message": "Verschiedene Chatter",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveNewFollowers": {
+    "message": "Neue Follower",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveNewSubscribers": {
+    "message": "Neue Abonnenten",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveGifts": {
+    "message": "Verschenkte Abos",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveRants": {
+    "message": "Rants",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLivePeak": {
+    "message": "Höchste Zuschauerzahl",
+    "description": "In-page UI string (shared core)."
+  },
+  "creatorLiveNoRaids": {
+    "message": "Raids werden nicht gezählt. Die Live-Stream-API von Rumble meldet sie nicht.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFailManager": {
+    "message": "Dein Userscript-Manager kann diese Datei nicht unter ihrem Namen an den Browser zum Speichern übergeben.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlNextManager": {
+    "message": "Tampermonkey und Violentmonkey können das über GM_download, ebenso die RumbleX-Erweiterung. Alle speichern direkte Dateien in jeder Größe.",
+    "description": "In-page UI string (shared core)."
+  },
+  "dlFetchingViaManager": {
+    "message": "Die Datei wird über deinen Userscript-Manager geladen. Sie wird gespeichert, sobald sie vollständig angekommen ist…",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_ambientPlayer_label": {
+    "message": "Ambient-Player",
+    "description": "In-page UI string (shared core)."
+  },
+  "feat_ambientPlayer_desc": {
+    "message": "Rahmt den Standardplayer mit einem dezenten Leuchten der aktiven Farbpalette",
+    "description": "In-page UI string (shared core)."
+  },
+  "pageDensityLabel": {
+    "message": "Seitendichte",
+    "description": "In-page UI string (shared core)."
+  },
+  "pageDensityCompact": {
+    "message": "Kompakt",
+    "description": "In-page UI string (shared core)."
+  },
+  "pageDensityBalanced": {
+    "message": "Ausgewogen",
+    "description": "In-page UI string (shared core)."
+  },
+  "pageDensityShowcase": {
+    "message": "Großzügig",
+    "description": "In-page UI string (shared core)."
+  },
+  "toastPageDensityChanged": {
+    "message": "Seitendichte aktualisiert",
+    "description": "In-page UI string (shared core)."
+  },
+  "close": {
+    "message": "Schließen",
+    "description": "In-page UI string (shared core)."
+  },
+  "saveToWatchLater": {
+    "message": "Für später speichern",
+    "description": "In-page UI string (shared core)."
+  },
+  "noMatchingFeatures": {
+    "message": "Keine passenden Funktionen",
+    "description": "In-page UI string (shared core)."
+  },
+  "nothingMatchedSearch": {
+    "message": "„{query}“ ergab keine Treffer. Versuche einen anderen Begriff.",
+    "description": "In-page UI string (shared core)."
+  },
+  "autoplayQueueEmpty": {
+    "message": "Die Warteschlange ist leer. Füge oben Video-URLs hinzu.",
+    "description": "In-page UI string (shared core)."
+  },
+  "remove": {
+    "message": "Entfernen",
+    "description": "In-page UI string (shared core)."
+  },
+  "removeFromAutoplayQueue": {
+    "message": "{title} aus der Warteschlange entfernen",
+    "description": "In-page UI string (shared core)."
+  },
+  "autoplayQueue": {
+    "message": "Autoplay-Warteschlange",
+    "description": "In-page UI string (shared core)."
+  },
+  "openAutoplayQueue": {
+    "message": "Autoplay-Warteschlange öffnen",
+    "description": "In-page UI string (shared core)."
+  },
+  "addCurrentVideoShort": {
+    "message": "+ aktuelles Video",
+    "description": "In-page UI string (shared core)."
+  },
+  "addCurrentVideo": {
+    "message": "Aktuelles Video hinzufügen",
+    "description": "In-page UI string (shared core)."
+  },
+  "rumbleVideoUrl": {
+    "message": "Rumble-Video-URL",
+    "description": "In-page UI string (shared core)."
+  },
+  "pasteRumbleUrl": {
+    "message": "Rumble-URL einfügen...",
+    "description": "In-page UI string (shared core)."
+  },
+  "add": {
+    "message": "Hinzufügen",
+    "description": "In-page UI string (shared core)."
+  },
+  "closeAutoplayQueue": {
+    "message": "Autoplay-Warteschlange schließen",
+    "description": "In-page UI string (shared core)."
+  }
+}
