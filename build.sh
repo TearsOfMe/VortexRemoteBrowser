@@ -8,6 +8,10 @@ HOST_GID="$(id -g)"
 
 echo "=== [1/3] Building Universal Native SIMD Pixel Converter (fast_pixconv.so) ==="
 if [ -f "${SCRIPT_DIR}/server/fast_pixconv.c" ]; then
+    gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC \
+        "${SCRIPT_DIR}/server/fast_pixconv.c" \
+        -lturbojpeg -llz4 -lX11 -lXext -lXtst \
+        -o "${SCRIPT_DIR}/server/fast_pixconv.so" 2>/dev/null || \
     gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
         "${SCRIPT_DIR}/server/fast_pixconv.c" \
         -lturbojpeg -llz4 \

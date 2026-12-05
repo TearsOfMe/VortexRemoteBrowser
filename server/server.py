@@ -308,6 +308,11 @@ _server_headed_override: Optional[bool] = None
 
 def _cleanup_managed_xvfb() -> None:
     global _xvfb_proc_global, _xvfb_display_global
+    if _FAST_PIXCONV is not None and _HAS_X11_CAPTURE:
+        try:
+            _FAST_PIXCONV.x11_close_displays()
+        except Exception:
+            pass
     proc = _xvfb_proc_global
     _xvfb_proc_global = None
     _xvfb_display_global = None
@@ -344,12 +349,15 @@ def _start_managed_xvfb(width: int = 1920, height: int = 1080) -> Optional[str]:
     r_fd, w_fd = os.pipe()
     try:
         os.set_inheritable(w_fd, True)
-        w = max(int(width), 1280)
-        h = max(int(height), 720)
+        # Allocate a generous 2560x1600 virtual framebuffer so any Amiga window size fits 1:1
+        w = max(int(width), 2560)
+        h = max(int(height), 1600)
         cmd = [
             xvfb_bin,
             "-displayfd", str(w_fd),
             "-screen", "0", f"{w}x{h}x24",
+            "+extension", "MIT-SHM",
+            "+extension", "XTEST",
             "-nolisten", "tcp",
             "-ac",
         ]
@@ -1561,9 +1569,10 @@ _FAST_PIXCONV = None
 _HAS_NATIVE_PACKET_ENCODER = False
 _HAS_B64_PACKET_ENCODER = False
 _HAS_NATIVE_YUV_DECODER = False
+_HAS_X11_CAPTURE = False
 
 def _bind_fast_pixconv_symbols(_lib) -> bool:
-    global _HAS_NATIVE_PACKET_ENCODER, _HAS_B64_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER
+    global _HAS_NATIVE_PACKET_ENCODER, _HAS_B64_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER, _HAS_X11_CAPTURE
     _lib.rgb24_to_be_argb32.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
     _lib.rgb24_to_be_argb32.restype = None
     _lib.rgb24_to_be_rgb565.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
@@ -1668,9 +1677,42 @@ def _bind_fast_pixconv_symbols(_lib) -> bool:
             _HAS_B64_PACKET_ENCODER = True
         else:
             _HAS_B64_PACKET_ENCODER = False
+        if (
+            hasattr(_lib, "x11_capture_to_frame_packet")
+            and hasattr(_lib, "x11_resize_main_window")
+            and hasattr(_lib, "x11_send_mouse")
+            and hasattr(_lib, "x11_send_keysym")
+            and hasattr(_lib, "x11_close_displays")
+        ):
+            _lib.x11_close_displays.argtypes = []
+            _lib.x11_close_displays.restype = None
+            _lib.x11_resize_main_window.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+            _lib.x11_resize_main_window.restype = ctypes.c_int
+            _lib.x11_send_mouse.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            _lib.x11_send_mouse.restype = ctypes.c_int
+            _lib.x11_send_keysym.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            _lib.x11_send_keysym.restype = ctypes.c_int
+            _lib.x11_capture_to_frame_packet.argtypes = [
+                ctypes.c_char_p,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+                ctypes.c_int,
+            ]
+            _lib.x11_capture_to_frame_packet.restype = ctypes.c_int
+            _HAS_X11_CAPTURE = True
+        else:
+            _HAS_X11_CAPTURE = False
         return True
     _HAS_NATIVE_PACKET_ENCODER = False
     _HAS_B64_PACKET_ENCODER = False
+    _HAS_X11_CAPTURE = False
     return False
 
 try:
@@ -1740,11 +1782,14 @@ try:
                     ]
                 elif _is_arm:
                     _compile_cmds = [
+                        ["gcc", "-O3", "-march=armv8-a+crc", "-mtune=cortex-a72", "-fopenmp", "-DHAVE_TURBOJPEG_LZ4", "-DHAVE_X11_CAPTURE", "-shared", "-fPIC", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4", "-lX11", "-lXext", "-lXtst"],
                         ["gcc", "-O3", "-march=armv8-a+crc", "-mtune=cortex-a72", "-fopenmp", "-DHAVE_TURBOJPEG_LZ4", "-shared", "-fPIC", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4"],
                         ["gcc", "-O3", "-march=armv8-a+crc", "-mtune=cortex-a72", "-shared", "-fPIC", "-o", _target_so_path, _c_src],
                     ]
                 else:
                     _compile_cmds = [
+                        ["gcc", "-O3", "-march=native", "-mavx2", "-mfma", "-fopenmp", "-DHAVE_TURBOJPEG_LZ4", "-DHAVE_X11_CAPTURE", "-shared", "-fPIC", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4", "-lX11", "-lXext", "-lXtst"],
+                        ["gcc", "-O3", "-march=native", "-fopenmp", "-DHAVE_TURBOJPEG_LZ4", "-DHAVE_X11_CAPTURE", "-shared", "-fPIC", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4", "-lX11", "-lXext", "-lXtst"],
                         ["gcc", "-O3", "-march=native", "-mavx2", "-mfma", "-fopenmp", "-DHAVE_TURBOJPEG_LZ4", "-shared", "-fPIC", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4"],
                         ["gcc", "-O3", "-march=native", "-fopenmp", "-DHAVE_TURBOJPEG_LZ4", "-shared", "-fPIC", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4"],
                         ["gcc", "-O3", "-march=native", "-shared", "-fPIC", "-o", _target_so_path, _c_src],
@@ -2526,6 +2571,31 @@ def get_vortex_profile_dir(engine: str) -> str:
 
 def get_vortex_storage_state_path(engine: str) -> str:
     return os.path.join(get_vortex_config_dir(), f"{engine}_storage_state.json")
+
+
+def _load_saved_headed_override() -> Optional[bool]:
+    p = os.path.join(get_vortex_config_dir(), "headed_mode.txt")
+    if not os.path.isfile(p):
+        return None
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            v = f.read().strip().lower()
+        if v in ("1", "true", "on", "yes"):
+            return True
+        if v in ("0", "false", "off", "no"):
+            return False
+    except Exception:
+        pass
+    return None
+
+
+def _save_headed_override(val: bool) -> None:
+    try:
+        p = os.path.join(get_vortex_config_dir(), "headed_mode.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("1\n" if val else "0\n")
+    except Exception:
+        pass
 
 
 def check_profile_needs_recovery(profile_dir: str, state_file: str, engine: str, is_fallback: bool) -> bool:
@@ -6363,8 +6433,12 @@ class AmigaClientSession:
                 }
             })()"""
             self._context_state["active_session"] = self
+            x11_disp_str = self._context_state.get("x11_display") if (_HAS_X11_CAPTURE and _FAST_PIXCONV is not None) else None
+            self._x11_display_bytes: Optional[bytes] = x11_disp_str.encode("utf-8") if x11_disp_str else None
             try:
-                if self.engine == "firefox":
+                if self._x11_display_bytes:
+                    eng_label = f"{self.engine.capitalize()} (X11 Desktop / Xvfb)"
+                elif self.engine == "firefox":
                     eng_label = "Firefox (Playwright)"
                 elif self.engine == "webkit":
                     eng_label = "WebKit (Playwright)"
@@ -6401,16 +6475,22 @@ class AmigaClientSession:
                 self.page = live_pages[0]
                 for stray in live_pages[1:]:
                     await self._force_close_page(stray)
-                try:
-                    await self.page.set_viewport_size({"width": self.width, "height": self.height})
-                except Exception:
-                    pass
+                if not self._x11_display_bytes:
+                    try:
+                        await self.page.set_viewport_size({"width": self.width, "height": self.height})
+                    except Exception:
+                        pass
             else:
                 self.page = await self.context.new_page()
             try:
                 await self.page.bring_to_front()
             except Exception:
                 pass
+            if self._x11_display_bytes and _FAST_PIXCONV is not None:
+                try:
+                    _FAST_PIXCONV.x11_resize_main_window(self._x11_display_bytes, self.width, self.height)
+                except Exception:
+                    pass
             self.tabs = [self.page]
             self.active_tab_idx = 0
             self.context.on("page", self._on_popup_page)
@@ -6427,7 +6507,7 @@ class AmigaClientSession:
             self._ensure_work_buffers(self.width, self.height, self.pixel_format)
 
             # Start CDP screencast (push-based frame streaming, no request/response overhead)
-            if self.is_chromium_engine:
+            if self.is_chromium_engine and not self._x11_display_bytes:
                 await self._start_screencast()
 
             tasks = [
@@ -7387,6 +7467,11 @@ class AmigaClientSession:
             return
         gen = self._tab_generation
 
+        # X11 Full-Window Desktop Capture Mode (Xvfb + browser chrome + extension popups)
+        if getattr(self, "_x11_display_bytes", None) and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE:
+            await self._capture_and_send_x11_desktop(force=force, tab_gen=gen)
+            return
+
         # Prefer CDP screencast (push-based) when available — no request/response overhead
         if self.screencast_active and self.screencast_queue is not None:
             params = None
@@ -7633,15 +7718,116 @@ class AmigaClientSession:
         if self._switching_tab or self._tab_generation != gen or not self.running:
             return True
         self._last_b64_frame = b64_data
-        self.last_frame_hash = b"B64FAST"
         self.force_full_frame = False
         self._was_h264 = False
         if header_and_payload:
+            self._frame_seq = getattr(self, "_frame_seq", 0) + 1
+            self.last_frame_hash = self._frame_seq.to_bytes(8, "big")
             await self.send_packet(header_and_payload)
             if not hasattr(self, "_total_frames_sent"):
                 self._total_frames_sent = 0
             self._total_frames_sent += 1
+        elif self.last_frame_hash is None:
+            self.last_frame_hash = b"INIT"
         return True
+
+    @staticmethod
+    def _encode_x11_frame_sync(
+        disp_bytes: bytes,
+        width: int,
+        height: int,
+        pixel_format: int,
+        prev_buf: ctypes.Array,
+        force_full: bool,
+        argb_buf: Optional[ctypes.Array],
+        rgb565_buf: Optional[ctypes.Array],
+        yuv_buf: Optional[ctypes.Array],
+        pkt_buf: Optional[ctypes.Array],
+        allow_yuv_rect: bool,
+        is_video_mode: bool,
+    ) -> Tuple[int, Optional[bytes]]:
+        if _FAST_PIXCONV is None or not _HAS_X11_CAPTURE or pkt_buf is None:
+            return -1, None
+        work_buf = yuv_buf if pixel_format == FMT_YUV420P else (rgb565_buf if pixel_format == FMT_RGB565 else argb_buf)
+        if work_buf is None:
+            return -1, None
+        lz4_accel = (3 | 0x100) if is_video_mode else 3
+        pkt_len = _FAST_PIXCONV.x11_capture_to_frame_packet(
+            disp_bytes,
+            width,
+            height,
+            pixel_format,
+            1 if force_full else 0,
+            1 if allow_yuv_rect else 0,
+            lz4_accel,
+            prev_buf,
+            work_buf,
+            pkt_buf,
+            len(pkt_buf),
+        )
+        if pkt_len == 0:
+            return 0, None
+        if pkt_len > 0:
+            return pkt_len, ctypes.string_at(pkt_buf, pkt_len)
+        return pkt_len, None
+
+    async def _capture_and_send_x11_desktop(self, force: bool = False, tab_gen: Optional[int] = None) -> None:
+        disp_bytes = getattr(self, "_x11_display_bytes", None)
+        if not disp_bytes or _FAST_PIXCONV is None or not _HAS_X11_CAPTURE:
+            return
+        gen = self._tab_generation if tab_gen is None else tab_gen
+        if self._switching_tab or self._tab_generation != gen or not self.running:
+            return
+
+        now = time.monotonic()
+        # Periodically ensure main browser window stays snapped at (0, 0, width, height)
+        if now - getattr(self, "_last_x11_win_sync", 0.0) >= 1.5:
+            self._last_x11_win_sync = now
+            try:
+                _FAST_PIXCONV.x11_resize_main_window(disp_bytes, self.width, self.height)
+            except Exception:
+                pass
+
+        w = self.width
+        h = self.height
+        fmt = self.pixel_format
+        force_full = self.force_full_frame or force or (self.last_frame_hash is None)
+        prev_dims_before = self.prev_dims
+        prev_buf_before = self.prev_raw_buf
+        self._ensure_work_buffers(w, h, fmt)
+        if prev_buf_before is None or prev_dims_before != (w, h):
+            force_full = True
+
+        loop = asyncio.get_running_loop()
+        status_code, header_and_payload = await loop.run_in_executor(
+            self._encode_executor,
+            self._encode_x11_frame_sync,
+            disp_bytes,
+            w,
+            h,
+            fmt,
+            self.prev_raw_buf,
+            force_full,
+            self._argb_buf,
+            self._rgb565_buf,
+            self._yuv_buf,
+            self._pkt_buf,
+            self.allow_yuv_rect,
+            self.is_video_mode or self._video_element_playing,
+        )
+        if status_code < 0 or self._switching_tab or self._tab_generation != gen or not self.running:
+            return
+        self.force_full_frame = False
+        self._was_h264 = False
+        if header_and_payload:
+            self._frame_seq = getattr(self, "_frame_seq", 0) + 1
+            self.last_frame_hash = self._frame_seq.to_bytes(8, "big")
+            await self.send_packet(header_and_payload)
+            if not hasattr(self, "_total_frames_sent"):
+                self._total_frames_sent = 0
+            self._total_frames_sent += 1
+        elif self.last_frame_hash is None:
+            self.last_frame_hash = b"X11INIT"
 
     async def _encode_and_send_png(self, png_bytes: bytes, force: bool = False, tab_gen: Optional[int] = None) -> None:
         """Decode PNG/JPEG, run dirty-region detection, LZ4 compress, and send to Amiga."""
@@ -8463,6 +8649,122 @@ class AmigaClientSession:
         self.background_tasks.add(t)
         t.add_done_callback(self.background_tasks.discard)
 
+    _X11_SPECIAL_KEYSYMS: Dict[str, int] = {
+        "Enter": 0xFF0D,
+        "Return": 0xFF0D,
+        "Backspace": 0xFF08,
+        "Tab": 0xFF09,
+        "Escape": 0xFF1B,
+        "Delete": 0xFFFF,
+        "Home": 0xFF50,
+        "ArrowLeft": 0xFF51,
+        "ArrowUp": 0xFF52,
+        "ArrowRight": 0xFF53,
+        "ArrowDown": 0xFF54,
+        "PageUp": 0xFF55,
+        "PageDown": 0xFF56,
+        "End": 0xFF57,
+        "Space": 0x0020,
+        " ": 0x0020,
+        "F1": 0xFFBE,
+        "F2": 0xFFBF,
+        "F3": 0xFFC0,
+        "F4": 0xFFC1,
+        "F5": 0xFFC2,
+        "F6": 0xFFC3,
+        "F7": 0xFFC4,
+        "F8": 0xFFC5,
+        "F9": 0xFFC6,
+        "F10": 0xFFC7,
+    }
+
+    async def _dispatch_x11_input(
+        self,
+        x11_disp: bytes,
+        event_type: int,
+        cx: int,
+        cy: int,
+        delta_y: int,
+        key_code: int,
+        text_or_url: str,
+    ) -> None:
+        """Dispatches mouse & keyboard directly into Xvfb X11 server so Chromium's tabs, URL bar & extension popups are 100% interactive."""
+        if _FAST_PIXCONV is None or not _HAS_X11_CAPTURE:
+            return
+        try:
+            if event_type == INPUT_MOUSE_MOVE:
+                _FAST_PIXCONV.x11_send_mouse(x11_disp, 0, cx, cy, 0)
+                self.active_until = time.monotonic() + 0.6
+                self.force_frame_event.set()
+            elif event_type == INPUT_MOUSE_DOWN:
+                btn = int(key_code) if key_code in (1, 2, 3) else 1
+                _FAST_PIXCONV.x11_send_mouse(x11_disp, 1, cx, cy, btn)
+                self.active_until = time.monotonic() + 2.0
+                self.force_frame_event.set()
+            elif event_type == INPUT_MOUSE_UP:
+                btn = int(key_code) if key_code in (1, 2, 3) else 1
+                _FAST_PIXCONV.x11_send_mouse(x11_disp, 2, cx, cy, btn)
+                self._schedule_storage_save(delay=3.5)
+                self.active_until = time.monotonic() + 2.5
+                self.force_frame_event.set()
+                self._schedule_delayed_frames()
+            elif event_type == INPUT_CLICK:
+                btn = int(key_code) if key_code in (1, 2, 3) else 1
+                _FAST_PIXCONV.x11_send_mouse(x11_disp, 3, cx, cy, btn)
+                self._schedule_storage_save(delay=3.5)
+                self.active_until = time.monotonic() + 2.5
+                self.force_frame_event.set()
+                self._schedule_delayed_frames()
+            elif event_type == INPUT_WHEEL:
+                dy = int(delta_y) if delta_y != 0 else 120
+                _FAST_PIXCONV.x11_send_mouse(x11_disp, 4, cx, cy, dy)
+                self.active_until = time.monotonic() + 1.5
+                self.force_frame_event.set()
+            elif event_type == INPUT_KEY_DOWN:
+                t = text_or_url or ""
+                if t in ("Paste", "Control+v", "Control+V") or key_code == 22:
+                    clip = getattr(self, "_amiga_clipboard", "") or ""
+                    for ch in clip:
+                        cp = ord(ch)
+                        if ch in ("\r", "\n"):
+                            _FAST_PIXCONV.x11_send_keysym(x11_disp, 0xFF0D, 0, 0, 0)
+                        elif cp >= 0x20:
+                            ks = cp if cp <= 0xFF else (0x01000000 | cp)
+                            _FAST_PIXCONV.x11_send_keysym(x11_disp, ks, 0, 0, 0)
+                elif t in ("Copy", "Control+c", "Control+C") or key_code == 3:
+                    _FAST_PIXCONV.x11_send_keysym(x11_disp, ord("c"), 0, 1, 0)
+                elif t in ("Cut", "Control+x", "Control+X") or key_code == 24:
+                    _FAST_PIXCONV.x11_send_keysym(x11_disp, ord("x"), 0, 1, 0)
+                elif t in ("SelectAll", "Control+a", "Control+A") or key_code == 1:
+                    _FAST_PIXCONV.x11_send_keysym(x11_disp, ord("a"), 0, 1, 0)
+                elif t in ("Undo", "Control+z", "Control+Z") or key_code == 26:
+                    _FAST_PIXCONV.x11_send_keysym(x11_disp, ord("z"), 0, 1, 0)
+                elif t in ("Redo", "Control+y", "Control+Y") or key_code == 25:
+                    _FAST_PIXCONV.x11_send_keysym(x11_disp, ord("y"), 0, 1, 0)
+                elif t.startswith("Shift+"):
+                    sub = t.split("+", 1)[1]
+                    ks = self._X11_SPECIAL_KEYSYMS.get(sub, 0)
+                    if ks:
+                        _FAST_PIXCONV.x11_send_keysym(x11_disp, ks, 1, 0, 0)
+                elif t in self._X11_SPECIAL_KEYSYMS:
+                    _FAST_PIXCONV.x11_send_keysym(x11_disp, self._X11_SPECIAL_KEYSYMS[t], 0, 0, 0)
+                elif len(t) >= 1:
+                    for ch in t:
+                        cp = ord(ch)
+                        ks = cp if cp <= 0xFF else (0x01000000 | cp)
+                        shift = 1 if ("A" <= ch <= "Z") else 0
+                        _FAST_PIXCONV.x11_send_keysym(x11_disp, ks, shift, 0, 0)
+                elif 0x20 <= key_code <= 0x7E:
+                    ch = chr(key_code)
+                    _FAST_PIXCONV.x11_send_keysym(x11_disp, key_code, 1 if ("A" <= ch <= "Z") else 0, 0, 0)
+
+                if t in ("Enter", "Return", "Shift+Enter") or key_code in (13, 0x44):
+                    self._schedule_storage_save(delay=3.5)
+                self.active_until = time.monotonic() + 2.0
+                self.force_frame_event.set()
+        except Exception as exc:
+            logger.debug("X11 input warning: %s", exc)
+
     async def _handle_input(
         self,
         event_type: int,
@@ -8477,6 +8779,11 @@ class AmigaClientSession:
 
         cx = max(0, min(self.width - 1, int(x)))
         cy = max(0, min(self.height - 1, int(y)))
+
+        x11_disp = getattr(self, "_x11_display_bytes", None)
+        if x11_disp and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE and event_type != INPUT_GOTO_URL:
+            await self._dispatch_x11_input(x11_disp, event_type, cx, cy, delta_y, key_code, text_or_url)
+            return
 
         try:
             if event_type == INPUT_CLICK:
@@ -9440,7 +9747,8 @@ class AmigaClientSession:
 
             if self.context and self.is_chromium_engine:
                 await self._attach_direct_cdp(target_page)
-                await self._start_screencast()
+                if not getattr(self, "_x11_display_bytes", None):
+                    await self._start_screencast()
             else:
                 self.cdp = None
         finally:
@@ -9889,7 +10197,8 @@ class AmigaClientSession:
             global _server_headed_override
             val = cmd.split(":", 1)[1].strip().lower()
             _server_headed_override = val not in ("0", "false", "off", "no")
-            logger.info("Client set server headed browser mode (applies on next connect): %s", _server_headed_override)
+            _save_headed_override(_server_headed_override)
+            logger.info("Client set server headed browser mode (saved, applies on next connect): %s", _server_headed_override)
             return
 
         if cmd.startswith("@EXTPLAY:"):
@@ -9938,10 +10247,13 @@ class AmigaClientSession:
                             self.jpeg_quality = 85
                             self.current_screencast_quality = 85
                     self._trigger_full_refresh(True)
-                    await self.page.set_viewport_size({"width": new_w, "height": new_h})
-                    if self.is_chromium_engine:
-                        await self._stop_screencast()
-                        await self._start_screencast()
+                    if getattr(self, "_x11_display_bytes", None) and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE:
+                        _FAST_PIXCONV.x11_resize_main_window(self._x11_display_bytes, new_w, new_h)
+                    else:
+                        await self.page.set_viewport_size({"width": new_w, "height": new_h})
+                        if self.is_chromium_engine:
+                            await self._stop_screencast()
+                            await self._start_screencast()
                     self._trigger_full_refresh(True)
                 else:
                     self._trigger_full_refresh(True)
@@ -12117,7 +12429,10 @@ async def run_server(args: argparse.Namespace) -> None:
     if audio_ready and tab_audio_bridge is None and platform.system() == "Linux":
         browser_env["PULSE_SINK"] = AUDIO_SINK_NAME
 
-    use_headed = bool(getattr(args, "headed", False))
+    global _server_headed_override
+    if _server_headed_override is None and not getattr(args, "headed", False):
+        _server_headed_override = _load_saved_headed_override()
+    use_headed = bool(getattr(args, "headed", False)) or (_server_headed_override is True)
     if use_headed and platform.system() == "Linux":
         if not browser_env.get("DISPLAY"):
             xvfb_disp = _start_managed_xvfb(max(args.width, 1920), max(args.height, 1080))
@@ -12318,14 +12633,27 @@ async def run_server(args: argparse.Namespace) -> None:
                 if not a.startswith("--ozone-platform=")
                 and a != "--headless=new"
                 and not a.startswith("--window-size=")
+                and not a.startswith("--window-position=")
             ]
             if platform.system() == "Linux":
                 if cur_headed:
-                    cur_launch_args = ["--ozone-platform=x11", f"--window-size={args.width},{args.height}"] + cur_launch_args
+                    cur_launch_args = [
+                        "--ozone-platform=x11",
+                        "--window-position=0,0",
+                        f"--window-size={args.width},{args.height}",
+                    ] + cur_launch_args
                 else:
                     cur_launch_args = ["--ozone-platform=headless"] + cur_launch_args
             elif _IS_WINDOWS and not cur_headed and os.environ.get("VORTEX_SHOW_BROWSER", "0") != "1":
                 cur_launch_args = ["--headless=new"] + cur_launch_args
+
+        use_x11_desktop = bool(
+            cur_headed
+            and platform.system() == "Linux"
+            and cur_env.get("DISPLAY")
+            and _FAST_PIXCONV is not None
+            and _HAS_X11_CAPTURE
+        )
 
         pw_cm = pw_factory()
         pw = await pw_cm.__aenter__()
@@ -12340,7 +12668,8 @@ async def run_server(args: argparse.Namespace) -> None:
                     headless=not cur_headed,
                     ignore_default_args=["--mute-audio"],
                     env=cur_env,
-                    viewport={"width": args.width, "height": args.height},
+                    no_viewport=True if use_x11_desktop else False,
+                    viewport=None if use_x11_desktop else {"width": args.width, "height": args.height},
                     accept_downloads=True,
                     locale=server_locale,
                     user_agent=firefox_user_agent,
@@ -12362,7 +12691,8 @@ async def run_server(args: argparse.Namespace) -> None:
                     user_data_dir=profile_dir,
                     headless=not cur_headed,
                     env=cur_env,
-                    viewport={"width": args.width, "height": args.height},
+                    no_viewport=True if use_x11_desktop else False,
+                    viewport=None if use_x11_desktop else {"width": args.width, "height": args.height},
                     accept_downloads=True,
                     locale=server_locale,
                 )
@@ -12381,9 +12711,12 @@ async def run_server(args: argparse.Namespace) -> None:
                     "ignore_default_args": ["--mute-audio", "--enable-automation"],
                     "env": cur_env,
                     "args": cur_launch_args,
-                    "viewport": {"width": args.width, "height": args.height},
                     "accept_downloads": True,
                 }
+                if use_x11_desktop:
+                    launch_kwargs["no_viewport"] = True
+                else:
+                    launch_kwargs["viewport"] = {"width": args.width, "height": args.height}
                 if use_rustwright:
                     # Avoid Rustwright calling Emulation.setLocaleOverride per popup (--process-per-site shares renderers)
                     launch_kwargs["extra_http_headers"] = {"Accept-Language": build_accept_language(server_locale)}
@@ -12449,6 +12782,7 @@ async def run_server(args: argparse.Namespace) -> None:
             ctx_state: Dict[str, Any] = {
                 "scripts_initialized": False,
                 "active_session": None,
+                "x11_display": cur_env.get("DISPLAY") if use_x11_desktop else None,
             }
             return pw_cm, br, ctx_state
         except Exception:

@@ -31,6 +31,8 @@ fi
 # Ensure native SIMD pixel converter is built
 if [ ! -f "fast_pixconv.so" ] || [ "fast_pixconv.c" -nt "fast_pixconv.so" ]; then
     echo "[VortexServer] Compiling native SIMD pixel converter..."
+    gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC \
+        fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o fast_pixconv.so 2>/dev/null || \
     gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
         fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so 2>/dev/null || \
     gcc -O3 -march=native -shared -fPIC fast_pixconv.c -o fast_pixconv.so 2>/dev/null || true

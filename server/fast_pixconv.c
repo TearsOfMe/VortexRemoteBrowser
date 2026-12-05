@@ -1482,4 +1482,572 @@ VORTEX_EXPORT void fast_pixconv_release_tls(void)
         s_tls_b64_cap = 0;
     }
 }
+
+#if defined(__linux__) && defined(HAVE_X11_CAPTURE)
+#include <pthread.h>
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <X11/extensions/XShm.h>
+#include <X11/extensions/XTest.h>
+
+static pthread_mutex_t s_x11_cap_mtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t s_x11_inp_mtx = PTHREAD_MUTEX_INITIALIZER;
+static int             s_x11_err_installed = 0;
+
+static Display        *s_cap_dpy = NULL;
+static char            s_cap_dpy_name[64] = "";
+static XImage         *s_shm_img = NULL;
+static XShmSegmentInfo s_shm_info;
+static int             s_shm_attached = 0;
+static int             s_shm_w = 0;
+static int             s_shm_h = 0;
+
+static Display        *s_inp_dpy = NULL;
+static char            s_inp_dpy_name[64] = "";
+
+static int vortex_x11_ignore_err(Display *d, XErrorEvent *e)
+{
+    (void)d;
+    (void)e;
+    return 0;
+}
+
+static void ensure_x11_err_handler(void)
+{
+    if (!s_x11_err_installed) {
+        XSetErrorHandler(vortex_x11_ignore_err);
+        s_x11_err_installed = 1;
+    }
+}
+
+static void destroy_cap_shm_locked(void)
+{
+    if (s_shm_attached && s_cap_dpy) {
+        XShmDetach(s_cap_dpy, &s_shm_info);
+        XSync(s_cap_dpy, False);
+        s_shm_attached = 0;
+    }
+    if (s_shm_img) {
+        XDestroyImage(s_shm_img);
+        s_shm_img = NULL;
+    }
+    if (s_shm_info.shmaddr && s_shm_info.shmaddr != (char *)-1) {
+        shmdt(s_shm_info.shmaddr);
+        s_shm_info.shmaddr = NULL;
+    }
+    s_shm_w = 0;
+    s_shm_h = 0;
+}
+
+VORTEX_EXPORT void x11_close_displays(void)
+{
+    pthread_mutex_lock(&s_x11_cap_mtx);
+    destroy_cap_shm_locked();
+    if (s_cap_dpy) {
+        XCloseDisplay(s_cap_dpy);
+        s_cap_dpy = NULL;
+    }
+    s_cap_dpy_name[0] = '\0';
+    pthread_mutex_unlock(&s_x11_cap_mtx);
+
+    pthread_mutex_lock(&s_x11_inp_mtx);
+    if (s_inp_dpy) {
+        XCloseDisplay(s_inp_dpy);
+        s_inp_dpy = NULL;
+    }
+    s_inp_dpy_name[0] = '\0';
+    pthread_mutex_unlock(&s_x11_inp_mtx);
+}
+
+static Display *get_inp_dpy_locked(const char *display_name)
+{
+    if (!display_name || !display_name[0]) return NULL;
+    ensure_x11_err_handler();
+    if (s_inp_dpy && strcmp(s_inp_dpy_name, display_name) != 0) {
+        XCloseDisplay(s_inp_dpy);
+        s_inp_dpy = NULL;
+        s_inp_dpy_name[0] = '\0';
+    }
+    if (!s_inp_dpy) {
+        s_inp_dpy = XOpenDisplay(display_name);
+        if (s_inp_dpy) {
+            strncpy(s_inp_dpy_name, display_name, sizeof(s_inp_dpy_name) - 1);
+            s_inp_dpy_name[sizeof(s_inp_dpy_name) - 1] = '\0';
+        }
+    }
+    return s_inp_dpy;
+}
+
+/* Resize & position top-level browser window to (0, 0, width, height) so Xvfb capture is 1:1 */
+VORTEX_EXPORT int x11_resize_main_window(const char *display_name, int width, int height)
+{
+    if (width < 320 || height < 200) return -1;
+    pthread_mutex_lock(&s_x11_inp_mtx);
+    Display *dpy = get_inp_dpy_locked(display_name);
+    if (!dpy) {
+        pthread_mutex_unlock(&s_x11_inp_mtx);
+        return -2;
+    }
+    Window root = DefaultRootWindow(dpy);
+    Window root_ret = 0, parent_ret = 0, *children = NULL;
+    unsigned int nchildren = 0;
+    int resized = 0;
+    int has_popup = 0;
+
+    if (XQueryTree(dpy, root, &root_ret, &parent_ret, &children, &nchildren) && children) {
+        for (unsigned int i = 0; i < nchildren; i++) {
+            XWindowAttributes attr;
+            if (XGetWindowAttributes(dpy, children[i], &attr) && attr.map_state == IsViewable && attr.class == InputOutput) {
+                if (attr.override_redirect) {
+                    if (attr.width >= 60 && attr.height >= 40) {
+                        has_popup = 1;
+                    }
+                    continue;
+                }
+                if (attr.width >= 240 && attr.height >= 160) {
+                    if (attr.x != 0 || attr.y != 0 || attr.width != width || attr.height != height) {
+                        XMoveResizeWindow(dpy, children[i], 0, 0, (unsigned int)width, (unsigned int)height);
+                    }
+                    if (!has_popup) {
+                        XSetInputFocus(dpy, children[i], RevertToParent, CurrentTime);
+                    }
+                    resized++;
+                }
+            }
+        }
+        XFree(children);
+    }
+    XFlush(dpy);
+    pthread_mutex_unlock(&s_x11_inp_mtx);
+    return resized;
+}
+
+/* event_kind: 0=move, 1=down, 2=up, 3=click, 4=wheel */
+VORTEX_EXPORT int x11_send_mouse(const char *display_name, int event_kind, int x, int y, int button_or_delta)
+{
+    pthread_mutex_lock(&s_x11_inp_mtx);
+    Display *dpy = get_inp_dpy_locked(display_name);
+    if (!dpy) {
+        pthread_mutex_unlock(&s_x11_inp_mtx);
+        return -1;
+    }
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    XTestFakeMotionEvent(dpy, -1, x, y, CurrentTime);
+
+    if (event_kind == 1 || event_kind == 2 || event_kind == 3) {
+        unsigned int btn = 1;
+        if (button_or_delta == 2) btn = 2;
+        else if (button_or_delta == 3) btn = 3;
+        if (event_kind == 1) {
+            XTestFakeButtonEvent(dpy, btn, True, CurrentTime);
+        } else if (event_kind == 2) {
+            XTestFakeButtonEvent(dpy, btn, False, CurrentTime);
+        } else {
+            XTestFakeButtonEvent(dpy, btn, True, CurrentTime);
+            XTestFakeButtonEvent(dpy, btn, False, CurrentTime);
+        }
+    } else if (event_kind == 4 && button_or_delta != 0) {
+        unsigned int wbtn = (button_or_delta < 0) ? 4 : 5;
+        int mag = (button_or_delta < 0) ? -button_or_delta : button_or_delta;
+        int clicks = mag / 80;
+        if (clicks < 1) clicks = 1;
+        if (clicks > 6) clicks = 6;
+        for (int i = 0; i < clicks; i++) {
+            XTestFakeButtonEvent(dpy, wbtn, True, CurrentTime);
+            XTestFakeButtonEvent(dpy, wbtn, False, CurrentTime);
+        }
+    }
+
+    XFlush(dpy);
+    pthread_mutex_unlock(&s_x11_inp_mtx);
+    return 0;
+}
+
+VORTEX_EXPORT int x11_send_keysym(const char *display_name, uint32_t keysym, int shift_mod, int ctrl_mod, int alt_mod)
+{
+    if (keysym == 0) return -1;
+    pthread_mutex_lock(&s_x11_inp_mtx);
+    Display *dpy = get_inp_dpy_locked(display_name);
+    if (!dpy) {
+        pthread_mutex_unlock(&s_x11_inp_mtx);
+        return -2;
+    }
+
+    KeySym ks = (KeySym)keysym;
+    KeyCode kc = XKeysymToKeycode(dpy, ks);
+    int need_shift = shift_mod ? 1 : 0;
+
+    if (kc != 0) {
+        KeySym ks0 = XKeycodeToKeysym(dpy, kc, 0);
+        KeySym ks1 = XKeycodeToKeysym(dpy, kc, 1);
+        if (ks0 != ks && ks1 == ks) {
+            need_shift = 1;
+        }
+    } else {
+        /* Dynamically bind unmapped Latin-1 / Unicode keysym to spare keycode 247 */
+        kc = (KeyCode)247;
+        XChangeKeyboardMapping(dpy, kc, 1, &ks, 1);
+        XSync(dpy, False);
+    }
+
+    KeyCode kc_shift = need_shift ? XKeysymToKeycode(dpy, XK_Shift_L) : 0;
+    KeyCode kc_ctrl  = ctrl_mod   ? XKeysymToKeycode(dpy, XK_Control_L) : 0;
+    KeyCode kc_alt   = alt_mod    ? XKeysymToKeycode(dpy, XK_Alt_L) : 0;
+
+    if (kc_ctrl)  XTestFakeKeyEvent(dpy, kc_ctrl,  True,  CurrentTime);
+    if (kc_alt)   XTestFakeKeyEvent(dpy, kc_alt,   True,  CurrentTime);
+    if (kc_shift) XTestFakeKeyEvent(dpy, kc_shift, True,  CurrentTime);
+
+    XTestFakeKeyEvent(dpy, kc, True,  CurrentTime);
+    XTestFakeKeyEvent(dpy, kc, False, CurrentTime);
+
+    if (kc_shift) XTestFakeKeyEvent(dpy, kc_shift, False, CurrentTime);
+    if (kc_alt)   XTestFakeKeyEvent(dpy, kc_alt,   False, CurrentTime);
+    if (kc_ctrl)  XTestFakeKeyEvent(dpy, kc_ctrl,  False, CurrentTime);
+
+    XFlush(dpy);
+    pthread_mutex_unlock(&s_x11_inp_mtx);
+    return 0;
+}
+
+static void bgrx32_to_yuv420p(
+    const uint8_t * VORTEX_RESTRICT src_bgrx,
+    int                             src_stride,
+    int                             cap_w,
+    int                             cap_h,
+    uint8_t       * VORTEX_RESTRICT dst_yuv,
+    int                             width,
+    int                             height
+)
+{
+    uint8_t *dst_y = dst_yuv;
+    uint8_t *dst_u = dst_yuv + (size_t)width * (size_t)height;
+    uint8_t *dst_v = dst_u   + ((size_t)width / 2) * ((size_t)height / 2);
+
+    if (cap_w < width || cap_h < height) {
+        memset(dst_y, 16,  (size_t)width * (size_t)height);
+        memset(dst_u, 128, ((size_t)width / 2) * ((size_t)height / 2));
+        memset(dst_v, 128, ((size_t)width / 2) * ((size_t)height / 2));
+    }
+
+    int eff_w = (cap_w < width)  ? (cap_w & ~1) : width;
+    int eff_h = (cap_h < height) ? (cap_h & ~1) : height;
+
+    #pragma omp parallel for schedule(static) if (eff_w * eff_h >= 500000)
+    for (int y = 0; y < eff_h; y++) {
+        const uint8_t *srow = src_bgrx + (size_t)y * (size_t)src_stride;
+        uint8_t       *yrow = dst_y    + (size_t)y * (size_t)width;
+        for (int x = 0; x < eff_w; x++) {
+            int b = srow[x * 4 + 0];
+            int g = srow[x * 4 + 1];
+            int r = srow[x * 4 + 2];
+            int yv = (77 * r + 150 * g + 29 * b + 128) >> 8;
+            yrow[x] = (uint8_t)((yv < 0) ? 0 : ((yv > 255) ? 255 : yv));
+        }
+    }
+
+    int half_w = width / 2;
+    int eff_hw = eff_w / 2;
+    int eff_hh = eff_h / 2;
+    #pragma omp parallel for schedule(static) if (eff_w * eff_h >= 500000)
+    for (int y2 = 0; y2 < eff_hh; y2++) {
+        const uint8_t *r0 = src_bgrx + (size_t)(y2 * 2)     * (size_t)src_stride;
+        const uint8_t *r1 = src_bgrx + (size_t)(y2 * 2 + 1) * (size_t)src_stride;
+        uint8_t       *urow = dst_u  + (size_t)y2 * (size_t)half_w;
+        uint8_t       *vrow = dst_v  + (size_t)y2 * (size_t)half_w;
+        for (int x2 = 0; x2 < eff_hw; x2++) {
+            int o = x2 * 8;
+            int b = (r0[o + 0] + r0[o + 4] + r1[o + 0] + r1[o + 4] + 2) >> 2;
+            int g = (r0[o + 1] + r0[o + 5] + r1[o + 1] + r1[o + 5] + 2) >> 2;
+            int r = (r0[o + 2] + r0[o + 6] + r1[o + 2] + r1[o + 6] + 2) >> 2;
+            int uv = ((-43 * r - 85 * g + 128 * b + 128) >> 8) + 128;
+            int vv = ((128 * r - 107 * g - 21 * b + 128) >> 8) + 128;
+            urow[x2] = (uint8_t)((uv < 0) ? 0 : ((uv > 255) ? 255 : uv));
+            vrow[x2] = (uint8_t)((vv < 0) ? 0 : ((vv > 255) ? 255 : vv));
+        }
+    }
+}
+
+VORTEX_EXPORT int x11_capture_to_frame_packet(
+    const char *display_name,
+    int         width,
+    int         height,
+    int         pixel_format,
+    int         force_full,
+    int         allow_yuv_rect,
+    int         lz4_accel,
+    uint8_t    *prev_buf,
+    uint8_t    *work_buf,
+    uint8_t    *dst_pkt,
+    int         dst_pkt_cap
+)
+{
+    if (!display_name || !display_name[0] || width <= 0 || height <= 0 || !prev_buf || !work_buf || !dst_pkt || dst_pkt_cap <= 32) {
+        return -1;
+    }
+
+    pthread_mutex_lock(&s_x11_cap_mtx);
+    ensure_x11_err_handler();
+    if (s_cap_dpy && strcmp(s_cap_dpy_name, display_name) != 0) {
+        destroy_cap_shm_locked();
+        XCloseDisplay(s_cap_dpy);
+        s_cap_dpy = NULL;
+        s_cap_dpy_name[0] = '\0';
+    }
+    if (!s_cap_dpy) {
+        s_cap_dpy = XOpenDisplay(display_name);
+        if (!s_cap_dpy) {
+            pthread_mutex_unlock(&s_x11_cap_mtx);
+            return -2;
+        }
+        strncpy(s_cap_dpy_name, display_name, sizeof(s_cap_dpy_name) - 1);
+        s_cap_dpy_name[sizeof(s_cap_dpy_name) - 1] = '\0';
+    }
+
+    int scr = DefaultScreen(s_cap_dpy);
+    Window root = RootWindow(s_cap_dpy, scr);
+    int root_w = DisplayWidth(s_cap_dpy, scr);
+    int root_h = DisplayHeight(s_cap_dpy, scr);
+    int cap_w = (width  <= root_w) ? width  : root_w;
+    int cap_h = (height <= root_h) ? height : root_h;
+    if (cap_w < 2 || cap_h < 2) {
+        pthread_mutex_unlock(&s_x11_cap_mtx);
+        return -3;
+    }
+
+    if (!s_shm_img || s_shm_w != cap_w || s_shm_h != cap_h) {
+        destroy_cap_shm_locked();
+        memset(&s_shm_info, 0, sizeof(s_shm_info));
+        s_shm_img = XShmCreateImage(
+            s_cap_dpy,
+            DefaultVisual(s_cap_dpy, scr),
+            (unsigned int)DefaultDepth(s_cap_dpy, scr),
+            ZPixmap,
+            NULL,
+            &s_shm_info,
+            (unsigned int)cap_w,
+            (unsigned int)cap_h
+        );
+        if (!s_shm_img) {
+            pthread_mutex_unlock(&s_x11_cap_mtx);
+            return -4;
+        }
+        size_t shmsz = (size_t)s_shm_img->bytes_per_line * (size_t)s_shm_img->height;
+        s_shm_info.shmid = shmget(IPC_PRIVATE, shmsz, IPC_CREAT | 0600);
+        if (s_shm_info.shmid < 0) {
+            XDestroyImage(s_shm_img);
+            s_shm_img = NULL;
+            pthread_mutex_unlock(&s_x11_cap_mtx);
+            return -5;
+        }
+        s_shm_info.shmaddr = s_shm_img->data = (char *)shmat(s_shm_info.shmid, NULL, 0);
+        if (s_shm_info.shmaddr == (char *)-1) {
+            shmctl(s_shm_info.shmid, IPC_RMID, NULL);
+            s_shm_img->data = NULL;
+            XDestroyImage(s_shm_img);
+            s_shm_img = NULL;
+            pthread_mutex_unlock(&s_x11_cap_mtx);
+            return -6;
+        }
+        s_shm_info.readOnly = False;
+        if (!XShmAttach(s_cap_dpy, &s_shm_info)) {
+            shmdt(s_shm_info.shmaddr);
+            shmctl(s_shm_info.shmid, IPC_RMID, NULL);
+            s_shm_img->data = NULL;
+            XDestroyImage(s_shm_img);
+            s_shm_img = NULL;
+            pthread_mutex_unlock(&s_x11_cap_mtx);
+            return -7;
+        }
+        XSync(s_cap_dpy, False);
+        /* Mark segment for auto-removal on detach/exit so zero SHM leaks ever occur */
+        shmctl(s_shm_info.shmid, IPC_RMID, NULL);
+        s_shm_attached = 1;
+        s_shm_w = cap_w;
+        s_shm_h = cap_h;
+    }
+
+    if (!XShmGetImage(s_cap_dpy, root, s_shm_img, 0, 0, AllPlanes)) {
+        pthread_mutex_unlock(&s_x11_cap_mtx);
+        return -8;
+    }
+
+    const uint8_t *bgrx = (const uint8_t *)s_shm_img->data;
+    int stride = s_shm_img->bytes_per_line;
+    size_t num_pixels = (size_t)width * (size_t)height;
+    size_t raw_frame_bytes = 0;
+    int bpp = 1;
+
+    if (pixel_format == FMT_YUV420P) {
+        bpp = 1;
+        raw_frame_bytes = (num_pixels * 3) / 2;
+        bgrx32_to_yuv420p(bgrx, stride, cap_w, cap_h, work_buf, width, height);
+    } else if (pixel_format == FMT_RGB565) {
+        bpp = 2;
+        raw_frame_bytes = num_pixels * 2;
+        if (cap_w < width || cap_h < height) memset(work_buf, 0, raw_frame_bytes);
+        #pragma omp parallel for schedule(static) if (cap_w * cap_h >= 500000)
+        for (int y = 0; y < cap_h; y++) {
+            const uint8_t *srow = bgrx + (size_t)y * (size_t)stride;
+            uint8_t *drow = work_buf + (size_t)y * (size_t)width * 2;
+            for (int x = 0; x < cap_w; x++) {
+                uint16_t b = srow[x * 4 + 0];
+                uint16_t g = srow[x * 4 + 1];
+                uint16_t r = srow[x * 4 + 2];
+                uint16_t v = (uint16_t)(((r & 0xF8U) << 8) | ((g & 0xFCU) << 3) | (b >> 3));
+                drow[x * 2 + 0] = (uint8_t)(v >> 8);
+                drow[x * 2 + 1] = (uint8_t)(v & 0xFFU);
+            }
+        }
+    } else {
+        bpp = 4;
+        raw_frame_bytes = num_pixels * 4;
+        if (cap_w < width || cap_h < height) memset(work_buf, 0, raw_frame_bytes);
+        #pragma omp parallel for schedule(static) if (cap_w * cap_h >= 500000)
+        for (int y = 0; y < cap_h; y++) {
+            const uint8_t *srow = bgrx + (size_t)y * (size_t)stride;
+            uint8_t *drow = work_buf + (size_t)y * (size_t)width * 4;
+            for (int x = 0; x < cap_w; x++) {
+                drow[x * 4 + 0] = 0xFFU;
+                drow[x * 4 + 1] = srow[x * 4 + 2];
+                drow[x * 4 + 2] = srow[x * 4 + 1];
+                drow[x * 4 + 3] = srow[x * 4 + 0];
+            }
+        }
+    }
+    pthread_mutex_unlock(&s_x11_cap_mtx);
+
+    int video_mode = (lz4_accel & 0x100) ? 1 : 0;
+    lz4_accel &= 0xFF;
+    if (lz4_accel < 1) lz4_accel = 1;
+
+    if (pixel_format == FMT_YUV420P) {
+        filter_yuv420p_for_lz4(work_buf, prev_buf, width, height, force_full, video_mode);
+    }
+
+    if (!force_full) {
+        if (pixel_format == FMT_YUV420P && !allow_yuv_rect) {
+            if (fast_memeq(work_buf, prev_buf, raw_frame_bytes)) {
+                return 0;
+            }
+            memcpy(prev_buf, work_buf, raw_frame_bytes);
+        } else {
+            DirtySubRect rects[VB_MAX_MULTI_RECTS];
+            int nrects = find_and_update_multi_rects(work_buf, prev_buf, width, height, bpp, rects);
+            if (nrects == 0) {
+                return 0;
+            }
+            if (nrects == 1) {
+                int rx = rects[0].rx, ry = rects[0].ry, rw = rects[0].rw, rh = rects[0].rh;
+                if (rw > 0 && rh > 0 && ((size_t)rw * (size_t)rh < (num_pixels * 95) / 100)) {
+                    size_t sub_bytes = (pixel_format == FMT_YUV420P)
+                        ? (((size_t)rw * (size_t)rh * 3) / 2)
+                        : ((size_t)rw * (size_t)rh * (size_t)bpp);
+                    if (s_tls_rect_cap < sub_bytes) {
+                        uint8_t *nb = (uint8_t *)realloc(s_tls_rect_scratch, sub_bytes);
+                        if (!nb) return -9;
+                        s_tls_rect_scratch = nb;
+                        s_tls_rect_cap = sub_bytes;
+                    }
+                    if (pixel_format == FMT_YUV420P) {
+                        pack_sub_rect_yuv420p(work_buf, s_tls_rect_scratch, width, height, rx, ry, rw, rh);
+                    } else {
+                        pack_sub_rect(work_buf, s_tls_rect_scratch, width, bpp, rx, ry, rw, rh);
+                    }
+                    int comp_len = LZ4_compress_fast(
+                        (const char *)s_tls_rect_scratch,
+                        (char *)(dst_pkt + 11 + 8),
+                        (int)sub_bytes,
+                        dst_pkt_cap - 19,
+                        lz4_accel
+                    );
+                    if (comp_len > 0) {
+                        write_rect_hdr(dst_pkt + 11, (uint16_t)rx, (uint16_t)ry, (uint16_t)rw, (uint16_t)rh);
+                        write_msg_frame_hdr(dst_pkt, (uint16_t)width, (uint16_t)height, (uint8_t)pixel_format, CODEC_LZ4_RECT, (uint32_t)(8 + comp_len));
+                        return 19 + comp_len;
+                    }
+                }
+            } else {
+                size_t total_area = 0;
+                size_t total_sub_bytes = 0;
+                for (int i = 0; i < nrects; i++) {
+                    size_t area_i = (size_t)rects[i].rw * (size_t)rects[i].rh;
+                    total_area += area_i;
+                    total_sub_bytes += (pixel_format == FMT_YUV420P) ? ((area_i * 3) / 2) : (area_i * (size_t)bpp);
+                }
+                int hdr_bytes = 2 + 8 * nrects;
+                if (total_area > 0 && total_area < (num_pixels * 88) / 100 && dst_pkt_cap > (11 + hdr_bytes + 64)) {
+                    if (s_tls_rect_cap < total_sub_bytes) {
+                        uint8_t *nb = (uint8_t *)realloc(s_tls_rect_scratch, total_sub_bytes);
+                        if (!nb) return -9;
+                        s_tls_rect_scratch = nb;
+                        s_tls_rect_cap = total_sub_bytes;
+                    }
+                    size_t off = 0;
+                    for (int i = 0; i < nrects; i++) {
+                        int rx = rects[i].rx, ry = rects[i].ry, rw = rects[i].rw, rh = rects[i].rh;
+                        size_t sb = (pixel_format == FMT_YUV420P)
+                            ? (((size_t)rw * (size_t)rh * 3) / 2)
+                            : ((size_t)rw * (size_t)rh * (size_t)bpp);
+                        if (pixel_format == FMT_YUV420P) {
+                            pack_sub_rect_yuv420p(work_buf, s_tls_rect_scratch + off, width, height, rx, ry, rw, rh);
+                        } else {
+                            pack_sub_rect(work_buf, s_tls_rect_scratch + off, width, bpp, rx, ry, rw, rh);
+                        }
+                        off += sb;
+                    }
+                    int comp_len = LZ4_compress_fast(
+                        (const char *)s_tls_rect_scratch,
+                        (char *)(dst_pkt + 11 + hdr_bytes),
+                        (int)total_sub_bytes,
+                        dst_pkt_cap - 11 - hdr_bytes,
+                        lz4_accel
+                    );
+                    if (comp_len > 0) {
+                        dst_pkt[11] = (uint8_t)((nrects >> 8) & 0xFF);
+                        dst_pkt[12] = (uint8_t)(nrects & 0xFF);
+                        for (int i = 0; i < nrects; i++) {
+                            write_rect_hdr(
+                                dst_pkt + 13 + i * 8,
+                                (uint16_t)rects[i].rx,
+                                (uint16_t)rects[i].ry,
+                                (uint16_t)rects[i].rw,
+                                (uint16_t)rects[i].rh
+                            );
+                        }
+                        write_msg_frame_hdr(
+                            dst_pkt,
+                            (uint16_t)width,
+                            (uint16_t)height,
+                            (uint8_t)pixel_format,
+                            CODEC_LZ4_MULTI_RECT,
+                            (uint32_t)(hdr_bytes + comp_len)
+                        );
+                        return 11 + hdr_bytes + comp_len;
+                    }
+                }
+            }
+        }
+    } else {
+        memcpy(prev_buf, work_buf, raw_frame_bytes);
+    }
+
+    int comp_len = LZ4_compress_fast(
+        (const char *)work_buf,
+        (char *)(dst_pkt + 11),
+        (int)raw_frame_bytes,
+        dst_pkt_cap - 11,
+        lz4_accel
+    );
+    if (comp_len <= 0) {
+        return -10;
+    }
+    write_msg_frame_hdr(dst_pkt, (uint16_t)width, (uint16_t)height, (uint8_t)pixel_format, CODEC_LZ4, (uint32_t)comp_len);
+    return 11 + comp_len;
+}
+#endif
 #endif
