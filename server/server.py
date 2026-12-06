@@ -1276,17 +1276,15 @@ def find_full_chromium_executable(custom_bin: Optional[str] = None) -> Optional[
 
 
 def find_all_extension_paths() -> List[str]:
-    """Finds all bundled or system unpacked Chrome extensions (uBlock Origin, h264ify, RumbleX, etc.)."""
+    """Finds all bundled or system unpacked Chrome extensions (uBlock Origin, h264ify, etc.)."""
     found: List[str] = []
     base_dir = os.path.dirname(os.path.abspath(__file__))
     candidates = [
         os.path.join(base_dir, "extensions", "ublock", "uBlock0.chromium"),
         os.path.join(base_dir, "extensions", "ublock"),
         os.path.join(base_dir, "extensions", "h264ify"),
-        os.path.join(base_dir, "extensions", "rumblex"),
         "/usr/share/chromium/extensions/ublock",
         "/usr/share/chromium/extensions/h264ify",
-        "/usr/share/chromium/extensions/rumblex",
     ]
     for c in candidates:
         if os.path.isdir(c) and os.path.exists(os.path.join(c, "manifest.json")):
