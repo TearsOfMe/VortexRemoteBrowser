@@ -3647,31 +3647,460 @@ def _merge_chromium_feature_flags(args_list: List[str]) -> List[str]:
 
 
 # ============================================================================
-# External Video Player HTTP Stream Relay (Plain-HTTP IPv4 Proxy for Amiga V-MPlayer)
+# External Video Player HTTP Stream Relay (Single-Upstream Local Cache Proxy)
 # ============================================================================
-_EXT_STREAM_REGISTRY: Dict[str, Dict[str, Any]] = {}
+# YouTube in 2026 enforces JS challenges, mandatory site sleep intervals, and
+# `&range=` URL chunking, and immediately responds with HTTP 403/429 if a player
+# (like Amiga V-MPlayer / MPlayer) opens multiple Range=none / Range=bytes=0-
+# probe connections directly against googlevideo.com.
+#
+# Solution: `_ExtCachedStream` runs ONE single background `yt-dlp` download
+# (authenticated with the browser's cookies + Playwright's bundled `node` JS
+# runtime) into a local growing temp file, parses exact MP4 faststart `Content-Length`
+# from `ftyp`+`moov`+`mdat` headers as soon as the first ~256 KB lands on disk,
+# and serves ALL V-MPlayer HTTP Range probes from local disk with ZERO extra
+# upstream requests to YouTube!
+_EXT_STREAM_REGISTRY: Dict[str, "_ExtCachedStream"] = {}
 _EXT_STREAM_COUNTER: int = 0
+_YTDLP_HAS_JS_RUNTIMES: Optional[bool] = None
 
 
-def register_ext_video_stream(upstream_url: str, source_url: str = "") -> str:
+def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
+    """Returns (ytdlp_cmd, extra_js_flags, subproc_env) with Playwright's bundled node on PATH."""
+    global _YTDLP_HAS_JS_RUNTIMES
+    py_dir = os.path.dirname(sys.executable)
+    venv_ytdlp_win = os.path.join(py_dir, "yt-dlp.exe")
+    venv_ytdlp_unix = os.path.join(py_dir, "yt-dlp")
+    if os.path.isfile(venv_ytdlp_win):
+        ytdlp_cmd = [venv_ytdlp_win]
+    elif os.path.isfile(venv_ytdlp_unix):
+        ytdlp_cmd = [venv_ytdlp_unix]
+    else:
+        sys_ytdlp = shutil.which("yt-dlp")
+        ytdlp_cmd = [sys_ytdlp] if sys_ytdlp else [sys.executable, "-m", "yt_dlp"]
+
+    env = dict(os.environ)
+    pw_node_path = ""
+    try:
+        import playwright as _pw_mod
+        pw_driver_dir = os.path.join(os.path.dirname(_pw_mod.__file__), "driver")
+        cand = os.path.join(pw_driver_dir, "node.exe" if _IS_WINDOWS else "node")
+        if os.path.isfile(cand):
+            pw_node_path = cand
+            env["PATH"] = pw_driver_dir + os.pathsep + env.get("PATH", "")
+    except Exception:
+        pass
+
+    extra_flags: List[str] = []
+    if pw_node_path:
+        if _YTDLP_HAS_JS_RUNTIMES is None:
+            try:
+                res = subprocess.run(
+                    [*ytdlp_cmd, "--help"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                    creationflags=_SUBPROC_NO_WINDOW,
+                )
+                _YTDLP_HAS_JS_RUNTIMES = ("--js-runtimes" in (res.stdout or ""))
+            except Exception:
+                _YTDLP_HAS_JS_RUNTIMES = False
+        if _YTDLP_HAS_JS_RUNTIMES:
+            extra_flags = ["--js-runtimes", f"node:{pw_node_path}"]
+    return ytdlp_cmd, extra_flags, env
+
+
+def _write_netscape_cookies_file(cookies: List[Dict[str, Any]], dest_path: str) -> bool:
+    """Exports Playwright context cookies to a 0600 Netscape cookies.txt file for yt-dlp."""
+    if not cookies:
+        return False
+    try:
+        fd = os.open(dest_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write("# Netscape HTTP Cookie File\n")
+            for c in cookies:
+                domain = str(c.get("domain") or "").strip()
+                name = str(c.get("name") or "").strip()
+                value = str(c.get("value") or "").replace("\n", "").replace("\r", "").replace("\t", "")
+                if not domain or not name:
+                    continue
+                sub = "TRUE" if domain.startswith(".") else "FALSE"
+                path = str(c.get("path") or "/").strip() or "/"
+                sec = "TRUE" if c.get("secure") else "FALSE"
+                exp_raw = c.get("expires", 0)
+                try:
+                    exp = int(float(exp_raw)) if exp_raw and float(exp_raw) > 0 else 0
+                except Exception:
+                    exp = 0
+                f.write(f"{domain}\t{sub}\t{path}\t{sec}\t{exp}\t{name}\t{value}\n")
+        return True
+    except Exception:
+        return False
+
+
+def _parse_mp4_faststart_info(file_path: str) -> Tuple[Optional[int], int]:
+    """If file_path begins with faststart MP4 boxes (ftyp ... moov ... mdat), returns (exact_total_size, mdat_offset)."""
+    try:
+        cur_sz = os.path.getsize(file_path)
+        if cur_sz < 64:
+            return None, 0
+        saw_moov = False
+        with open(file_path, "rb") as f:
+            off = 0
+            for _ in range(16):
+                if off + 8 > cur_sz:
+                    break
+                f.seek(off)
+                hdr = f.read(16)
+                if len(hdr) < 8:
+                    break
+                sz = struct.unpack(">I", hdr[:4])[0]
+                typ = hdr[4:8]
+                hdr_len = 8
+                if sz == 1:
+                    if len(hdr) < 16:
+                        break
+                    sz = struct.unpack(">Q", hdr[8:16])[0]
+                    hdr_len = 16
+                if sz < hdr_len:
+                    break
+                if typ == b"moov":
+                    if off + sz > cur_sz:
+                        # Wait until full moov atom is flushed to disk
+                        return None, 0
+                    saw_moov = True
+                elif typ == b"mdat":
+                    if saw_moov:
+                        return int(off + sz), int(off)
+                    return None, int(off)
+                off += sz
+    except Exception:
+        pass
+    return None, 0
+
+
+class _ExtCachedStream:
+    """Single-upstream progressive file cache for one external video playback session."""
+
+    def __init__(self, sid: str, source_url: str, cookies: Optional[List[Dict[str, Any]]] = None) -> None:
+        self.sid = sid
+        self.source_url = source_url
+        self.created_at = time.monotonic()
+        self.cache_dir = tempfile.mkdtemp(prefix=f"vortex_ext_{os.getpid()}_{sid}_")
+        try:
+            os.chmod(self.cache_dir, 0o700)
+        except Exception:
+            pass
+        self.cookie_path = os.path.join(self.cache_dir, "cookies.txt")
+        self.has_cookies = _write_netscape_cookies_file(cookies or [], self.cookie_path)
+        self.file_path = os.path.join(self.cache_dir, "stream.mp4")
+        self.ext = "mp4"
+        self.content_type = "video/mp4"
+        self.total_size: Optional[int] = None
+        self.mdat_offset: int = 0
+        self.done: bool = False
+        self.failed: bool = False
+        self.error_msg: str = ""
+        self._closed: bool = False
+        self._procs: List[Any] = []
+        self._task: Optional[asyncio.Task] = None
+
+    def current_disk_bytes(self) -> int:
+        try:
+            return os.path.getsize(self.file_path)
+        except Exception:
+            return 0
+
+    def is_ready_to_launch(self) -> bool:
+        sz = self.current_disk_bytes()
+        if self.done and sz > 0:
+            return True
+        if self.ext == "mp4":
+            if self.total_size is None and sz >= 64:
+                tot, mdat_off = _parse_mp4_faststart_info(self.file_path)
+                if tot is not None and tot > 0:
+                    self.total_size = tot
+                    self.mdat_offset = mdat_off
+            if self.total_size is not None:
+                # Ready as soon as full moov + first 128 KB of mdat media frames are on disk!
+                needed = min(self.total_size, self.mdat_offset + 131072)
+                if sz >= needed:
+                    return True
+            if sz >= 1048576:
+                return True
+        else:
+            # MPEG-TS stream is headerless and playable once 256 KB is buffered
+            if sz >= 262144:
+                return True
+        return False
+
+    def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._produce())
+
+    def cleanup(self) -> None:
+        self._closed = True
+        if self._task is not None and not self._task.done():
+            self._task.cancel()
+        for p in list(self._procs):
+            try:
+                p.kill()
+            except Exception:
+                pass
+        self._procs.clear()
+        shutil.rmtree(self.cache_dir, ignore_errors=True)
+
+    async def _run_direct_http_download(self) -> bool:
+        """Single-connection HTTP download for direct .mp4/.webm/.mkv URLs."""
+        loop = asyncio.get_running_loop()
+
+        def _dl() -> bool:
+            req = urllib.request.Request(
+                self.source_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+                    "Accept": "*/*",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=20.0) as resp:
+                clen = resp.headers.get("Content-Length")
+                if clen and clen.isdigit():
+                    self.total_size = int(clen)
+                ctype = (resp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                if ctype.startswith("text/html"):
+                    return False
+                if ctype.startswith("video/"):
+                    self.content_type = ctype
+                with open(self.file_path, "wb") as out_f:
+                    while not self._closed:
+                        chunk = resp.read(65536)
+                        if not chunk:
+                            break
+                        out_f.write(chunk)
+                        out_f.flush()
+            return self.current_disk_bytes() > 0
+
+        try:
+            return await loop.run_in_executor(None, _dl)
+        except Exception as exc:
+            self.error_msg = str(exc)
+            return False
+
+    async def _produce(self) -> None:
+        try:
+            url_low = self.source_url.lower()
+            is_direct_file = (
+                re.search(r"\.(?:mp4|m4v|mov|webm|mkv)(?:\?|$)", url_low) is not None
+                and "youtube.com" not in url_low
+                and "youtu.be" not in url_low
+                and "googlevideo.com" not in url_low
+            )
+            if is_direct_file and ".m3u8" not in url_low:
+                ok = await self._run_direct_http_download()
+                if ok:
+                    self.total_size = self.current_disk_bytes()
+                    self.done = True
+                    return
+
+            ytdlp_cmd, js_flags, env = _resolve_ytdlp_cmd_and_env()
+            cookie_args = ["--cookies", self.cookie_path] if (self.has_cookies and os.path.isfile(self.cookie_path)) else []
+
+            # Stage 1: Single-connection progressive MP4 via yt-dlp (respects YouTube JS challenges,
+            # mandatory site sleep, cookies, and `&range=` chunking — zero 403/429 errors!)
+            if ".m3u8" not in url_low:
+                mp4_cmd = [
+                    *ytdlp_cmd,
+                    "--no-playlist",
+                    "--no-part",
+                    "--no-continue",
+                    "--newline",
+                    *js_flags,
+                    *cookie_args,
+                    "-f", "best[ext=mp4][height<=720][vcodec^=avc1][acodec!=none]/18/best[ext=mp4][acodec!=none]",
+                    "-o", self.file_path,
+                    self.source_url,
+                ]
+                proc = await asyncio.create_subprocess_exec(
+                    *mp4_cmd,
+                    env=env,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                    creationflags=_SUBPROC_NO_WINDOW,
+                )
+                self._procs.append(proc)
+                stderr_bytes = b""
+                while proc.returncode is None and not self._closed:
+                    if self.total_size is None and self.current_disk_bytes() >= 64:
+                        tot, mdat_off = _parse_mp4_faststart_info(self.file_path)
+                        if tot is not None and tot > 0:
+                            self.total_size = tot
+                            self.mdat_offset = mdat_off
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=0.1)
+                    except asyncio.TimeoutError:
+                        pass
+                if proc.stderr is not None:
+                    try:
+                        stderr_bytes = await proc.stderr.read()
+                    except Exception:
+                        pass
+                if not self._closed and proc.returncode == 0 and self.current_disk_bytes() > 0:
+                    self.total_size = self.current_disk_bytes()
+                    self.done = True
+                    logger.info("External video cache [%s] completed progressive MP4 (%d bytes)", self.sid, self.total_size)
+                    return
+                err_txt = stderr_bytes.decode("utf-8", errors="replace").strip()
+                if err_txt:
+                    logger.info("yt-dlp progressive MP4 stage notice [%s]: %s", self.sid, err_txt.splitlines()[-1][:200])
+                    self.error_msg = err_txt.splitlines()[-1][:200]
+
+            if self._closed:
+                return
+
+            # Stage 2 Fallback (Livestreams, HLS .m3u8, or DASH-only videos without progressive format 18):
+            # Pipe `yt-dlp -o -` once into `ffmpeg -c:v copy -c:a aac -f mpegts` -> local stream.ts
+            ffmpeg_bin = shutil.which("ffmpeg")
+            if ffmpeg_bin:
+                try:
+                    if os.path.exists(self.file_path):
+                        os.remove(self.file_path)
+                except Exception:
+                    pass
+                self.ext = "ts"
+                self.content_type = "video/mp2t"
+                self.total_size = None
+                self.file_path = os.path.join(self.cache_dir, "stream.ts")
+
+                if ".m3u8" in url_low and "youtube.com" not in url_low and "twitch.tv" not in url_low:
+                    ff_proc = await asyncio.create_subprocess_exec(
+                        ffmpeg_bin,
+                        "-hide_banner", "-loglevel", "error",
+                        "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "4",
+                        "-i", self.source_url,
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                        "-f", "mpegts", self.file_path,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.PIPE,
+                        creationflags=_SUBPROC_NO_WINDOW,
+                    )
+                    self._procs.append(ff_proc)
+                    _, ff_err = await ff_proc.communicate()
+                    if ff_proc.returncode == 0 and self.current_disk_bytes() > 0:
+                        self.total_size = self.current_disk_bytes()
+                        self.done = True
+                        return
+                    if ff_err:
+                        self.error_msg = ff_err.decode("utf-8", errors="replace").strip()[:200]
+                else:
+                    yt_proc = await asyncio.create_subprocess_exec(
+                        *ytdlp_cmd,
+                        "--no-playlist",
+                        *js_flags,
+                        *cookie_args,
+                        "-f", "best[height<=720][vcodec^=avc1]/bestvideo[height<=720][vcodec^=avc1]+bestaudio/best[height<=720]/best",
+                        "-o", "-",
+                        self.source_url,
+                        env=env,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                        creationflags=_SUBPROC_NO_WINDOW,
+                    )
+                    ff_proc = await asyncio.create_subprocess_exec(
+                        ffmpeg_bin,
+                        "-hide_banner", "-loglevel", "error",
+                        "-i", "pipe:0",
+                        "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                        "-f", "mpegts", self.file_path,
+                        stdin=asyncio.subprocess.PIPE,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                        creationflags=_SUBPROC_NO_WINDOW,
+                    )
+                    self._procs.extend([yt_proc, ff_proc])
+
+                    async def _pump_yt_to_ff() -> None:
+                        try:
+                            assert yt_proc.stdout is not None and ff_proc.stdin is not None
+                            while not self._closed:
+                                chunk = await yt_proc.stdout.read(65536)
+                                if not chunk:
+                                    break
+                                ff_proc.stdin.write(chunk)
+                                await ff_proc.stdin.drain()
+                        except Exception:
+                            pass
+                        finally:
+                            if ff_proc.stdin is not None:
+                                try:
+                                    ff_proc.stdin.close()
+                                except Exception:
+                                    pass
+
+                    pump_task = asyncio.create_task(_pump_yt_to_ff())
+                    yt_err = b""
+                    if yt_proc.stderr is not None:
+                        try:
+                            yt_err = await yt_proc.stderr.read()
+                        except Exception:
+                            pass
+                    await yt_proc.wait()
+                    await pump_task
+                    await ff_proc.wait()
+                    if self.current_disk_bytes() > 0:
+                        self.total_size = self.current_disk_bytes()
+                        self.done = True
+                        return
+                    if yt_err:
+                        self.error_msg = yt_err.decode("utf-8", errors="replace").strip().splitlines()[-1][:200]
+
+            if self.current_disk_bytes() == 0:
+                self.failed = True
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            self.error_msg = str(exc)
+            if self.current_disk_bytes() == 0:
+                self.failed = True
+        finally:
+            self.done = True
+            if self.has_cookies and os.path.exists(self.cookie_path):
+                try:
+                    os.remove(self.cookie_path)
+                except Exception:
+                    pass
+
+
+def _cleanup_all_ext_video_streams() -> None:
+    for sid in list(_EXT_STREAM_REGISTRY.keys()):
+        ent = _EXT_STREAM_REGISTRY.pop(sid, None)
+        if ent is not None:
+            try:
+                ent.cleanup()
+            except Exception:
+                pass
+
+
+atexit.register(_cleanup_all_ext_video_streams)
+
+
+def register_ext_video_stream(source_url: str, cookies: Optional[List[Dict[str, Any]]] = None) -> _ExtCachedStream:
     global _EXT_STREAM_COUNTER
     _EXT_STREAM_COUNTER += 1
     sid = str(_EXT_STREAM_COUNTER)
-    # Keep registry bounded to latest 32 streams
-    if len(_EXT_STREAM_REGISTRY) > 32:
+    # Keep at most 2 previous cached streams so /tmp never accumulates disk usage
+    while len(_EXT_STREAM_REGISTRY) >= 2:
         oldest_key = next(iter(_EXT_STREAM_REGISTRY))
-        _EXT_STREAM_REGISTRY.pop(oldest_key, None)
-    _EXT_STREAM_REGISTRY[sid] = {
-        "upstream_url": upstream_url,
-        "source_url": source_url or upstream_url,
-        "created_at": time.monotonic(),
-    }
-    return sid
+        old_ent = _EXT_STREAM_REGISTRY.pop(oldest_key, None)
+        if old_ent is not None:
+            old_ent.cleanup()
+    entry = _ExtCachedStream(sid=sid, source_url=source_url, cookies=cookies)
+    _EXT_STREAM_REGISTRY[sid] = entry
+    entry.start()
+    return entry
 
 
 async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    """Streams resolved YouTube / media video over plain HTTP IPv4 to AmigaOS 4 V-MPlayer / MPlayer / Emotion."""
-    proc = None
+    """Serves locally cached/growing YouTube & media streams over plain HTTP IPv4 to Amiga V-MPlayer / Emotion."""
     try:
         req_line_bytes = await asyncio.wait_for(reader.readline(), timeout=10.0)
         if not req_line_bytes:
@@ -3694,229 +4123,152 @@ async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: 
                 headers[hk.strip().lower()] = hv.strip()
 
         # Extract stream ID strictly from /video/<id>.<video_ext> so player sidecar
-        # probes (.ifo, .idx, .sub, .srt, .vtt, etc.) get an immediate 404 Not Found
-        # instead of hitting upstream YouTube URLs.
+        # probes (.ifo, .idx, .sub, .srt, .vtt, etc.) get an immediate 404 Not Found.
         m = re.match(r"^/video/(\d+)\.(?:mp4|m3u8|ts|mkv|webm)(?:\?.*)?$", path, re.I)
         sid = m.group(1) if m else ""
         entry = _EXT_STREAM_REGISTRY.get(sid) if sid else None
 
-        if not entry:
+        if entry is None:
             writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             await writer.drain()
             return
 
-        upstream_url = entry["upstream_url"]
-        range_hdr = headers.get("range", "")
-        logger.info("External Player HTTP Relay %s %s (Range=%s) -> %s", method, path, range_hdr or "none", upstream_url[:100])
+        # Wait briefly if the client connected right as the file was opening
+        for _ in range(200):
+            if entry.current_disk_bytes() > 0 or entry.failed or entry.done:
+                break
+            await asyncio.sleep(0.05)
 
-        is_hls = ".m3u8" in upstream_url.lower() or "manifest.googlevideo.com" in upstream_url.lower()
-        if not is_hls:
-            # Direct progressive MP4 relay with full HTTP Range support, zero backpressure-timeout deadlocks,
-            # automatic upstream resume if googlevideo.com drops early, and guaranteed clean EOF.
-            q: asyncio.Queue = asyncio.Queue(maxsize=32)
-            loop = asyncio.get_running_loop()
-            stop_flag = threading.Event()
-            worker_done = threading.Event()
-
-            def _put_item(item) -> bool:
-                """Safely enqueue an item without ever raising a backpressure timeout while client is alive."""
-                while not stop_flag.is_set():
-                    fut = asyncio.run_coroutine_threadsafe(q.put(item), loop)
-                    try:
-                        fut.result(timeout=0.5)
-                        return True
-                    except TimeoutError:
-                        fut.cancel()
-                        continue
-                    except Exception:
-                        return False
-                return False
-
-            def _parse_range_start(rhdr: str) -> int:
-                rm = re.match(r"bytes=(\d+)-", (rhdr or "").strip(), re.I)
-                return int(rm.group(1)) if rm else 0
-
-            def _upstream_worker():
-                base_headers = {
-                    "User-Agent": "com.google.android.youtube/19.29.37 (Linux; U; Android 11) gzip",
-                    "Accept": "*/*",
-                    "Connection": "keep-alive",
-                }
-                req_start = _parse_range_start(range_hdr)
-                expected_len: Optional[int] = None
-                sent_total = 0
-                sent_meta = False
-                max_resumes = 4
-
-                try:
-                    for attempt in range(max_resumes + 1):
-                        if stop_flag.is_set():
-                            break
-                        req_headers = dict(base_headers)
-                        if attempt == 0:
-                            if range_hdr:
-                                req_headers["Range"] = range_hdr
-                        else:
-                            # Transparently resume from exact byte offset if upstream closed early
-                            resume_offset = req_start + sent_total
-                            if expected_len is not None and sent_total >= expected_len:
-                                break
-                            if expected_len is not None:
-                                resume_end = req_start + expected_len - 1
-                                req_headers["Range"] = f"bytes={resume_offset}-{resume_end}"
-                            else:
-                                req_headers["Range"] = f"bytes={resume_offset}-"
-                            logger.info("External Player HTTP Relay resuming upstream (attempt %d) at byte %d", attempt, resume_offset)
-
-                        req = urllib.request.Request(
-                            upstream_url,
-                            headers=req_headers,
-                            method="GET" if method != "HEAD" else "HEAD",
-                        )
-                        try:
-                            with urllib.request.urlopen(req, timeout=20.0) as resp:
-                                if not sent_meta:
-                                    status_code = getattr(resp, "status", 200) or 200
-                                    ctype = resp.headers.get("Content-Type") or "video/mp4"
-                                    clen = resp.headers.get("Content-Length")
-                                    crange = resp.headers.get("Content-Range")
-                                    if clen and clen.isdigit():
-                                        expected_len = int(clen)
-                                    meta = (status_code, ctype, clen, crange)
-                                    if not _put_item(("meta", meta)):
-                                        return
-                                    sent_meta = True
-                                    if method == "HEAD":
-                                        return
-                                while not stop_flag.is_set():
-                                    chunk = resp.read(65536)
-                                    if not chunk:
-                                        break
-                                    sent_total += len(chunk)
-                                    if not _put_item(("data", chunk)):
-                                        return
-                        except urllib.error.HTTPError as he:
-                            if not sent_meta:
-                                _put_item(("http_err", (he.code, str(he))))
-                                return
-                            logger.debug("External Player upstream HTTP %d at %d/%s bytes", he.code, sent_total, expected_len)
-                        except Exception as exc:
-                            if not sent_meta:
-                                _put_item(("err", str(exc)))
-                                return
-                            logger.debug("External Player upstream read interrupted at %d/%s bytes: %s", sent_total, expected_len, exc)
-
-                        # Stop if we finished all expected bytes or upstream length was unknown
-                        if expected_len is None or sent_total >= expected_len:
-                            break
-                finally:
-                    worker_done.set()
-                    try:
-                        loop.call_soon_threadsafe(q.put_nowait, ("eof", None))
-                    except Exception:
-                        pass
-
-            worker_fut = loop.run_in_executor(None, _upstream_worker)
-            try:
-                first_kind, first_payload = await asyncio.wait_for(q.get(), timeout=20.0)
-                if first_kind == "meta":
-                    status_code, ctype, clen, crange = first_payload
-                    reason = "Partial Content" if status_code == 206 else "OK"
-                    resp_hdrs = [
-                        f"HTTP/1.1 {status_code} {reason}",
-                        f"Content-Type: {ctype}",
-                        "Accept-Ranges: bytes",
-                        "Connection: close",
-                    ]
-                    if clen:
-                        resp_hdrs.append(f"Content-Length: {clen}")
-                    if crange:
-                        resp_hdrs.append(f"Content-Range: {crange}")
-                    writer.write(("\r\n".join(resp_hdrs) + "\r\n\r\n").encode("latin-1"))
-                    await writer.drain()
-
-                    if method != "HEAD":
-                        while True:
-                            try:
-                                kind, payload = await asyncio.wait_for(q.get(), timeout=1.0)
-                            except asyncio.TimeoutError:
-                                if worker_done.is_set() and q.empty():
-                                    break
-                                continue
-                            if kind == "data" and payload:
-                                writer.write(payload)
-                                await writer.drain()
-                            else:
-                                break
-                    try:
-                        if writer.can_write_eof():
-                            writer.write_eof()
-                    except Exception:
-                        pass
-                    return
-                elif first_kind == "http_err":
-                    err_code, err_msg = first_payload
-                    if err_code in (416, 429, 503):
-                        logger.warning("Direct upstream relay HTTP %d (%s) — returning status without ffmpeg loop", err_code, err_msg)
-                        reason = {416: "Range Not Satisfiable", 429: "Too Many Requests", 503: "Service Unavailable"}.get(err_code, "Error")
-                        writer.write(f"HTTP/1.1 {err_code} {reason}\r\nContent-Length: 0\r\nRetry-After: 5\r\nConnection: close\r\n\r\n".encode("latin-1"))
-                        await writer.drain()
-                        return
-                    logger.warning("Direct upstream relay failed (%s), falling back to ffmpeg transcode", err_msg)
-                else:
-                    logger.warning("Direct upstream relay failed (%s), falling back to ffmpeg transcode", first_payload)
-            finally:
-                stop_flag.set()
-
-        # Fallback / HLS: stream via ffmpeg as H.264/AAC MPEG-TS compatible with all AmigaOS 4 MPlayer builds
-        ffmpeg_bin = shutil.which("ffmpeg")
-        if not ffmpeg_bin:
+        if entry.failed and entry.current_disk_bytes() == 0:
             writer.write(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             await writer.drain()
             return
 
-        writer.write(
-            b"HTTP/1.1 200 OK\r\n"
-            b"Content-Type: video/mp2t\r\n"
-            b"Connection: close\r\n\r\n"
-        )
-        await writer.drain()
-        if method == "HEAD":
-            return
+        range_hdr = (headers.get("range") or "").strip()
+        if entry.total_size is None and entry.ext == "mp4":
+            tot, mdat_off = _parse_mp4_faststart_info(entry.file_path)
+            if tot is not None and tot > 0:
+                entry.total_size = tot
+                entry.mdat_offset = mdat_off
 
-        proc = await asyncio.create_subprocess_exec(
-            ffmpeg_bin,
-            "-hide_banner",
-            "-loglevel", "error",
-            "-reconnect", "1",
-            "-reconnect_streamed", "1",
-            "-reconnect_delay_max", "4",
-            "-i", upstream_url,
-            "-c:v", "copy",
-            "-c:a", "aac",
-            "-b:a", "128k",
-            "-f", "mpegts",
-            "pipe:1",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+        total_sz = entry.total_size
+        logger.info(
+            "External Player Local Cache %s %s (Range=%s, cached=%d/%s)",
+            method, path, range_hdr or "none", entry.current_disk_bytes(), total_sz or "live",
         )
-        assert proc.stdout is not None
-        while True:
-            chunk = await proc.stdout.read(65536)
-            if not chunk:
-                break
-            writer.write(chunk)
+
+        if total_sz is not None and total_sz > 0:
+            req_start = 0
+            req_end = total_sz - 1
+            is_partial = False
+            if range_hdr:
+                rm = re.match(r"^bytes=(\d*)-(\d*)$", range_hdr, re.I)
+                if rm:
+                    s_part, e_part = rm.group(1), rm.group(2)
+                    if s_part == "" and e_part != "":
+                        suffix = int(e_part)
+                        req_start = max(0, total_sz - suffix)
+                        req_end = total_sz - 1
+                        is_partial = True
+                    elif s_part != "":
+                        req_start = int(s_part)
+                        req_end = min(total_sz - 1, int(e_part)) if e_part != "" else (total_sz - 1)
+                        is_partial = True
+
+            if req_start >= total_sz or req_start > req_end:
+                writer.write(
+                    f"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total_sz}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode("latin-1")
+                )
+                await writer.drain()
+                return
+
+            content_len = req_end - req_start + 1
+            if is_partial:
+                hdr_lines = [
+                    "HTTP/1.1 206 Partial Content",
+                    f"Content-Type: {entry.content_type}",
+                    "Accept-Ranges: bytes",
+                    f"Content-Range: bytes {req_start}-{req_end}/{total_sz}",
+                    f"Content-Length: {content_len}",
+                    "Connection: close",
+                ]
+            else:
+                hdr_lines = [
+                    "HTTP/1.1 200 OK",
+                    f"Content-Type: {entry.content_type}",
+                    "Accept-Ranges: bytes",
+                    f"Content-Length: {content_len}",
+                    "Connection: close",
+                ]
+            writer.write(("\r\n".join(hdr_lines) + "\r\n\r\n").encode("latin-1"))
             await writer.drain()
+            if method == "HEAD":
+                return
+
+            pos = req_start
+            stall_since: Optional[float] = None
+            with open(entry.file_path, "rb") as f:
+                while pos <= req_end:
+                    avail = entry.current_disk_bytes()
+                    if pos < avail:
+                        stall_since = None
+                        f.seek(pos)
+                        to_read = min(65536, req_end - pos + 1, avail - pos)
+                        chunk = f.read(to_read)
+                        if chunk:
+                            writer.write(chunk)
+                            await writer.drain()
+                            pos += len(chunk)
+                            continue
+                    if entry.done:
+                        break
+                    now = time.monotonic()
+                    if stall_since is None:
+                        stall_since = now
+                    elif (now - stall_since) > 25.0:
+                        break
+                    await asyncio.sleep(0.02)
+        else:
+            # Live / growing MPEG-TS stream without fixed Content-Length
+            writer.write(
+                f"HTTP/1.1 200 OK\r\nContent-Type: {entry.content_type}\r\nConnection: close\r\n\r\n".encode("latin-1")
+            )
+            await writer.drain()
+            if method == "HEAD":
+                return
+            pos = 0
+            stall_since = None
+            with open(entry.file_path, "rb") as f:
+                while True:
+                    avail = entry.current_disk_bytes()
+                    if pos < avail:
+                        stall_since = None
+                        f.seek(pos)
+                        chunk = f.read(min(65536, avail - pos))
+                        if chunk:
+                            writer.write(chunk)
+                            await writer.drain()
+                            pos += len(chunk)
+                            continue
+                    if entry.done:
+                        break
+                    now = time.monotonic()
+                    if stall_since is None:
+                        stall_since = now
+                    elif (now - stall_since) > 25.0:
+                        break
+                    await asyncio.sleep(0.02)
+
+        try:
+            if writer.can_write_eof():
+                writer.write_eof()
+        except Exception:
+            pass
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     except Exception as exc:
         logger.debug("External video stream relay closed: %s", exc)
     finally:
-        if proc is not None:
-            try:
-                proc.kill()
-            except Exception:
-                pass
         try:
             writer.close()
             await writer.wait_closed()
@@ -4279,81 +4631,69 @@ class AmigaClientSession:
                 return False
 
     async def _launch_external_player(self, raw_target: str) -> None:
-        """Resolves a video URL (YouTube, Twitch, Mediathek, or direct <video>) into a plain-HTTP
-        IPv4 LAN stream URL served by our built-in HTTP proxy (port 7779) and launches V-MPlayer on Amiga."""
+        """Prebuffers a YouTube / Twitch / Mediathek / HTML5 video into a single-upstream local cache
+        and launches V-MPlayer / Emotion on Amiga over plain-HTTP IPv4 LAN (port 7779) with zero YouTube 429s."""
         resolved_url = (raw_target or "").strip()
         try:
             if self.page:
+                if not resolved_url and self.page.url:
+                    resolved_url = self.page.url.strip()
                 try:
                     dom_media = await self.page.evaluate("""() => {
                         let foundSrc = '';
                         document.querySelectorAll('video').forEach(v => {
                             try { v.pause(); } catch(e) {}
                             const s = v.currentSrc || v.src || '';
-                            if (!foundSrc && s && (s.startsWith('http://') || s.startsWith('https://'))) {
+                            if (!foundSrc && s && (s.startsWith('http://') || s.startsWith('https://')) && !s.includes('googlevideo.com')) {
                                 foundSrc = s;
                             }
                         });
                         return foundSrc;
                     }""")
-                    if dom_media and (not resolved_url or resolved_url == getattr(self, "_cached_page_url", "")):
+                    if dom_media and (
+                        not resolved_url
+                        or resolved_url.lower() == getattr(self, "_cached_page_url", "")
+                    ) and "youtube.com" not in resolved_url.lower() and "youtu.be" not in resolved_url.lower():
                         resolved_url = dom_media
                 except Exception:
                     pass
 
-            # Prefer the virtualenv yt-dlp / python -m yt_dlp (cross-platform: Linux, Windows .exe, macOS)
-            py_dir = os.path.dirname(sys.executable)
-            venv_ytdlp_win = os.path.join(py_dir, "yt-dlp.exe")
-            venv_ytdlp_unix = os.path.join(py_dir, "yt-dlp")
-            ytdlp_cmd: List[str] = []
-            if os.path.isfile(venv_ytdlp_win):
-                ytdlp_cmd = [venv_ytdlp_win]
-            elif os.path.isfile(venv_ytdlp_unix):
-                ytdlp_cmd = [venv_ytdlp_unix]
-            else:
-                sys_ytdlp = shutil.which("yt-dlp")
-                if sys_ytdlp:
-                    ytdlp_cmd = [sys_ytdlp]
-                else:
-                    ytdlp_cmd = [sys.executable, "-m", "yt_dlp"]
-
-            upstream_urls: List[str] = []
-            if ytdlp_cmd and resolved_url.startswith(("http://", "https://")):
-                proc = await asyncio.create_subprocess_exec(
-                    *ytdlp_cmd,
-                    "--no-playlist",
-                    "--no-warnings",
-                    "--extractor-args", "youtube:player_client=android,ios,tv,web",
-                    "-f", "best[ext=mp4][vcodec^=avc1][acodec!=none]/18/best[ext=mp4]/best",
-                    "-g",
-                    resolved_url,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                try:
-                    stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=8.0)
-                    if proc.returncode == 0 and stdout:
-                        upstream_urls = [
-                            ln.strip()
-                            for ln in stdout.decode("utf-8", errors="replace").splitlines()
-                            if ln.strip().startswith(("http://", "https://"))
-                        ]
-                        if upstream_urls:
-                            logger.info("Resolved external player stream via yt-dlp: %s", upstream_urls[0][:120])
-                except asyncio.TimeoutError:
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-
-            target_stream = upstream_urls[0] if upstream_urls else resolved_url
-            if not target_stream:
+            if not resolved_url or not resolved_url.startswith(("http://", "https://")):
                 return
 
-            # Register in the built-in plain-HTTP IPv4 stream relay (port 7779) so Amiga V-MPlayer
-            # gets a short, clean http://<server-ip>:7779/video/<id>.mp4 URL without IPv6/TLS1.3/403 issues.
-            # Honor VORTEX_PUBLIC_HOST when running inside Docker/NAT; modern Amiga clients also automatically
-            # rewrite relay URLs to app->server_host (the exact IP the Amiga connected to).
+            self._send_progress(25, "Externes Video wird vorbereitet...")
+
+            cookies_list: List[Dict[str, Any]] = []
+            if self.context is not None:
+                try:
+                    cookies_list = await asyncio.wait_for(self.context.cookies(), timeout=1.5)
+                except Exception:
+                    cookies_list = []
+
+            entry = register_ext_video_stream(resolved_url, cookies=cookies_list)
+
+            # Wait until initial MP4 moov + media frames (or 256 KB of MPEG-TS) are buffered on disk
+            # so YouTube's JS challenge & site-enforced sleep complete BEFORE V-MPlayer connects.
+            t_wait_start = time.monotonic()
+            sent_mid_status = False
+            while self.running and (time.monotonic() - t_wait_start) < 28.0:
+                if entry.is_ready_to_launch():
+                    break
+                if entry.failed and entry.current_disk_bytes() == 0:
+                    break
+                if not sent_mid_status and (time.monotonic() - t_wait_start) > 2.5:
+                    sent_mid_status = True
+                    self._send_progress(60, "Puffere Videostream fuer externen Player...")
+                await asyncio.sleep(0.05)
+
+            if not self.running:
+                return
+
+            if entry.current_disk_bytes() == 0 and entry.failed:
+                logger.warning("External player stream preparation failed for '%s': %s", resolved_url, entry.error_msg)
+                self._send_progress(100, f"Externes Video Fehler: {entry.error_msg[:36]}" if entry.error_msg else "Externes Video nicht verfuegbar")
+                return
+
             server_ip = (os.environ.get("VORTEX_PUBLIC_HOST") or "").strip()
             if not server_ip:
                 server_ip = "127.0.0.1"
@@ -4369,14 +4709,13 @@ class AmigaClientSession:
                     pass
 
             stream_port = int(os.environ.get("VORTEX_STREAM_PORT", "7779"))
-            stream_id = register_ext_video_stream(target_stream, source_url=resolved_url)
-            play_url = f"http://{server_ip}:{stream_port}/video/{stream_id}.mp4"
-            logger.info("Sending @EXTPLAY_LAUNCH to Amiga: %s -> %s", resolved_url, play_url)
+            play_url = f"http://{server_ip}:{stream_port}/video/{entry.sid}.{entry.ext}"
+            self._send_progress(100, "Starte externen Video-Player...")
+            logger.info("Sending @EXTPLAY_LAUNCH to Amiga: %s -> %s (buffered=%d bytes)", resolved_url, play_url, entry.current_disk_bytes())
             self._send_nav_update(f"@EXTPLAY_LAUNCH:{play_url}", title="External Video")
         except Exception as e:
             logger.warning("Error in _launch_external_player('%s'): %s", raw_target, e)
-            if resolved_url:
-                self._send_nav_update(f"@EXTPLAY_LAUNCH:{resolved_url}", title="External Video")
+            self._send_progress(100, "Externes Video Fehler")
 
     def _send_nav_update(self, url: str, tab_idx: int = -1, title: str = "") -> None:
         if not self.running or not url:

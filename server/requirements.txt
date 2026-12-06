@@ -4,5 +4,5 @@ websockets>=12.0
 lz4>=4.3.0
 Pillow>=10.0.0
 PyTurboJPEG>=1.7.0
-yt-dlp>=2024.10.0
+yt-dlp[default]>=2026.11.0
 PyAudioWPatch>=0.2.12.6; sys_platform == "win32"
