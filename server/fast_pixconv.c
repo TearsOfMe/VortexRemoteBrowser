@@ -2050,4 +2050,717 @@ VORTEX_EXPORT int x11_capture_to_frame_packet(
     return 11 + comp_len;
 }
 #endif
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+#ifndef PW_RENDERFULLCONTENT
+#define PW_RENDERFULLCONTENT 0x00000002
+#endif
+#ifndef MOUSEEVENTF_VIRTUALDESK
+#define MOUSEEVENTF_VIRTUALDESK 0x4000
+#endif
+
+typedef HRESULT (WINAPI *PFN_DwmGetWindowAttribute)(HWND, DWORD, PVOID, DWORD);
+typedef BOOL    (WINAPI *PFN_SetProcessDpiAwarenessContext)(HANDLE);
+
+static CRITICAL_SECTION              s_w32_cs;
+static volatile LONG                 s_w32_init_state = 0;
+static PFN_DwmGetWindowAttribute     s_pfn_dwm_get_attr = NULL;
+static HDC                           s_w32_mem_dc = NULL;
+static HBITMAP                       s_w32_dib = NULL;
+static HGDIOBJ                       s_w32_old_bmp = NULL;
+static uint8_t                      *s_w32_bits = NULL;
+static int                           s_w32_w = 0;
+static int                           s_w32_h = 0;
+
+static void ensure_w32_init(void)
+{
+    if (InterlockedCompareExchange(&s_w32_init_state, 1, 0) == 0) {
+        InitializeCriticalSection(&s_w32_cs);
+        HMODULE hUser = GetModuleHandleA("user32.dll");
+        if (hUser) {
+            PFN_SetProcessDpiAwarenessContext pfnDpi =
+                (PFN_SetProcessDpiAwarenessContext)(void *)GetProcAddress(hUser, "SetProcessDpiAwarenessContext");
+            if (pfnDpi) {
+                /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 == (HANDLE)-4 */
+                pfnDpi((HANDLE)(intptr_t)-4);
+            }
+        }
+        HMODULE hDwm = LoadLibraryA("dwmapi.dll");
+        if (hDwm) {
+            s_pfn_dwm_get_attr = (PFN_DwmGetWindowAttribute)(void *)GetProcAddress(hDwm, "DwmGetWindowAttribute");
+        }
+        InterlockedExchange(&s_w32_init_state, 2);
+    } else {
+        while (s_w32_init_state != 2) {
+            Sleep(1);
+        }
+    }
+}
+
+static void destroy_w32_dib_locked(void)
+{
+    if (s_w32_mem_dc && s_w32_old_bmp) {
+        SelectObject(s_w32_mem_dc, s_w32_old_bmp);
+        s_w32_old_bmp = NULL;
+    }
+    if (s_w32_dib) {
+        DeleteObject(s_w32_dib);
+        s_w32_dib = NULL;
+    }
+    if (s_w32_mem_dc) {
+        DeleteDC(s_w32_mem_dc);
+        s_w32_mem_dc = NULL;
+    }
+    s_w32_bits = NULL;
+    s_w32_w = 0;
+    s_w32_h = 0;
+}
+
+VORTEX_EXPORT void win32_close_handles(void)
+{
+    ensure_w32_init();
+    EnterCriticalSection(&s_w32_cs);
+    destroy_w32_dib_locked();
+    LeaveCriticalSection(&s_w32_cs);
+}
+
+typedef struct {
+    DWORD target_pid;
+    HWND  best_hwnd;
+    long  best_area;
+} Win32FindCtx;
+
+static BOOL CALLBACK enum_browser_wnd_proc(HWND hwnd, LPARAM lParam)
+{
+    Win32FindCtx *ctx = (Win32FindCtx *)lParam;
+    if (!IsWindowVisible(hwnd)) return TRUE;
+
+    DWORD wnd_pid = 0;
+    GetWindowThreadProcessId(hwnd, &wnd_pid);
+    if (ctx->target_pid != 0 && wnd_pid != ctx->target_pid) {
+        return TRUE;
+    }
+
+    char cls[64];
+    cls[0] = '\0';
+    GetClassNameA(hwnd, cls, sizeof(cls));
+    if (ctx->target_pid == 0) {
+        if (strcmp(cls, "Chrome_WidgetWin_1") != 0 && strcmp(cls, "MozillaWindowClass") != 0) {
+            return TRUE;
+        }
+    } else if (strcmp(cls, "Chrome_MessageWindow") == 0) {
+        return TRUE;
+    }
+
+    LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
+    if (ex & WS_EX_TOOLWINDOW) return TRUE;
+
+    RECT r;
+    if (!GetWindowRect(hwnd, &r)) return TRUE;
+    long w = r.right - r.left;
+    long h = r.bottom - r.top;
+    if (w >= 200 && h >= 140) {
+        long area = w * h;
+        if (area > ctx->best_area) {
+            ctx->best_area = area;
+            ctx->best_hwnd = hwnd;
+        }
+    }
+    return TRUE;
+}
+
+static HWND find_browser_hwnd(int target_pid)
+{
+    Win32FindCtx ctx;
+    ctx.target_pid = (target_pid > 0) ? (DWORD)target_pid : 0;
+    ctx.best_hwnd  = NULL;
+    ctx.best_area  = 0;
+    EnumWindows(enum_browser_wnd_proc, (LPARAM)&ctx);
+    return ctx.best_hwnd;
+}
+
+static HWND resolve_browser_hwnd(uint64_t target_hwnd, int target_pid)
+{
+    if (target_hwnd != 0) {
+        HWND h = (HWND)(uintptr_t)target_hwnd;
+        if (IsWindow(h) && IsWindowVisible(h)) {
+            return h;
+        }
+    }
+    return find_browser_hwnd(target_pid);
+}
+
+static void get_hwnd_visible_bounds(HWND hwnd, RECT *out_vis, RECT *out_win)
+{
+    RECT wr = {0, 0, 0, 0};
+    GetWindowRect(hwnd, &wr);
+    if (out_win) *out_win = wr;
+    if (s_pfn_dwm_get_attr) {
+        RECT er = {0, 0, 0, 0};
+        /* DWMWA_EXTENDED_FRAME_BOUNDS == 9 */
+        if (SUCCEEDED(s_pfn_dwm_get_attr(hwnd, 9, &er, sizeof(er))) &&
+            (er.right > er.left) && (er.bottom > er.top)) {
+            *out_vis = er;
+            return;
+        }
+    }
+    *out_vis = wr;
+}
+
+VORTEX_EXPORT int win32_resize_main_window(uint64_t target_hwnd, int target_pid, int width, int height)
+{
+    if (width < 320 || height < 200) return -1;
+    ensure_w32_init();
+    HWND hwnd = resolve_browser_hwnd(target_hwnd, target_pid);
+    if (!hwnd) return 0;
+
+    if (IsIconic(hwnd)) {
+        ShowWindow(hwnd, SW_RESTORE);
+    }
+    if (IsZoomed(hwnd)) {
+        ShowWindow(hwnd, SW_RESTORE);
+    }
+
+    RECT vis, win;
+    get_hwnd_visible_bounds(hwnd, &vis, &win);
+    int pad_l = (int)(vis.left - win.left);
+    int pad_t = (int)(vis.top  - win.top);
+    int pad_r = (int)(win.right  - vis.right);
+    int pad_b = (int)(win.bottom - vis.bottom);
+
+    int tx_vis = (int)vis.left;
+    int ty_vis = (int)vis.top;
+    HMONITOR hMon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (hMon) {
+        MONITORINFO mi;
+        memset(&mi, 0, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoA(hMon, &mi)) {
+            int wl = (int)mi.rcWork.left;
+            int wt = (int)mi.rcWork.top;
+            int wr = (int)mi.rcWork.right;
+            int wb = (int)mi.rcWork.bottom;
+            if (tx_vis + width > wr)  tx_vis = wr - width;
+            if (ty_vis + height > wb) ty_vis = wb - height;
+            if (tx_vis < wl)          tx_vis = wl;
+            if (ty_vis < wt)          ty_vis = wt;
+        }
+    }
+
+    int cur_vw = (int)(vis.right - vis.left);
+    int cur_vh = (int)(vis.bottom - vis.top);
+    if (vis.left != tx_vis || vis.top != ty_vis || cur_vw != width || cur_vh != height) {
+        SetWindowPos(
+            hwnd,
+            NULL,
+            tx_vis - pad_l,
+            ty_vis - pad_t,
+            width + pad_l + pad_r,
+            height + pad_t + pad_b,
+            SWP_NOZORDER | SWP_NOACTIVATE
+        );
+    }
+    return 1;
+}
+
+static void focus_browser_if_needed(HWND hwnd, int target_pid)
+{
+    DWORD br_pid = (target_pid > 0) ? (DWORD)target_pid : 0;
+    if (br_pid == 0 && hwnd) {
+        GetWindowThreadProcessId(hwnd, &br_pid);
+    }
+    HWND fg = GetForegroundWindow();
+    if (fg && br_pid != 0) {
+        DWORD fg_pid = 0;
+        GetWindowThreadProcessId(fg, &fg_pid);
+        if (fg_pid == br_pid) {
+            return; /* Already focused (either main window or extension popup!) */
+        }
+    }
+    if (!hwnd) {
+        hwnd = find_browser_hwnd(target_pid);
+    }
+    if (hwnd) {
+        if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
+    }
+}
+
+VORTEX_EXPORT int win32_send_mouse(uint64_t target_hwnd, int target_pid, int event_kind, int x, int y, int button_or_delta)
+{
+    ensure_w32_init();
+    HWND hwnd = resolve_browser_hwnd(target_hwnd, target_pid);
+    int base_x = 0, base_y = 0;
+    if (hwnd) {
+        RECT vis;
+        get_hwnd_visible_bounds(hwnd, &vis, NULL);
+        base_x = (int)vis.left;
+        base_y = (int)vis.top;
+    }
+
+    if (event_kind == 1 || event_kind == 3) {
+        focus_browser_if_needed(hwnd, target_pid);
+    }
+
+    int sx = base_x + (x < 0 ? 0 : x);
+    int sy = base_y + (y < 0 ? 0 : y);
+
+    int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (vw <= 1) vw = GetSystemMetrics(SM_CXSCREEN);
+    if (vh <= 1) vh = GetSystemMetrics(SM_CYSCREEN);
+    if (vw <= 1) vw = 1920;
+    if (vh <= 1) vh = 1080;
+
+    LONG abs_x = (LONG)(((int64_t)(sx - vx) * 65535LL) / (int64_t)(vw - 1));
+    LONG abs_y = (LONG)(((int64_t)(sy - vy) * 65535LL) / (int64_t)(vh - 1));
+
+    INPUT inps[3];
+    memset(inps, 0, sizeof(inps));
+    UINT count = 0;
+
+    inps[0].type = INPUT_MOUSE;
+    inps[0].mi.dx = abs_x;
+    inps[0].mi.dy = abs_y;
+    inps[0].mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+    count = 1;
+
+    if (event_kind == 1 || event_kind == 2 || event_kind == 3) {
+        DWORD down_f = MOUSEEVENTF_LEFTDOWN, up_f = MOUSEEVENTF_LEFTUP;
+        if (button_or_delta == 2) {
+            down_f = MOUSEEVENTF_MIDDLEDOWN;
+            up_f   = MOUSEEVENTF_MIDDLEUP;
+        } else if (button_or_delta == 3) {
+            down_f = MOUSEEVENTF_RIGHTDOWN;
+            up_f   = MOUSEEVENTF_RIGHTUP;
+        }
+        if (event_kind == 1) {
+            inps[0].mi.dwFlags |= down_f;
+        } else if (event_kind == 2) {
+            inps[0].mi.dwFlags |= up_f;
+        } else {
+            inps[1] = inps[0];
+            inps[1].mi.dwFlags = down_f;
+            inps[2] = inps[0];
+            inps[2].mi.dwFlags = up_f;
+            count = 3;
+        }
+    } else if (event_kind == 4 && button_or_delta != 0) {
+        inps[1].type = INPUT_MOUSE;
+        inps[1].mi.dwFlags = MOUSEEVENTF_WHEEL;
+        inps[1].mi.mouseData = (DWORD)(-(button_or_delta));
+        count = 2;
+    }
+
+    SendInput(count, inps, sizeof(INPUT));
+    return 0;
+}
+
+static WORD keysym_to_win32_vk(uint32_t ks)
+{
+    switch (ks) {
+        case 0xFF0D: return VK_RETURN;
+        case 0xFF08: return VK_BACK;
+        case 0xFF09: return VK_TAB;
+        case 0xFF1B: return VK_ESCAPE;
+        case 0xFFFF: return VK_DELETE;
+        case 0xFF50: return VK_HOME;
+        case 0xFF51: return VK_LEFT;
+        case 0xFF52: return VK_UP;
+        case 0xFF53: return VK_RIGHT;
+        case 0xFF54: return VK_DOWN;
+        case 0xFF55: return VK_PRIOR;
+        case 0xFF56: return VK_NEXT;
+        case 0xFF57: return VK_END;
+        default: break;
+    }
+    if (ks >= 0xFFBE && ks <= 0xFFC7) {
+        return (WORD)(VK_F1 + (ks - 0xFFBE));
+    }
+    return 0;
+}
+
+VORTEX_EXPORT int win32_send_keysym(uint64_t target_hwnd, int target_pid, uint32_t keysym, int shift_mod, int ctrl_mod, int alt_mod)
+{
+    if (keysym == 0) return -1;
+    ensure_w32_init();
+    HWND hwnd = resolve_browser_hwnd(target_hwnd, target_pid);
+    focus_browser_if_needed(hwnd, target_pid);
+
+    WORD vk = keysym_to_win32_vk(keysym);
+    if (vk == 0 && (ctrl_mod || alt_mod)) {
+        uint32_t cp = (keysym >= 0x01000000U) ? (keysym & 0x00FFFFFFU) : keysym;
+        if (cp >= 'a' && cp <= 'z') vk = (WORD)('A' + (cp - 'a'));
+        else if (cp >= 'A' && cp <= 'Z') vk = (WORD)cp;
+        else if (cp >= '0' && cp <= '9') vk = (WORD)cp;
+    }
+
+    INPUT inps[8];
+    memset(inps, 0, sizeof(inps));
+    UINT n = 0;
+
+    if (vk != 0) {
+        if (ctrl_mod)  { inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = VK_CONTROL; n++; }
+        if (alt_mod)   { inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = VK_MENU;    n++; }
+        if (shift_mod) { inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = VK_SHIFT;   n++; }
+
+        inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = vk; n++;
+        inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = vk; inps[n].ki.dwFlags = KEYEVENTF_KEYUP; n++;
+
+        if (shift_mod) { inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = VK_SHIFT;   inps[n].ki.dwFlags = KEYEVENTF_KEYUP; n++; }
+        if (alt_mod)   { inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = VK_MENU;    inps[n].ki.dwFlags = KEYEVENTF_KEYUP; n++; }
+        if (ctrl_mod)  { inps[n].type = INPUT_KEYBOARD; inps[n].ki.wVk = VK_CONTROL; inps[n].ki.dwFlags = KEYEVENTF_KEYUP; n++; }
+    } else {
+        /* Layout-independent Unicode character injection (works on DE/EN/FR/ES keyboards alike!) */
+        uint32_t cp = (keysym >= 0x01000000U) ? (keysym & 0x00FFFFFFU) : keysym;
+        if (cp > 0 && cp <= 0xFFFFU) {
+            inps[n].type = INPUT_KEYBOARD;
+            inps[n].ki.wScan = (WORD)cp;
+            inps[n].ki.dwFlags = KEYEVENTF_UNICODE;
+            n++;
+            inps[n].type = INPUT_KEYBOARD;
+            inps[n].ki.wScan = (WORD)cp;
+            inps[n].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+            n++;
+        } else if (cp > 0xFFFFU && cp <= 0x10FFFFU) {
+            uint32_t u = cp - 0x10000U;
+            WORD hi = (WORD)(0xD800U + (u >> 10));
+            WORD lo = (WORD)(0xDC00U + (u & 0x3FFU));
+            inps[n].type = INPUT_KEYBOARD; inps[n].ki.wScan = hi; inps[n].ki.dwFlags = KEYEVENTF_UNICODE; n++;
+            inps[n].type = INPUT_KEYBOARD; inps[n].ki.wScan = lo; inps[n].ki.dwFlags = KEYEVENTF_UNICODE; n++;
+            inps[n].type = INPUT_KEYBOARD; inps[n].ki.wScan = hi; inps[n].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP; n++;
+            inps[n].type = INPUT_KEYBOARD; inps[n].ki.wScan = lo; inps[n].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP; n++;
+        }
+    }
+
+    if (n > 0) {
+        SendInput(n, inps, sizeof(INPUT));
+    }
+    return 0;
+}
+
+static void win32_bgrx32_to_yuv420p(
+    const uint8_t * VORTEX_RESTRICT src_bgrx,
+    int                             src_stride,
+    int                             cap_w,
+    int                             cap_h,
+    uint8_t       * VORTEX_RESTRICT dst_yuv,
+    int                             width,
+    int                             height
+)
+{
+    uint8_t *dst_y = dst_yuv;
+    uint8_t *dst_u = dst_yuv + (size_t)width * (size_t)height;
+    uint8_t *dst_v = dst_u   + ((size_t)width / 2) * ((size_t)height / 2);
+
+    if (cap_w < width || cap_h < height) {
+        memset(dst_y, 16,  (size_t)width * (size_t)height);
+        memset(dst_u, 128, ((size_t)width / 2) * ((size_t)height / 2));
+        memset(dst_v, 128, ((size_t)width / 2) * ((size_t)height / 2));
+    }
+
+    int eff_w = (cap_w < width)  ? (cap_w & ~1) : width;
+    int eff_h = (cap_h < height) ? (cap_h & ~1) : height;
+
+    #pragma omp parallel for schedule(static) if (eff_w * eff_h >= 500000)
+    for (int y = 0; y < eff_h; y++) {
+        const uint8_t *srow = src_bgrx + (size_t)y * (size_t)src_stride;
+        uint8_t       *yrow = dst_y    + (size_t)y * (size_t)width;
+        for (int x = 0; x < eff_w; x++) {
+            int b = srow[x * 4 + 0];
+            int g = srow[x * 4 + 1];
+            int r = srow[x * 4 + 2];
+            int yv = (77 * r + 150 * g + 29 * b + 128) >> 8;
+            yrow[x] = (uint8_t)((yv < 0) ? 0 : ((yv > 255) ? 255 : yv));
+        }
+    }
+
+    int half_w = width / 2;
+    int eff_hw = eff_w / 2;
+    int eff_hh = eff_h / 2;
+    #pragma omp parallel for schedule(static) if (eff_w * eff_h >= 500000)
+    for (int y2 = 0; y2 < eff_hh; y2++) {
+        const uint8_t *r0 = src_bgrx + (size_t)(y2 * 2)     * (size_t)src_stride;
+        const uint8_t *r1 = src_bgrx + (size_t)(y2 * 2 + 1) * (size_t)src_stride;
+        uint8_t       *urow = dst_u  + (size_t)y2 * (size_t)half_w;
+        uint8_t       *vrow = dst_v  + (size_t)y2 * (size_t)half_w;
+        for (int x2 = 0; x2 < eff_hw; x2++) {
+            int o = x2 * 8;
+            int b = (r0[o + 0] + r0[o + 4] + r1[o + 0] + r1[o + 4] + 2) >> 2;
+            int g = (r0[o + 1] + r0[o + 5] + r1[o + 1] + r1[o + 5] + 2) >> 2;
+            int r = (r0[o + 2] + r0[o + 6] + r1[o + 2] + r1[o + 6] + 2) >> 2;
+            int uv = ((-43 * r - 85 * g + 128 * b + 128) >> 8) + 128;
+            int vv = ((128 * r - 107 * g - 21 * b + 128) >> 8) + 128;
+            urow[x2] = (uint8_t)((uv < 0) ? 0 : ((uv > 255) ? 255 : uv));
+            vrow[x2] = (uint8_t)((vv < 0) ? 0 : ((vv > 255) ? 255 : vv));
+        }
+    }
+}
+
+VORTEX_EXPORT int win32_capture_to_frame_packet(
+    uint64_t target_hwnd,
+    int      target_pid,
+    int      width,
+    int      height,
+    int      pixel_format,
+    int      force_full,
+    int      allow_yuv_rect,
+    int      lz4_accel,
+    uint8_t *prev_buf,
+    uint8_t *work_buf,
+    uint8_t *dst_pkt,
+    int      dst_pkt_cap
+)
+{
+    if (width <= 0 || height <= 0 || !prev_buf || !work_buf || !dst_pkt || dst_pkt_cap <= 32) {
+        return -1;
+    }
+    ensure_w32_init();
+    HWND hwnd = resolve_browser_hwnd(target_hwnd, target_pid);
+    if (!hwnd) {
+        return -2;
+    }
+
+    RECT vis, win;
+    get_hwnd_visible_bounds(hwnd, &vis, &win);
+    int cap_w = width;
+    int cap_h = height;
+
+    EnterCriticalSection(&s_w32_cs);
+    if (!s_w32_dib || s_w32_w != cap_w || s_w32_h != cap_h) {
+        destroy_w32_dib_locked();
+        HDC scrDC = GetDC(NULL);
+        s_w32_mem_dc = CreateCompatibleDC(scrDC);
+        BITMAPINFO bmi;
+        memset(&bmi, 0, sizeof(bmi));
+        bmi.bmiHeader.biSize        = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth       = cap_w;
+        bmi.bmiHeader.biHeight      = -cap_h; /* Top-down DIB */
+        bmi.bmiHeader.biPlanes      = 1;
+        bmi.bmiHeader.biBitCount    = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        void *bits = NULL;
+        s_w32_dib = CreateDIBSection(scrDC, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
+        ReleaseDC(NULL, scrDC);
+        if (!s_w32_mem_dc || !s_w32_dib || !bits) {
+            destroy_w32_dib_locked();
+            LeaveCriticalSection(&s_w32_cs);
+            return -3;
+        }
+        s_w32_old_bmp = SelectObject(s_w32_mem_dc, s_w32_dib);
+        s_w32_bits = (uint8_t *)bits;
+        s_w32_w = cap_w;
+        s_w32_h = cap_h;
+    }
+
+    /* Check if browser or one of its extension popups is the foreground window and fully inside the virtual screen */
+    HWND fg = GetForegroundWindow();
+    DWORD fg_pid = 0, br_pid = 0;
+    if (fg) GetWindowThreadProcessId(fg, &fg_pid);
+    GetWindowThreadProcessId(hwnd, &br_pid);
+
+    int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (vw <= 1) vw = GetSystemMetrics(SM_CXSCREEN);
+    if (vh <= 1) vh = GetSystemMetrics(SM_CYSCREEN);
+    int on_screen = (vis.left >= vx && vis.top >= vy && (vis.left + cap_w) <= (vx + vw) && (vis.top + cap_h) <= (vy + vh));
+
+    BOOL ok = FALSE;
+    if (on_screen && fg && (fg == hwnd || (br_pid != 0 && fg_pid == br_pid)) && !IsIconic(hwnd)) {
+        /* Foreground fast path: DWM-composited desktop BitBlt captures browser chrome + open extension popups + menus! */
+        HDC scrDC = GetDC(NULL);
+        if (scrDC) {
+            ok = BitBlt(s_w32_mem_dc, 0, 0, cap_w, cap_h, scrDC, (int)vis.left, (int)vis.top, SRCCOPY);
+            ReleaseDC(NULL, scrDC);
+        }
+    }
+    if (!ok) {
+        /* Background / occluded / partially off-screen fallback: PrintWindow with PW_RENDERFULLCONTENT */
+        ok = PrintWindow(hwnd, s_w32_mem_dc, PW_RENDERFULLCONTENT);
+    }
+    if (!ok) {
+        LeaveCriticalSection(&s_w32_cs);
+        return -4;
+    }
+
+    int stride = cap_w * 4;
+    size_t num_pixels = (size_t)width * (size_t)height;
+    size_t raw_frame_bytes = 0;
+    int bpp = 1;
+
+    if (pixel_format == FMT_YUV420P) {
+        bpp = 1;
+        raw_frame_bytes = (num_pixels * 3) / 2;
+        win32_bgrx32_to_yuv420p(s_w32_bits, stride, cap_w, cap_h, work_buf, width, height);
+    } else if (pixel_format == FMT_RGB565) {
+        bpp = 2;
+        raw_frame_bytes = num_pixels * 2;
+        #pragma omp parallel for schedule(static) if (cap_w * cap_h >= 500000)
+        for (int y = 0; y < cap_h; y++) {
+            const uint8_t *srow = s_w32_bits + (size_t)y * (size_t)stride;
+            uint8_t *drow = work_buf + (size_t)y * (size_t)width * 2;
+            for (int x = 0; x < cap_w; x++) {
+                uint16_t b = srow[x * 4 + 0];
+                uint16_t g = srow[x * 4 + 1];
+                uint16_t r = srow[x * 4 + 2];
+                uint16_t v = (uint16_t)(((r & 0xF8U) << 8) | ((g & 0xFCU) << 3) | (b >> 3));
+                drow[x * 2 + 0] = (uint8_t)(v >> 8);
+                drow[x * 2 + 1] = (uint8_t)(v & 0xFFU);
+            }
+        }
+    } else {
+        bpp = 4;
+        raw_frame_bytes = num_pixels * 4;
+        #pragma omp parallel for schedule(static) if (cap_w * cap_h >= 500000)
+        for (int y = 0; y < cap_h; y++) {
+            const uint8_t *srow = s_w32_bits + (size_t)y * (size_t)stride;
+            uint8_t *drow = work_buf + (size_t)y * (size_t)width * 4;
+            for (int x = 0; x < cap_w; x++) {
+                drow[x * 4 + 0] = 0xFFU;
+                drow[x * 4 + 1] = srow[x * 4 + 2];
+                drow[x * 4 + 2] = srow[x * 4 + 1];
+                drow[x * 4 + 3] = srow[x * 4 + 0];
+            }
+        }
+    }
+    LeaveCriticalSection(&s_w32_cs);
+
+    int video_mode = (lz4_accel & 0x100) ? 1 : 0;
+    lz4_accel &= 0xFF;
+    if (lz4_accel < 1) lz4_accel = 1;
+
+    if (pixel_format == FMT_YUV420P) {
+        filter_yuv420p_for_lz4(work_buf, prev_buf, width, height, force_full, video_mode);
+    }
+
+    if (!force_full) {
+        if (pixel_format == FMT_YUV420P && !allow_yuv_rect) {
+            if (fast_memeq(work_buf, prev_buf, raw_frame_bytes)) {
+                return 0;
+            }
+            memcpy(prev_buf, work_buf, raw_frame_bytes);
+        } else {
+            DirtySubRect rects[VB_MAX_MULTI_RECTS];
+            int nrects = find_and_update_multi_rects(work_buf, prev_buf, width, height, bpp, rects);
+            if (nrects == 0) {
+                return 0;
+            }
+            if (nrects == 1) {
+                int rx = rects[0].rx, ry = rects[0].ry, rw = rects[0].rw, rh = rects[0].rh;
+                if (rw > 0 && rh > 0 && ((size_t)rw * (size_t)rh < (num_pixels * 95) / 100)) {
+                    size_t sub_bytes = (pixel_format == FMT_YUV420P)
+                        ? (((size_t)rw * (size_t)rh * 3) / 2)
+                        : ((size_t)rw * (size_t)rh * (size_t)bpp);
+                    if (s_tls_rect_cap < sub_bytes) {
+                        uint8_t *nb = (uint8_t *)realloc(s_tls_rect_scratch, sub_bytes);
+                        if (!nb) return -9;
+                        s_tls_rect_scratch = nb;
+                        s_tls_rect_cap = sub_bytes;
+                    }
+                    if (pixel_format == FMT_YUV420P) {
+                        pack_sub_rect_yuv420p(work_buf, s_tls_rect_scratch, width, height, rx, ry, rw, rh);
+                    } else {
+                        pack_sub_rect(work_buf, s_tls_rect_scratch, width, bpp, rx, ry, rw, rh);
+                    }
+                    int comp_len = LZ4_compress_fast(
+                        (const char *)s_tls_rect_scratch,
+                        (char *)(dst_pkt + 11 + 8),
+                        (int)sub_bytes,
+                        dst_pkt_cap - 19,
+                        lz4_accel
+                    );
+                    if (comp_len > 0) {
+                        write_rect_hdr(dst_pkt + 11, (uint16_t)rx, (uint16_t)ry, (uint16_t)rw, (uint16_t)rh);
+                        write_msg_frame_hdr(dst_pkt, (uint16_t)width, (uint16_t)height, (uint8_t)pixel_format, CODEC_LZ4_RECT, (uint32_t)(8 + comp_len));
+                        return 19 + comp_len;
+                    }
+                }
+            } else {
+                size_t total_area = 0;
+                size_t total_sub_bytes = 0;
+                for (int i = 0; i < nrects; i++) {
+                    size_t area_i = (size_t)rects[i].rw * (size_t)rects[i].rh;
+                    total_area += area_i;
+                    total_sub_bytes += (pixel_format == FMT_YUV420P) ? ((area_i * 3) / 2) : (area_i * (size_t)bpp);
+                }
+                int hdr_bytes = 2 + 8 * nrects;
+                if (total_area > 0 && total_area < (num_pixels * 88) / 100 && dst_pkt_cap > (11 + hdr_bytes + 64)) {
+                    if (s_tls_rect_cap < total_sub_bytes) {
+                        uint8_t *nb = (uint8_t *)realloc(s_tls_rect_scratch, total_sub_bytes);
+                        if (!nb) return -9;
+                        s_tls_rect_scratch = nb;
+                        s_tls_rect_cap = total_sub_bytes;
+                    }
+                    size_t off = 0;
+                    for (int i = 0; i < nrects; i++) {
+                        int rx = rects[i].rx, ry = rects[i].ry, rw = rects[i].rw, rh = rects[i].rh;
+                        size_t sb = (pixel_format == FMT_YUV420P)
+                            ? (((size_t)rw * (size_t)rh * 3) / 2)
+                            : ((size_t)rw * (size_t)rh * (size_t)bpp);
+                        if (pixel_format == FMT_YUV420P) {
+                            pack_sub_rect_yuv420p(work_buf, s_tls_rect_scratch + off, width, height, rx, ry, rw, rh);
+                        } else {
+                            pack_sub_rect(work_buf, s_tls_rect_scratch + off, width, bpp, rx, ry, rw, rh);
+                        }
+                        off += sb;
+                    }
+                    int comp_len = LZ4_compress_fast(
+                        (const char *)s_tls_rect_scratch,
+                        (char *)(dst_pkt + 11 + hdr_bytes),
+                        (int)total_sub_bytes,
+                        dst_pkt_cap - 11 - hdr_bytes,
+                        lz4_accel
+                    );
+                    if (comp_len > 0) {
+                        dst_pkt[11] = (uint8_t)((nrects >> 8) & 0xFF);
+                        dst_pkt[12] = (uint8_t)(nrects & 0xFF);
+                        for (int i = 0; i < nrects; i++) {
+                            write_rect_hdr(
+                                dst_pkt + 13 + i * 8,
+                                (uint16_t)rects[i].rx,
+                                (uint16_t)rects[i].ry,
+                                (uint16_t)rects[i].rw,
+                                (uint16_t)rects[i].rh
+                            );
+                        }
+                        write_msg_frame_hdr(
+                            dst_pkt,
+                            (uint16_t)width,
+                            (uint16_t)height,
+                            (uint8_t)pixel_format,
+                            CODEC_LZ4_MULTI_RECT,
+                            (uint32_t)(hdr_bytes + comp_len)
+                        );
+                        return 11 + hdr_bytes + comp_len;
+                    }
+                }
+            }
+        }
+    } else {
+        memcpy(prev_buf, work_buf, raw_frame_bytes);
+    }
+
+    int comp_len = LZ4_compress_fast(
+        (const char *)work_buf,
+        (char *)(dst_pkt + 11),
+        (int)raw_frame_bytes,
+        dst_pkt_cap - 11,
+        lz4_accel
+    );
+    if (comp_len <= 0) {
+        return -10;
+    }
+    write_msg_frame_hdr(dst_pkt, (uint16_t)width, (uint16_t)height, (uint8_t)pixel_format, CODEC_LZ4, (uint32_t)comp_len);
+    return 11 + comp_len;
+}
+#endif
 #endif

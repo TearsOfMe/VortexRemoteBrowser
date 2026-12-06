@@ -1570,9 +1570,10 @@ _HAS_NATIVE_PACKET_ENCODER = False
 _HAS_B64_PACKET_ENCODER = False
 _HAS_NATIVE_YUV_DECODER = False
 _HAS_X11_CAPTURE = False
+_HAS_WIN32_CAPTURE = False
 
 def _bind_fast_pixconv_symbols(_lib) -> bool:
-    global _HAS_NATIVE_PACKET_ENCODER, _HAS_B64_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER, _HAS_X11_CAPTURE
+    global _HAS_NATIVE_PACKET_ENCODER, _HAS_B64_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER, _HAS_X11_CAPTURE, _HAS_WIN32_CAPTURE
     _lib.rgb24_to_be_argb32.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
     _lib.rgb24_to_be_argb32.restype = None
     _lib.rgb24_to_be_rgb565.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
@@ -1709,10 +1710,44 @@ def _bind_fast_pixconv_symbols(_lib) -> bool:
             _HAS_X11_CAPTURE = True
         else:
             _HAS_X11_CAPTURE = False
+        if (
+            hasattr(_lib, "win32_capture_to_frame_packet")
+            and hasattr(_lib, "win32_resize_main_window")
+            and hasattr(_lib, "win32_send_mouse")
+            and hasattr(_lib, "win32_send_keysym")
+            and hasattr(_lib, "win32_close_handles")
+        ):
+            _lib.win32_close_handles.argtypes = []
+            _lib.win32_close_handles.restype = None
+            _lib.win32_resize_main_window.argtypes = [ctypes.c_uint64, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            _lib.win32_resize_main_window.restype = ctypes.c_int
+            _lib.win32_send_mouse.argtypes = [ctypes.c_uint64, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            _lib.win32_send_mouse.restype = ctypes.c_int
+            _lib.win32_send_keysym.argtypes = [ctypes.c_uint64, ctypes.c_int, ctypes.c_uint32, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+            _lib.win32_send_keysym.restype = ctypes.c_int
+            _lib.win32_capture_to_frame_packet.argtypes = [
+                ctypes.c_uint64,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_int,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+                ctypes.c_char_p,
+                ctypes.c_int,
+            ]
+            _lib.win32_capture_to_frame_packet.restype = ctypes.c_int
+            _HAS_WIN32_CAPTURE = True
+        else:
+            _HAS_WIN32_CAPTURE = False
         return True
     _HAS_NATIVE_PACKET_ENCODER = False
     _HAS_B64_PACKET_ENCODER = False
     _HAS_X11_CAPTURE = False
+    _HAS_WIN32_CAPTURE = False
     return False
 
 try:
@@ -1766,8 +1801,8 @@ try:
                 logger.info("Attempting auto-compilation of native SIMD + TurboJPEG + LZ4 helper (%s)...", _target_so_name)
                 if _IS_WINDOWS:
                     _compile_cmds = [
-                        ["gcc", "-O3", "-march=native", "-DHAVE_TURBOJPEG_LZ4", "-shared", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4"],
-                        ["gcc", "-O3", "-msse2", "-shared", "-o", _target_so_path, _c_src],
+                        ["gcc", "-O3", "-march=native", "-DHAVE_TURBOJPEG_LZ4", "-shared", "-o", _target_so_path, _c_src, "-lturbojpeg", "-llz4", "-lgdi32", "-luser32"],
+                        ["gcc", "-O3", "-msse2", "-shared", "-o", _target_so_path, _c_src, "-lgdi32", "-luser32"],
                     ]
                 elif _is_macos:
                     _hb_prefix = "/opt/homebrew" if os.path.isdir("/opt/homebrew") else "/usr/local"
@@ -2596,6 +2631,467 @@ def _save_headed_override(val: bool) -> None:
             f.write("1\n" if val else "0\n")
     except Exception:
         pass
+
+
+def _list_win32_browser_hwnds() -> set:
+    """Returns set of currently visible top-level Chromium/Firefox HWNDs on Windows."""
+    if not _IS_WINDOWS:
+        return set()
+    found: set = set()
+    try:
+        user32 = ctypes.windll.user32
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+        cls_buf = ctypes.create_unicode_buffer(128)
+
+        def _cb(hwnd, _lparam):
+            if hwnd and user32.IsWindowVisible(hwnd):
+                user32.GetClassNameW(hwnd, cls_buf, 127)
+                cname = cls_buf.value
+                if cname in ("Chrome_WidgetWin_1", "MozillaWindowClass"):
+                    found.add(int(hwnd))
+            return 1
+
+        user32.EnumWindows(WNDENUMPROC(_cb), 0)
+    except Exception:
+        pass
+    return found
+
+
+class _Win32DesktopBridge:
+    """Full-window GDI/DWM capture + Win32 SendInput bridge for Windows Headed Mode."""
+
+    _VK_MAP: Dict[str, int] = {
+        "Enter": 0x0D,
+        "Return": 0x0D,
+        "Backspace": 0x08,
+        "Tab": 0x09,
+        "Escape": 0x1B,
+        "Delete": 0x2E,
+        "Space": 0x20,
+        " ": 0x20,
+        "PageUp": 0x21,
+        "PageDown": 0x22,
+        "End": 0x23,
+        "Home": 0x24,
+        "ArrowLeft": 0x25,
+        "ArrowUp": 0x26,
+        "ArrowRight": 0x27,
+        "ArrowDown": 0x28,
+        "F1": 0x70,
+        "F2": 0x71,
+        "F3": 0x72,
+        "F4": 0x73,
+        "F5": 0x74,
+        "F6": 0x75,
+        "F7": 0x76,
+        "F8": 0x77,
+        "F9": 0x78,
+        "F10": 0x79,
+    }
+
+    def __init__(self, pre_hwnds: Optional[set] = None) -> None:
+        self.pre_hwnds: set = set(pre_hwnds or set())
+        self.hwnd: int = 0
+        self.pid: int = 0
+        self._lock = threading.Lock()
+        self._dib_w: int = 0
+        self._dib_h: int = 0
+        self._mem_dc: int = 0
+        self._hbmp: int = 0
+        self._old_bmp: int = 0
+        self._bits_ptr = ctypes.c_void_p(0)
+        self._init_dpi_awareness()
+        self._setup_win32_types()
+
+    @staticmethod
+    def _init_dpi_awareness() -> None:
+        if not _IS_WINDOWS:
+            return
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            return
+        except Exception:
+            pass
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+    def _setup_win32_types(self) -> None:
+        if not _IS_WINDOWS:
+            return
+
+        class _RECT(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        class _BITMAPINFOHEADER(ctypes.Structure):
+            _fields_ = [
+                ("biSize", ctypes.c_uint32),
+                ("biWidth", ctypes.c_int32),
+                ("biHeight", ctypes.c_int32),
+                ("biPlanes", ctypes.c_uint16),
+                ("biBitCount", ctypes.c_uint16),
+                ("biCompression", ctypes.c_uint32),
+                ("biSizeImage", ctypes.c_uint32),
+                ("biXPelsPerMeter", ctypes.c_int32),
+                ("biYPelsPerMeter", ctypes.c_int32),
+                ("biClrUsed", ctypes.c_uint32),
+                ("biClrImportant", ctypes.c_uint32),
+            ]
+
+        class _MOUSEINPUT(ctypes.Structure):
+            _fields_ = [
+                ("dx", ctypes.c_long),
+                ("dy", ctypes.c_long),
+                ("mouseData", ctypes.c_uint32),
+                ("dwFlags", ctypes.c_uint32),
+                ("time", ctypes.c_uint32),
+                ("dwExtraInfo", ctypes.c_size_t),
+            ]
+
+        class _KEYBDINPUT(ctypes.Structure):
+            _fields_ = [
+                ("wVk", ctypes.c_uint16),
+                ("wScan", ctypes.c_uint16),
+                ("dwFlags", ctypes.c_uint32),
+                ("time", ctypes.c_uint32),
+                ("dwExtraInfo", ctypes.c_size_t),
+            ]
+
+        class _INPUT_UNION(ctypes.Union):
+            _fields_ = [("mi", _MOUSEINPUT), ("ki", _KEYBDINPUT)]
+
+        class _INPUT(ctypes.Structure):
+            _fields_ = [("type", ctypes.c_uint32), ("u", _INPUT_UNION)]
+
+        self._RECT = _RECT
+        self._BITMAPINFOHEADER = _BITMAPINFOHEADER
+        self._INPUT = _INPUT
+
+    def close(self) -> None:
+        if not _IS_WINDOWS:
+            return
+        if _FAST_PIXCONV is not None and _HAS_WIN32_CAPTURE:
+            try:
+                _FAST_PIXCONV.win32_close_handles()
+            except Exception:
+                pass
+        with self._lock:
+            self._destroy_dib_locked()
+
+    def _destroy_dib_locked(self) -> None:
+        gdi32 = ctypes.windll.gdi32
+        if self._mem_dc and self._old_bmp:
+            gdi32.SelectObject(ctypes.c_void_p(self._mem_dc), ctypes.c_void_p(self._old_bmp))
+            self._old_bmp = 0
+        if self._hbmp:
+            gdi32.DeleteObject(ctypes.c_void_p(self._hbmp))
+            self._hbmp = 0
+        if self._mem_dc:
+            gdi32.DeleteDC(ctypes.c_void_p(self._mem_dc))
+            self._mem_dc = 0
+        self._bits_ptr = ctypes.c_void_p(0)
+        self._dib_w = 0
+        self._dib_h = 0
+
+    def _find_browser_hwnd(self) -> int:
+        user32 = ctypes.windll.user32
+        if self.hwnd and user32.IsWindow(ctypes.c_void_p(self.hwnd)) and user32.IsWindowVisible(ctypes.c_void_p(self.hwnd)):
+            return self.hwnd
+
+        candidates: List[Tuple[int, int, int]] = []
+        WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+        cls_buf = ctypes.create_unicode_buffer(128)
+        rc = self._RECT()
+        pid_out = ctypes.c_uint32(0)
+
+        def _cb(hwnd, _lp):
+            if not hwnd or not user32.IsWindowVisible(hwnd):
+                return 1
+            h_int = int(hwnd)
+            user32.GetClassNameW(hwnd, cls_buf, 127)
+            if cls_buf.value not in ("Chrome_WidgetWin_1", "MozillaWindowClass"):
+                return 1
+            user32.GetWindowRect(hwnd, ctypes.byref(rc))
+            w = rc.right - rc.left
+            h = rc.bottom - rc.top
+            if w < 240 or h < 160:
+                return 1
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid_out))
+            is_new = 1 if h_int not in self.pre_hwnds else 0
+            candidates.append((is_new, w * h, h_int))
+            return 1
+
+        user32.EnumWindows(WNDENUMPROC(_cb), 0)
+        if not candidates:
+            return 0
+        candidates.sort(reverse=True)
+        chosen = candidates[0][2]
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(chosen), ctypes.byref(pid_out))
+        self.hwnd = chosen
+        self.pid = int(pid_out.value)
+        return chosen
+
+    def _get_visible_origin(self, hwnd: int) -> Tuple[int, int]:
+        if not hwnd:
+            return 0, 0
+        rc = self._RECT()
+        try:
+            hr = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+                ctypes.c_void_p(hwnd),
+                9,  # DWMWA_EXTENDED_FRAME_BOUNDS
+                ctypes.byref(rc),
+                ctypes.sizeof(rc),
+            )
+            if hr == 0 and rc.right > rc.left and rc.bottom > rc.top:
+                return int(rc.left), int(rc.top)
+        except Exception:
+            pass
+        try:
+            ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(rc))
+            return int(rc.left), int(rc.top)
+        except Exception:
+            return 0, 0
+
+    def resize_window(self, width: int, height: int) -> None:
+        if not _IS_WINDOWS:
+            return
+        hwnd = self._find_browser_hwnd()
+        if not hwnd:
+            return
+        if _FAST_PIXCONV is not None and _HAS_WIN32_CAPTURE:
+            try:
+                _FAST_PIXCONV.win32_resize_main_window(int(hwnd), int(self.pid), int(width), int(height))
+                return
+            except Exception:
+                pass
+        user32 = ctypes.windll.user32
+        try:
+            # Restore if maximized/minimized so SetWindowPos sets exact pixel size
+            if user32.IsZoomed(ctypes.c_void_p(hwnd)) or user32.IsIconic(ctypes.c_void_p(hwnd)):
+                user32.ShowWindow(ctypes.c_void_p(hwnd), 9)  # SW_RESTORE
+            win_rc = self._RECT()
+            ext_rc = self._RECT()
+            user32.GetWindowRect(ctypes.c_void_p(hwnd), ctypes.byref(win_rc))
+            pad_l = pad_t = pad_r = pad_b = 0
+            try:
+                hr = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+                    ctypes.c_void_p(hwnd),
+                    9,  # DWMWA_EXTENDED_FRAME_BOUNDS
+                    ctypes.byref(ext_rc),
+                    ctypes.sizeof(ext_rc),
+                )
+                if hr == 0:
+                    pad_l = max(0, ext_rc.left - win_rc.left)
+                    pad_t = max(0, ext_rc.top - win_rc.top)
+                    pad_r = max(0, win_rc.right - ext_rc.right)
+                    pad_b = max(0, win_rc.bottom - ext_rc.bottom)
+            except Exception:
+                pass
+            tx = -pad_l
+            ty = -pad_t
+            tw = width + pad_l + pad_r
+            th = height + pad_t + pad_b
+            if win_rc.left != tx or win_rc.top != ty or (win_rc.right - win_rc.left) != tw or (win_rc.bottom - win_rc.top) != th:
+                user32.SetWindowPos(ctypes.c_void_p(hwnd), 0, tx, ty, tw, th, 0x0014)  # SWP_NOZORDER | SWP_NOACTIVATE
+        except Exception:
+            pass
+
+    def _ensure_foreground(self) -> None:
+        user32 = ctypes.windll.user32
+        hwnd = self._find_browser_hwnd()
+        if not hwnd:
+            return
+        fg = user32.GetForegroundWindow()
+        if fg:
+            fg_pid = ctypes.c_uint32(0)
+            user32.GetWindowThreadProcessId(ctypes.c_void_p(fg), ctypes.byref(fg_pid))
+            if int(fg_pid.value) == self.pid and self.pid != 0:
+                return
+        try:
+            user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+        except Exception:
+            pass
+
+    def send_mouse(self, event_kind: int, x: int, y: int, button_or_delta: int) -> None:
+        if not _IS_WINDOWS:
+            return
+        hwnd = self._find_browser_hwnd()
+        if _FAST_PIXCONV is not None and _HAS_WIN32_CAPTURE:
+            try:
+                _FAST_PIXCONV.win32_send_mouse(int(hwnd), int(self.pid), int(event_kind), int(x), int(y), int(button_or_delta))
+                return
+            except Exception:
+                pass
+        user32 = ctypes.windll.user32
+        if event_kind in (1, 3):
+            self._ensure_foreground()
+        ox, oy = self._get_visible_origin(hwnd)
+        user32.SetCursorPos(int(ox + x), int(oy + y))
+        if event_kind in (1, 2, 3):
+            if button_or_delta == 2:
+                dn_f, up_f = 0x0020, 0x0040
+            elif button_or_delta == 3:
+                dn_f, up_f = 0x0008, 0x0010
+            else:
+                dn_f, up_f = 0x0002, 0x0004
+            if event_kind == 1:
+                user32.mouse_event(dn_f, 0, 0, 0, 0)
+            elif event_kind == 2:
+                user32.mouse_event(up_f, 0, 0, 0, 0)
+            else:
+                user32.mouse_event(dn_f, 0, 0, 0, 0)
+                user32.mouse_event(up_f, 0, 0, 0, 0)
+        elif event_kind == 4 and button_or_delta != 0:
+            # Win32 positive wheel delta scrolls UP; protocol negative delta_y scrolls UP
+            wdelta = int(-button_or_delta)
+            user32.mouse_event(0x0800, 0, 0, ctypes.c_uint32(wdelta & 0xFFFFFFFF).value, 0)
+
+    def _send_vk(self, vk: int, shift: bool = False, ctrl: bool = False) -> None:
+        user32 = ctypes.windll.user32
+        events = []
+        if ctrl:
+            events.append((0x11, 0, 0))
+        if shift:
+            events.append((0x10, 0, 0))
+        events.append((vk, 0, 0))
+        events.append((vk, 0, 0x0002))
+        if shift:
+            events.append((0x10, 0, 0x0002))
+        if ctrl:
+            events.append((0x11, 0, 0x0002))
+        arr = (self._INPUT * len(events))()
+        for i, (v_k, scan, flg) in enumerate(events):
+            arr[i].type = 1  # INPUT_KEYBOARD
+            arr[i].u.ki.wVk = v_k
+            arr[i].u.ki.wScan = scan
+            arr[i].u.ki.dwFlags = flg
+        user32.SendInput(len(events), ctypes.byref(arr), ctypes.sizeof(self._INPUT))
+
+    def _send_unicode_text(self, text: str) -> None:
+        user32 = ctypes.windll.user32
+        u16 = text.encode("utf-16-le")
+        codes = [int.from_bytes(u16[i : i + 2], "little") for i in range(0, len(u16), 2)]
+        if not codes:
+            return
+        arr = (self._INPUT * (len(codes) * 2))()
+        idx = 0
+        for code in codes:
+            arr[idx].type = 1
+            arr[idx].u.ki.wVk = 0
+            arr[idx].u.ki.wScan = code
+            arr[idx].u.ki.dwFlags = 0x0004  # KEYEVENTF_UNICODE
+            idx += 1
+            arr[idx].type = 1
+            arr[idx].u.ki.wVk = 0
+            arr[idx].u.ki.wScan = code
+            arr[idx].u.ki.dwFlags = 0x0004 | 0x0002  # KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+            idx += 1
+        user32.SendInput(idx, ctypes.byref(arr), ctypes.sizeof(self._INPUT))
+
+    def send_key(self, key_code: int, text_or_url: str, amiga_clipboard: str = "") -> None:
+        if not _IS_WINDOWS:
+            return
+        self._ensure_foreground()
+        t = text_or_url or ""
+        if t in ("Paste", "Control+v", "Control+V") or key_code == 22:
+            if amiga_clipboard:
+                for part_i, line in enumerate(amiga_clipboard.splitlines()):
+                    if part_i > 0:
+                        self._send_vk(0x0D)
+                    if line:
+                        self._send_unicode_text(line)
+            else:
+                self._send_vk(ord("V"), ctrl=True)
+        elif t in ("Copy", "Control+c", "Control+C") or key_code == 3:
+            self._send_vk(ord("C"), ctrl=True)
+        elif t in ("Cut", "Control+x", "Control+X") or key_code == 24:
+            self._send_vk(ord("X"), ctrl=True)
+        elif t in ("SelectAll", "Control+a", "Control+A") or key_code == 1:
+            self._send_vk(ord("A"), ctrl=True)
+        elif t in ("Undo", "Control+z", "Control+Z") or key_code == 26:
+            self._send_vk(ord("Z"), ctrl=True)
+        elif t in ("Redo", "Control+y", "Control+Y") or key_code == 25:
+            self._send_vk(ord("Y"), ctrl=True)
+        elif t.startswith("Shift+"):
+            sub = t.split("+", 1)[1]
+            vk = self._VK_MAP.get(sub, 0)
+            if vk:
+                self._send_vk(vk, shift=True)
+        elif t in self._VK_MAP:
+            self._send_vk(self._VK_MAP[t])
+        elif len(t) >= 1:
+            self._send_unicode_text(t)
+        elif 0x20 <= key_code <= 0x7E:
+            self._send_unicode_text(chr(key_code))
+
+    def capture_rgb24(self, width: int, height: int) -> Optional[bytes]:
+        """Captures (0, 0, width, height) of the Windows headed browser (incl. extension popups) as RGB24 bytes."""
+        if not _IS_WINDOWS or width < 2 or height < 2:
+            return None
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        hwnd = self._find_browser_hwnd()
+        if not hwnd:
+            return None
+
+        with self._lock:
+            scr_dc = user32.GetDC(0)
+            if not scr_dc:
+                return None
+            try:
+                if not self._mem_dc or self._dib_w != width or self._dib_h != height:
+                    self._destroy_dib_locked()
+                    mem_dc = gdi32.CreateCompatibleDC(ctypes.c_void_p(scr_dc))
+                    if not mem_dc:
+                        return None
+                    bmi = self._BITMAPINFOHEADER()
+                    bmi.biSize = ctypes.sizeof(self._BITMAPINFOHEADER)
+                    bmi.biWidth = width
+                    bmi.biHeight = -height  # top-down DIB
+                    bmi.biPlanes = 1
+                    bmi.biBitCount = 32
+                    bmi.biCompression = 0  # BI_RGB (BGRX)
+                    bmi.biSizeImage = width * height * 4
+                    bits = ctypes.c_void_p(0)
+                    hbmp = gdi32.CreateDIBSection(
+                        ctypes.c_void_p(mem_dc),
+                        ctypes.byref(bmi),
+                        0,
+                        ctypes.byref(bits),
+                        None,
+                        0,
+                    )
+                    if not hbmp or not bits.value:
+                        gdi32.DeleteDC(ctypes.c_void_p(mem_dc))
+                        return None
+                    old = gdi32.SelectObject(ctypes.c_void_p(mem_dc), ctypes.c_void_p(hbmp))
+                    self._mem_dc = int(mem_dc)
+                    self._hbmp = int(hbmp)
+                    self._old_bmp = int(old) if old else 0
+                    self._bits_ptr = bits
+                    self._dib_w = width
+                    self._dib_h = height
+
+                # Use fast screen BitBlt when browser (or its extension popup) is foreground; PrintWindow fallback if occluded
+                fg = user32.GetForegroundWindow()
+                fg_pid = ctypes.c_uint32(0)
+                if fg:
+                    user32.GetWindowThreadProcessId(ctypes.c_void_p(fg), ctypes.byref(fg_pid))
+                is_fg = (self.pid != 0 and int(fg_pid.value) == self.pid)
+                ox, oy = self._get_visible_origin(hwnd)
+                ok = False
+                if is_fg:
+                    ok = bool(gdi32.BitBlt(ctypes.c_void_p(self._mem_dc), 0, 0, width, height, ctypes.c_void_p(scr_dc), ox, oy, 0x00CC0020))
+                if not ok:
+                    ok = bool(user32.PrintWindow(ctypes.c_void_p(hwnd), ctypes.c_void_p(self._mem_dc), 2))
+                if not ok:
+                    return None
+
+                raw_bgrx = ctypes.string_at(self._bits_ptr, width * height * 4)
+                return Image.frombuffer("RGB", (width, height), raw_bgrx, "raw", "BGRX", 0, 1).tobytes()
+            finally:
+                user32.ReleaseDC(0, ctypes.c_void_p(scr_dc))
 
 
 def check_profile_needs_recovery(profile_dir: str, state_file: str, engine: str, is_fallback: bool) -> bool:
@@ -4266,10 +4762,11 @@ class AmigaClientSession:
         if migrated_hist is not None:
             self._tab_histories[self._page_identity(new_page)] = migrated_hist
 
-        try:
-            await new_page.set_viewport_size({"width": self.width, "height": self.height})
-        except Exception:
-            pass
+        if not getattr(self, "_full_desktop_mode", False):
+            try:
+                await new_page.set_viewport_size({"width": self.width, "height": self.height})
+            except Exception:
+                pass
         self._setup_page_listeners(new_page)
 
         if 0 <= tidx < len(self.tabs):
@@ -6435,9 +6932,13 @@ class AmigaClientSession:
             self._context_state["active_session"] = self
             x11_disp_str = self._context_state.get("x11_display") if (_HAS_X11_CAPTURE and _FAST_PIXCONV is not None) else None
             self._x11_display_bytes: Optional[bytes] = x11_disp_str.encode("utf-8") if x11_disp_str else None
+            self._win32_desktop: Optional[_Win32DesktopBridge] = self._context_state.get("win32_desktop") if _IS_WINDOWS else None
+            self._full_desktop_mode: bool = bool(self._x11_display_bytes or self._win32_desktop)
             try:
                 if self._x11_display_bytes:
                     eng_label = f"{self.engine.capitalize()} (X11 Desktop / Xvfb)"
+                elif self._win32_desktop:
+                    eng_label = f"{self.engine.capitalize()} (Win32 Desktop)"
                 elif self.engine == "firefox":
                     eng_label = "Firefox (Playwright)"
                 elif self.engine == "webkit":
@@ -6475,7 +6976,7 @@ class AmigaClientSession:
                 self.page = live_pages[0]
                 for stray in live_pages[1:]:
                     await self._force_close_page(stray)
-                if not self._x11_display_bytes:
+                if not self._full_desktop_mode:
                     try:
                         await self.page.set_viewport_size({"width": self.width, "height": self.height})
                     except Exception:
@@ -6491,6 +6992,8 @@ class AmigaClientSession:
                     _FAST_PIXCONV.x11_resize_main_window(self._x11_display_bytes, self.width, self.height)
                 except Exception:
                     pass
+            elif self._win32_desktop is not None:
+                self._win32_desktop.resize_window(self.width, self.height)
             self.tabs = [self.page]
             self.active_tab_idx = 0
             self.context.on("page", self._on_popup_page)
@@ -6507,7 +7010,7 @@ class AmigaClientSession:
             self._ensure_work_buffers(self.width, self.height, self.pixel_format)
 
             # Start CDP screencast (push-based frame streaming, no request/response overhead)
-            if self.is_chromium_engine and not self._x11_display_bytes:
+            if self.is_chromium_engine and not self._full_desktop_mode:
                 await self._start_screencast()
 
             tasks = [
@@ -6642,6 +7145,11 @@ class AmigaClientSession:
                     except Exception:
                         pass
                 self.background_tasks.clear()
+                if getattr(self, "_win32_desktop", None) is not None:
+                    try:
+                        self._win32_desktop.close()
+                    except Exception:
+                        pass
                 if self._context_state.get("active_session") is self:
                     self._context_state["active_session"] = None
                 if self.is_persistent_context:
@@ -7471,6 +7979,10 @@ class AmigaClientSession:
         if getattr(self, "_x11_display_bytes", None) and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE:
             await self._capture_and_send_x11_desktop(force=force, tab_gen=gen)
             return
+        # Windows Win32 Full-Window Desktop Capture Mode (GDI/DWM + browser chrome + extension popups)
+        if getattr(self, "_win32_desktop", None) is not None:
+            await self._capture_and_send_win32_desktop(force=force, tab_gen=gen)
+            return
 
         # Prefer CDP screencast (push-based) when available — no request/response overhead
         if self.screencast_active and self.screencast_queue is not None:
@@ -7828,6 +8340,163 @@ class AmigaClientSession:
             self._total_frames_sent += 1
         elif self.last_frame_hash is None:
             self.last_frame_hash = b"X11INIT"
+
+    @staticmethod
+    def _encode_win32_rgb_frame_sync(
+        win32_bridge: _Win32DesktopBridge,
+        width: int,
+        height: int,
+        pixel_format: int,
+        bpp: int,
+        prev_buf: ctypes.Array,
+        force_full: bool,
+        argb_buf: Optional[ctypes.Array],
+        rgb565_buf: Optional[ctypes.Array],
+        yuv_buf: Optional[ctypes.Array],
+        pkt_buf: Optional[ctypes.Array],
+        allow_yuv_rect: bool,
+        is_video_mode: bool,
+    ) -> Optional[bytes]:
+        work_buf = yuv_buf if pixel_format == FMT_YUV420P else (rgb565_buf if pixel_format == FMT_RGB565 else argb_buf)
+        if _FAST_PIXCONV is not None and _HAS_WIN32_CAPTURE and work_buf is not None and pkt_buf is not None:
+            hwnd = win32_bridge._find_browser_hwnd()
+            if not hwnd:
+                return None
+            lz4_accel = (3 | 0x100) if is_video_mode else 3
+            pkt_len = _FAST_PIXCONV.win32_capture_to_frame_packet(
+                int(hwnd),
+                int(win32_bridge.pid),
+                width,
+                height,
+                pixel_format,
+                1 if force_full else 0,
+                1 if allow_yuv_rect else 0,
+                lz4_accel,
+                prev_buf,
+                work_buf,
+                pkt_buf,
+                len(pkt_buf),
+            )
+            if pkt_len == 0:
+                return b""
+            if pkt_len > 0:
+                return ctypes.string_at(pkt_buf, pkt_len)
+            return None
+
+        rgb_bytes = win32_bridge.capture_rgb24(width, height)
+        if not rgb_bytes or len(rgb_bytes) != width * height * 3:
+            return None
+
+        num_pixels = width * height
+        work_buf = yuv_buf if pixel_format == FMT_YUV420P else (rgb565_buf if pixel_format == FMT_RGB565 else argb_buf)
+        if _FAST_PIXCONV is not None and work_buf is not None:
+            if pixel_format == FMT_YUV420P:
+                raw_len = (num_pixels * 3) // 2
+                _FAST_PIXCONV.rgb24_to_yuv420p(rgb_bytes, work_buf, width, height)
+            elif pixel_format == FMT_RGB565:
+                raw_len = num_pixels * 2
+                _FAST_PIXCONV.rgb24_to_be_rgb565(rgb_bytes, work_buf, num_pixels)
+            else:
+                raw_len = num_pixels * 4
+                _FAST_PIXCONV.rgb24_to_be_argb32(rgb_bytes, work_buf, num_pixels)
+
+            if not force_full and (pixel_format != FMT_YUV420P or allow_yuv_rect):
+                rx = ctypes.c_int(0)
+                ry = ctypes.c_int(0)
+                rw = ctypes.c_int(0)
+                rh = ctypes.c_int(0)
+                eff_bpp = 1 if pixel_format == FMT_YUV420P else bpp
+                changed = _FAST_PIXCONV.find_and_update_dirty_rect(
+                    work_buf, prev_buf, width, height, eff_bpp,
+                    ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(rw), ctypes.byref(rh),
+                )
+                if changed == 0:
+                    return b""
+                rx_v, ry_v, rw_v, rh_v = rx.value, ry.value, rw.value, rh.value
+                if rw_v > 0 and rh_v > 0 and (rw_v * rh_v) < (num_pixels * 95) // 100:
+                    sub_sz = ((rw_v * rh_v * 3) // 2) if pixel_format == FMT_YUV420P else (rw_v * rh_v * bpp)
+                    sub_buf = ctypes.create_string_buffer(sub_sz)
+                    if pixel_format == FMT_YUV420P:
+                        _FAST_PIXCONV.pack_sub_rect_yuv420p(work_buf, sub_buf, width, height, rx_v, ry_v, rw_v, rh_v)
+                    else:
+                        _FAST_PIXCONV.pack_sub_rect(work_buf, sub_buf, width, bpp, rx_v, ry_v, rw_v, rh_v)
+                    comp = lz4.block.compress(sub_buf.raw, mode="fast", acceleration=3, store_size=False)
+                    rhdr = STRUCT_RECT_HDR.pack(rx_v, ry_v, rw_v, rh_v)
+                    fhdr = STRUCT_MSG_FRAME.pack(MSG_FRAME, width, height, pixel_format, CODEC_LZ4_RECT, len(rhdr) + len(comp))
+                    return fhdr + rhdr + comp
+            else:
+                ctypes.memmove(prev_buf, work_buf, raw_len)
+
+            comp_full = lz4.block.compress(ctypes.string_at(work_buf, raw_len), mode="fast", acceleration=3, store_size=False)
+            fhdr = STRUCT_MSG_FRAME.pack(MSG_FRAME, width, height, pixel_format, CODEC_LZ4, len(comp_full))
+            return fhdr + comp_full
+
+        # Pure-Python fallback if fast_pixconv DLL wasn't loaded
+        im = Image.frombytes("RGB", (width, height), rgb_bytes).convert("YCbCr")
+        y_p, u_p, v_p = im.split()
+        raw_yuv = (
+            y_p.tobytes()
+            + u_p.resize((width // 2, height // 2), Image.Resampling.BILINEAR).tobytes()
+            + v_p.resize((width // 2, height // 2), Image.Resampling.BILINEAR).tobytes()
+        )
+        comp_fb = lz4.block.compress(raw_yuv, mode="fast", acceleration=3, store_size=False)
+        fhdr = STRUCT_MSG_FRAME.pack(MSG_FRAME, width, height, FMT_YUV420P, CODEC_LZ4, len(comp_fb))
+        return fhdr + comp_fb
+
+    async def _capture_and_send_win32_desktop(self, force: bool = False, tab_gen: Optional[int] = None) -> None:
+        w32 = getattr(self, "_win32_desktop", None)
+        if w32 is None or not _IS_WINDOWS:
+            return
+        gen = self._tab_generation if tab_gen is None else tab_gen
+        if self._switching_tab or self._tab_generation != gen or not self.running:
+            return
+
+        now = time.monotonic()
+        if now - getattr(self, "_last_w32_win_sync", 0.0) >= 1.5:
+            self._last_w32_win_sync = now
+            w32.resize_window(self.width, self.height)
+
+        w = self.width
+        h = self.height
+        fmt = self.pixel_format
+        force_full = self.force_full_frame or force or (self.last_frame_hash is None)
+        prev_dims_before = self.prev_dims
+        prev_buf_before = self.prev_raw_buf
+        bpp, _ = self._ensure_work_buffers(w, h, fmt)
+        if prev_buf_before is None or prev_dims_before != (w, h):
+            force_full = True
+
+        loop = asyncio.get_running_loop()
+        pkt = await loop.run_in_executor(
+            self._encode_executor,
+            self._encode_win32_rgb_frame_sync,
+            w32,
+            w,
+            h,
+            fmt,
+            bpp,
+            self.prev_raw_buf,
+            force_full,
+            self._argb_buf,
+            self._rgb565_buf,
+            self._yuv_buf,
+            self._pkt_buf,
+            self.allow_yuv_rect,
+            self.is_video_mode or self._video_element_playing,
+        )
+        if pkt is None or self._switching_tab or self._tab_generation != gen or not self.running:
+            return
+        self.force_full_frame = False
+        self._was_h264 = False
+        if len(pkt) > 0:
+            self._frame_seq = getattr(self, "_frame_seq", 0) + 1
+            self.last_frame_hash = self._frame_seq.to_bytes(8, "big")
+            await self.send_packet(pkt)
+            if not hasattr(self, "_total_frames_sent"):
+                self._total_frames_sent = 0
+            self._total_frames_sent += 1
+        elif self.last_frame_hash is None:
+            self.last_frame_hash = b"W32INIT"
 
     async def _encode_and_send_png(self, png_bytes: bytes, force: bool = False, tab_gen: Optional[int] = None) -> None:
         """Decode PNG/JPEG, run dirty-region detection, LZ4 compress, and send to Amiga."""
@@ -8765,6 +9434,55 @@ class AmigaClientSession:
         except Exception as exc:
             logger.debug("X11 input warning: %s", exc)
 
+    async def _dispatch_win32_input(
+        self,
+        w32: _Win32DesktopBridge,
+        event_type: int,
+        cx: int,
+        cy: int,
+        delta_y: int,
+        key_code: int,
+        text_or_url: str,
+    ) -> None:
+        try:
+            if event_type == INPUT_MOUSE_MOVE:
+                w32.send_mouse(0, cx, cy, 0)
+                self.active_until = time.monotonic() + 0.6
+                self.force_frame_event.set()
+            elif event_type == INPUT_MOUSE_DOWN:
+                btn = int(key_code) if key_code in (1, 2, 3) else 1
+                w32.send_mouse(1, cx, cy, btn)
+                self.active_until = time.monotonic() + 2.0
+                self.force_frame_event.set()
+            elif event_type == INPUT_MOUSE_UP:
+                btn = int(key_code) if key_code in (1, 2, 3) else 1
+                w32.send_mouse(2, cx, cy, btn)
+                self._schedule_storage_save(delay=3.5)
+                self.active_until = time.monotonic() + 2.5
+                self.force_frame_event.set()
+                self._schedule_delayed_frames()
+            elif event_type == INPUT_CLICK:
+                btn = int(key_code) if key_code in (1, 2, 3) else 1
+                w32.send_mouse(3, cx, cy, btn)
+                self._schedule_storage_save(delay=3.5)
+                self.active_until = time.monotonic() + 2.5
+                self.force_frame_event.set()
+                self._schedule_delayed_frames()
+            elif event_type == INPUT_WHEEL:
+                dy = int(delta_y) if delta_y != 0 else 120
+                w32.send_mouse(4, cx, cy, dy)
+                self.active_until = time.monotonic() + 1.5
+                self.force_frame_event.set()
+            elif event_type == INPUT_KEY_DOWN:
+                clip = getattr(self, "_amiga_clipboard", "") or ""
+                w32.send_key(key_code, text_or_url or "", amiga_clipboard=clip)
+                if (text_or_url or "") in ("Enter", "Return", "Shift+Enter") or key_code in (13, 0x44):
+                    self._schedule_storage_save(delay=3.5)
+                self.active_until = time.monotonic() + 2.0
+                self.force_frame_event.set()
+        except Exception as exc:
+            logger.debug("Win32 input warning: %s", exc)
+
     async def _handle_input(
         self,
         event_type: int,
@@ -8783,6 +9501,10 @@ class AmigaClientSession:
         x11_disp = getattr(self, "_x11_display_bytes", None)
         if x11_disp and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE and event_type != INPUT_GOTO_URL:
             await self._dispatch_x11_input(x11_disp, event_type, cx, cy, delta_y, key_code, text_or_url)
+            return
+        w32_desk = getattr(self, "_win32_desktop", None)
+        if w32_desk is not None and _IS_WINDOWS and event_type != INPUT_GOTO_URL:
+            await self._dispatch_win32_input(w32_desk, event_type, cx, cy, delta_y, key_code, text_or_url)
             return
 
         try:
@@ -9738,16 +10460,17 @@ class AmigaClientSession:
 
             # Only resize viewport when dimensions actually changed — avoids triggering
             # expensive full-page re-layout / re-pagination on heavy apps like read.amazon.com
-            try:
-                vp = target_page.viewport_size
-                if not vp or vp.get("width") != self.width or vp.get("height") != self.height:
-                    await target_page.set_viewport_size({"width": self.width, "height": self.height})
-            except Exception:
-                pass
+            if not getattr(self, "_full_desktop_mode", False):
+                try:
+                    vp = target_page.viewport_size
+                    if not vp or vp.get("width") != self.width or vp.get("height") != self.height:
+                        await target_page.set_viewport_size({"width": self.width, "height": self.height})
+                except Exception:
+                    pass
 
             if self.context and self.is_chromium_engine:
                 await self._attach_direct_cdp(target_page)
-                if not getattr(self, "_x11_display_bytes", None):
+                if not getattr(self, "_full_desktop_mode", False):
                     await self._start_screencast()
             else:
                 self.cdp = None
@@ -10249,6 +10972,8 @@ class AmigaClientSession:
                     self._trigger_full_refresh(True)
                     if getattr(self, "_x11_display_bytes", None) and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE:
                         _FAST_PIXCONV.x11_resize_main_window(self._x11_display_bytes, new_w, new_h)
+                    elif getattr(self, "_win32_desktop", None) is not None:
+                        self._win32_desktop.resize_window(new_w, new_h)
                     else:
                         await self.page.set_viewport_size({"width": new_w, "height": new_h})
                         if self.is_chromium_engine:
@@ -12644,8 +13369,15 @@ async def run_server(args: argparse.Namespace) -> None:
                     ] + cur_launch_args
                 else:
                     cur_launch_args = ["--ozone-platform=headless"] + cur_launch_args
-            elif _IS_WINDOWS and not cur_headed and os.environ.get("VORTEX_SHOW_BROWSER", "0") != "1":
-                cur_launch_args = ["--headless=new"] + cur_launch_args
+            elif _IS_WINDOWS:
+                if cur_headed or os.environ.get("VORTEX_SHOW_BROWSER", "0") == "1":
+                    cur_launch_args = [
+                        "--force-device-scale-factor=1",
+                        "--window-position=0,0",
+                        f"--window-size={args.width},{args.height}",
+                    ] + [a for a in cur_launch_args if not a.startswith("--force-device-scale-factor=")]
+                else:
+                    cur_launch_args = ["--headless=new"] + cur_launch_args
 
         use_x11_desktop = bool(
             cur_headed
@@ -12654,6 +13386,9 @@ async def run_server(args: argparse.Namespace) -> None:
             and _FAST_PIXCONV is not None
             and _HAS_X11_CAPTURE
         )
+        use_win32_desktop = bool(_IS_WINDOWS and (cur_headed or os.environ.get("VORTEX_SHOW_BROWSER", "0") == "1"))
+        use_full_desktop = use_x11_desktop or use_win32_desktop
+        win32_pre_hwnds = _list_win32_browser_hwnds() if use_win32_desktop else set()
 
         pw_cm = pw_factory()
         pw = await pw_cm.__aenter__()
@@ -12668,8 +13403,8 @@ async def run_server(args: argparse.Namespace) -> None:
                     headless=not cur_headed,
                     ignore_default_args=["--mute-audio"],
                     env=cur_env,
-                    no_viewport=True if use_x11_desktop else False,
-                    viewport=None if use_x11_desktop else {"width": args.width, "height": args.height},
+                    no_viewport=True if use_full_desktop else False,
+                    viewport=None if use_full_desktop else {"width": args.width, "height": args.height},
                     accept_downloads=True,
                     locale=server_locale,
                     user_agent=firefox_user_agent,
@@ -12691,8 +13426,8 @@ async def run_server(args: argparse.Namespace) -> None:
                     user_data_dir=profile_dir,
                     headless=not cur_headed,
                     env=cur_env,
-                    no_viewport=True if use_x11_desktop else False,
-                    viewport=None if use_x11_desktop else {"width": args.width, "height": args.height},
+                    no_viewport=True if use_full_desktop else False,
+                    viewport=None if use_full_desktop else {"width": args.width, "height": args.height},
                     accept_downloads=True,
                     locale=server_locale,
                 )
@@ -12713,7 +13448,7 @@ async def run_server(args: argparse.Namespace) -> None:
                     "args": cur_launch_args,
                     "accept_downloads": True,
                 }
-                if use_x11_desktop:
+                if use_full_desktop:
                     launch_kwargs["no_viewport"] = True
                 else:
                     launch_kwargs["viewport"] = {"width": args.width, "height": args.height}
@@ -12757,15 +13492,24 @@ async def run_server(args: argparse.Namespace) -> None:
                         fallback_args.append(tab_audio_bridge.allowlist_flag)
                 else:
                     fallback_args.append("--disable-extensions")
+                if use_full_desktop:
+                    fallback_args = [
+                        "--force-device-scale-factor=1",
+                        "--window-position=0,0",
+                        f"--window-size={args.width},{args.height}",
+                    ] + fallback_args
                 fallback_kwargs: Dict[str, Any] = {
                     "user_data_dir": profile_dir,
                     "headless": not cur_headed,
                     "ignore_default_args": ["--mute-audio", "--enable-automation"],
                     "env": cur_env,
                     "args": fallback_args,
-                    "viewport": {"width": args.width, "height": args.height},
                     "accept_downloads": True,
                 }
+                if use_full_desktop:
+                    fallback_kwargs["no_viewport"] = True
+                else:
+                    fallback_kwargs["viewport"] = {"width": args.width, "height": args.height}
                 if use_rustwright:
                     fallback_kwargs["extra_http_headers"] = {"Accept-Language": build_accept_language(server_locale)}
                 else:
@@ -12783,6 +13527,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 "scripts_initialized": False,
                 "active_session": None,
                 "x11_display": cur_env.get("DISPLAY") if use_x11_desktop else None,
+                "win32_desktop": _Win32DesktopBridge(win32_pre_hwnds) if use_win32_desktop else None,
             }
             return pw_cm, br, ctx_state
         except Exception:

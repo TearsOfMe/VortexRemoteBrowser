@@ -69,17 +69,19 @@ COMMON_FLAGS=(
     /src/fast_pixconv.c
     /build/prefix/lib/libturbojpeg.a
     /build/prefix/lib/liblz4.a
+    -lgdi32 -luser32
     -static-libgcc -Wl,-Bstatic -Wl,-Bdynamic
 )
 
 x86_64-w64-mingw32-gcc-win32 -msse2 "${COMMON_FLAGS[@]}" -o /out/fast_pixconv.dll
 x86_64-w64-mingw32-gcc-win32 -mavx2 -mfma "${COMMON_FLAGS[@]}" -o /out/fast_pixconv_avx2.dll
 x86_64-w64-mingw32-strip --strip-unneeded /out/fast_pixconv.dll /out/fast_pixconv_avx2.dll
+chown --reference=/src/fast_pixconv.c /out/fast_pixconv.dll /out/fast_pixconv_avx2.dll
 
 echo "=== Verifying DLL exports & runtime dependencies ==="
 for dll in /out/fast_pixconv.dll /out/fast_pixconv_avx2.dll; do
     echo "--- $(basename "$dll") ---"
-    x86_64-w64-mingw32-objdump -p "$dll" | grep -E "DLL Name:|encode_jpeg_to_frame_packet|decode_jpeg_to_yuv420p|fast_pixconv_release_tls"
+    x86_64-w64-mingw32-objdump -p "$dll" | grep -E "DLL Name:|encode_jpeg_to_frame_packet|encode_b64_jpeg_to_frame_packet|win32_capture_to_frame_packet|decode_jpeg_to_yuv420p|fast_pixconv_release_tls"
 done
 EOF
 

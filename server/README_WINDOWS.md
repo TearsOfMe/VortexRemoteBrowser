@@ -58,7 +58,7 @@ Du kannst `run_windows.bat` oder `run_windows_hidden.vbs` direkt mit Argumenten 
 | `--width 1920 --height 1080` | Startauflösung (passt sich automatisch 1:1 an das Amiga-Fenster an) |
 | `--browser-bin "C:\...\chrome.exe"` | Bestimmtes Chromium/Chrome/Edge-Binary erzwingen |
 | `--disable-gpu` | Software-Rasterisierung erzwingen (bei Treiberproblemen) |
-| `VORTEX_SHOW_BROWSER=1` | Chromium-Fenster sichtbar anzeigen (nur für Debugging) |
+| `--headed` / `VORTEX_HEADED=1` / `VORTEX_SHOW_BROWSER=1` | Headed Full-Window-Modus (oder direkt in den Amiga-Einstellungen aktivierbar): überträgt das komplette Browser-Fenster inkl. Tabs, Adressleiste & Erweiterungs-Popups (RumbleX, uBlock Origin) per DWM/GDI + `SendInput` |
 | `VORTEX_PROFILE_DIR=D:\VortexProfile` | Eigenes Profil-/Cookie-Verzeichnis (Standard: `%APPDATA%\VortexRemoteBrowser`) |
 
 ---
