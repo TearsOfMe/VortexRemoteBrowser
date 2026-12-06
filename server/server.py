@@ -4367,6 +4367,7 @@ class AmigaClientSession:
         self._last_ext_play_time: float = 0.0
         self._active_drag_data: Optional[Dict[str, Any]] = None
         self._drag_entered: bool = False
+        self._active_js_dialog: Optional[Dict[str, Any]] = None
         self.last_hover_url: Optional[str] = None
         self.last_hover_time: float = 0.0
         self.hover_task: Optional[asyncio.Task] = None
@@ -4885,44 +4886,229 @@ class AmigaClientSession:
         t.add_done_callback(self.background_tasks.discard)
 
     def _on_cdp_js_dialog(self, params: Optional[Dict[str, Any]] = None) -> None:
-        """Auto-accept beforeunload dialogs and dismiss blocking JS dialogs on DirectCDP."""
+        """Handles JS alert/confirm/prompt interactively in headless mode; auto-accepts beforeunload."""
         if not self.running or not isinstance(self.cdp, DirectCDPSession) or not self.cdp.connected:
             return
-        dtype = str((params or {}).get("type") or "").lower()
-        accept = (dtype == "beforeunload")
+        p = params or {}
+        dtype = str(p.get("type") or "").lower()
         cdp_ref = self.cdp
-
-        async def _reply() -> None:
-            try:
-                await asyncio.wait_for(
-                    cdp_ref.send("Page.handleJavaScriptDialog", {"accept": accept}),
-                    timeout=1.0,
-                )
-            except Exception:
-                pass
-
-        t = asyncio.create_task(_reply())
-        self.background_tasks.add(t)
-        t.add_done_callback(self.background_tasks.discard)
+        if dtype == "beforeunload":
+            async def _acc() -> None:
+                try:
+                    await asyncio.wait_for(cdp_ref.send("Page.handleJavaScriptDialog", {"accept": True}), timeout=1.0)
+                except Exception:
+                    pass
+            t = asyncio.create_task(_acc())
+            self.background_tasks.add(t)
+            t.add_done_callback(self.background_tasks.discard)
+            return
+        if getattr(self, "_full_desktop_mode", False):
+            # In Full-Desktop X11/Win32 mode Chromium renders its own native dialog window on screen
+            return
+        msg = str(p.get("message") or "")
+        default_prompt = str(p.get("defaultPrompt") or "")
+        self._open_js_dialog(dtype or "alert", msg, default_prompt, cdp_ref=cdp_ref, pw_dialog=None)
 
     def _on_dialog_event(self, dialog: Any) -> None:
-        """Accept beforeunload prompts (prevents Rustwright net::ERR_ABORTED lockup) and dismiss modal alerts."""
+        """Handles Playwright JS dialogs interactively (alert/confirm/prompt) and auto-accepts beforeunload."""
         if dialog is None:
             return
-
-        async def _handle_dlg() -> None:
-            try:
-                dtype = str(getattr(dialog, "type", "") or "").lower()
-                if dtype == "beforeunload":
+        dtype = str(getattr(dialog, "type", "") or "").lower()
+        if dtype == "beforeunload":
+            async def _acc_pw() -> None:
+                try:
                     await dialog.accept()
-                else:
-                    await dialog.dismiss()
-            except Exception:
-                pass
+                except Exception:
+                    pass
+            t = asyncio.create_task(_acc_pw())
+            self.background_tasks.add(t)
+            t.add_done_callback(self.background_tasks.discard)
+            return
+        if getattr(self, "_full_desktop_mode", False):
+            return
+        # If DirectCDP already opened this exact dialog, don't duplicate
+        if self._active_js_dialog is not None and self._active_js_dialog.get("cdp") is not None:
+            return
+        msg = str(getattr(dialog, "message", "") or "")
+        default_prompt = str(getattr(dialog, "default_value", "") or "")
+        self._open_js_dialog(dtype or "alert", msg, default_prompt, cdp_ref=None, pw_dialog=dialog)
 
-        t = asyncio.create_task(_handle_dlg())
+    def _open_js_dialog(
+        self,
+        dtype: str,
+        message: str,
+        default_prompt: str,
+        cdp_ref: Any = None,
+        pw_dialog: Any = None,
+    ) -> None:
+        logger.info("Opening interactive JS %s dialog: %r", dtype, message[:100])
+        self._active_js_dialog = {
+            "type": dtype,
+            "message": message,
+            "text": default_prompt,
+            "cdp": cdp_ref,
+            "dialog": pw_dialog,
+            "ok_rect": (0, 0, 0, 0),
+            "cancel_rect": (0, 0, 0, 0),
+        }
+        t = asyncio.create_task(self._render_and_send_js_dialog())
         self.background_tasks.add(t)
         t.add_done_callback(self.background_tasks.discard)
+
+    async def _finish_js_dialog(self, accept: bool) -> None:
+        dlg = self._active_js_dialog
+        self._active_js_dialog = None
+        if not dlg:
+            return
+        text_val = str(dlg.get("text") or "")
+        dtype = str(dlg.get("type") or "alert")
+        cdp_ref = dlg.get("cdp")
+        pw_dialog = dlg.get("dialog")
+        try:
+            if cdp_ref is not None and getattr(cdp_ref, "connected", False):
+                payload: Dict[str, Any] = {"accept": bool(accept)}
+                if accept and dtype == "prompt":
+                    payload["promptText"] = text_val
+                await asyncio.wait_for(cdp_ref.send("Page.handleJavaScriptDialog", payload), timeout=2.0)
+            elif pw_dialog is not None:
+                if accept:
+                    if dtype == "prompt":
+                        await asyncio.wait_for(pw_dialog.accept(text_val), timeout=2.0)
+                    else:
+                        await asyncio.wait_for(pw_dialog.accept(), timeout=2.0)
+                else:
+                    await asyncio.wait_for(pw_dialog.dismiss(), timeout=2.0)
+        except Exception as exc:
+            logger.debug("JS dialog reply notice: %s", exc)
+        self.last_frame_hash = None
+        self.force_full_frame = True
+        self._trigger_full_refresh(True)
+        self._schedule_delayed_frames()
+
+    async def _render_and_send_js_dialog(self) -> None:
+        """Renders an interactive modal dialog overlay (prompt/confirm/alert) directly to the Amiga."""
+        dlg = self._active_js_dialog
+        if not dlg or not self.running:
+            return
+        try:
+            from PIL import ImageDraw, ImageFont
+            w = max(320, int(self.width))
+            h = max(200, int(self.height))
+            dtype = str(dlg.get("type") or "alert")
+            msg = str(dlg.get("message") or "")
+            text_val = str(dlg.get("text") or "")
+
+            img = Image.new("RGB", (w, h), (22, 26, 34))
+            draw = ImageDraw.Draw(img)
+            try:
+                font_title = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", 16)
+                font_body = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans.ttf", 14)
+                font_small = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans.ttf", 12)
+            except Exception:
+                font_title = ImageFont.load_default()
+                font_body = font_title
+                font_small = font_title
+
+            box_w = min(560, w - 40)
+            box_h = 220 if dtype == "prompt" else 175
+            bx0 = (w - box_w) // 2
+            by0 = (h - box_h) // 2
+            bx1 = bx0 + box_w
+            by1 = by0 + box_h
+
+            # Shadow + Card + Titlebar
+            draw.rectangle([bx0 + 6, by0 + 6, bx1 + 6, by1 + 6], fill=(10, 12, 16))
+            draw.rectangle([bx0, by0, bx1, by1], fill=(38, 43, 54), outline=(96, 130, 196), width=2)
+            draw.rectangle([bx0 + 2, by0 + 2, bx1 - 2, by0 + 36], fill=(48, 86, 152))
+            title_txt = {"prompt": "Eingabe (Prompt)", "confirm": "Bestaetigen (Confirm)"}.get(dtype, "Hinweis (Alert)")
+            draw.text((bx0 + 14, by0 + 10), title_txt, fill=(255, 255, 255), font=font_title)
+
+            # Wrap message into up to 3 lines
+            max_chars = max(24, (box_w - 32) // 8)
+            lines: List[str] = []
+            for raw_ln in (msg or " ").splitlines():
+                cur = raw_ln
+                while len(cur) > max_chars and len(lines) < 3:
+                    lines.append(cur[:max_chars])
+                    cur = cur[max_chars:]
+                if len(lines) < 3:
+                    lines.append(cur)
+            for idx, ln in enumerate(lines[:3]):
+                draw.text((bx0 + 16, by0 + 48 + idx * 20), ln, fill=(235, 240, 248), font=font_body)
+
+            if dtype == "prompt":
+                ix0, iy0, ix1, iy1 = bx0 + 16, by0 + 114, bx1 - 16, by0 + 148
+                draw.rectangle([ix0, iy0, ix1, iy1], fill=(255, 255, 255), outline=(90, 150, 255), width=2)
+                vis_max = max(20, (ix1 - ix0 - 16) // 8)
+                shown = text_val[-vis_max:] if len(text_val) > vis_max else text_val
+                draw.text((ix0 + 8, iy0 + 9), shown + "|", fill=(18, 22, 30), font=font_body)
+
+            # Buttons
+            btn_w, btn_h = 96, 32
+            btn_y1 = by1 - 14
+            btn_y0 = btn_y1 - btn_h
+            ok_x1 = bx1 - 16
+            ok_x0 = ok_x1 - btn_w
+            draw.rectangle([ok_x0, btn_y0, ok_x1, btn_y1], fill=(54, 118, 214), outline=(140, 185, 255), width=1)
+            draw.text((ok_x0 + 34, btn_y0 + 8), "OK", fill=(255, 255, 255), font=font_body)
+            dlg["ok_rect"] = (ok_x0, btn_y0, ok_x1, btn_y1)
+
+            if dtype in ("prompt", "confirm"):
+                can_x1 = ok_x0 - 12
+                can_x0 = can_x1 - btn_w
+                draw.rectangle([can_x0, btn_y0, can_x1, btn_y1], fill=(74, 80, 94), outline=(130, 138, 154), width=1)
+                draw.text((can_x0 + 22, btn_y0 + 8), "Cancel", fill=(235, 240, 248), font=font_body)
+                dlg["cancel_rect"] = (can_x0, btn_y0, can_x1, btn_y1)
+            else:
+                dlg["cancel_rect"] = (0, 0, 0, 0)
+
+            hint = "Enter=OK  Esc=Cancel  Ctrl+V=Paste" if dtype == "prompt" else "Enter=OK  Esc=Cancel"
+            draw.text((bx0 + 16, btn_y0 + 9), hint, fill=(165, 176, 196), font=font_small)
+
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=90)
+            await self._encode_and_send_png(buf.getvalue(), force=True)
+        except Exception as exc:
+            logger.debug("JS dialog render notice: %s", exc)
+
+    async def _handle_js_dialog_input(self, event_type: int, cx: int, cy: int, key_code: int, text_or_url: str) -> None:
+        dlg = self._active_js_dialog
+        if not dlg:
+            return
+        dtype = str(dlg.get("type") or "alert")
+        if event_type in (INPUT_CLICK, INPUT_MOUSE_UP):
+            ox0, oy0, ox1, oy1 = dlg.get("ok_rect", (0, 0, 0, 0))
+            if ox0 <= cx <= ox1 and oy0 <= cy <= oy1:
+                await self._finish_js_dialog(True)
+                return
+            cx0, cy0, cx1, cy1 = dlg.get("cancel_rect", (0, 0, 0, 0))
+            if cx0 <= cx <= cx1 and cy0 <= cy <= cy1:
+                await self._finish_js_dialog(False)
+                return
+            return
+        if event_type == INPUT_KEY_DOWN:
+            t = text_or_url or ""
+            if t in ("Enter", "Return") or key_code in (13, 0x43, 0x44):
+                await self._finish_js_dialog(True)
+                return
+            if t == "Escape" or key_code in (27, 0x45):
+                await self._finish_js_dialog(False)
+                return
+            if dtype != "prompt":
+                return
+            if t == "Backspace" or key_code in (8, 0x41):
+                dlg["text"] = str(dlg.get("text") or "")[:-1]
+            elif t in ("Paste", "Control+v", "Control+V") or key_code == 22:
+                clip = getattr(self, "_amiga_clipboard", "") or ""
+                if clip:
+                    dlg["text"] = str(dlg.get("text") or "") + clip.replace("\r", "").replace("\n", " ")
+            elif t == "Space" or t == " " or key_code == 0x40:
+                dlg["text"] = str(dlg.get("text") or "") + " "
+            elif len(t) >= 1 and not t.startswith(("Arrow", "Page", "Home", "End", "F", "Shift+", "Control+", "Delete", "Tab")):
+                dlg["text"] = str(dlg.get("text") or "") + t
+            elif 0x20 <= key_code <= 0x7E:
+                dlg["text"] = str(dlg.get("text") or "") + chr(key_code)
+            await self._render_and_send_js_dialog()
 
     @staticmethod
     def _is_page_closed(page: Any) -> bool:
@@ -5984,7 +6170,13 @@ class AmigaClientSession:
                             this.isDragging = true;
 
                             let el = document.elementFromPoint(this.startX, this.startY);
-                            if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.tagName === 'IFRAME' || el.shadowRoot || (el.closest && el.closest('[data-vortex-select-popup], [draggable="true"], [role="row"], [role="listitem"], [role="option"], [role="treeitem"], .draggable, .ui-draggable, button, a')))) return;
+                            if (el) {
+                                try {
+                                    const cs = window.getComputedStyle(el);
+                                    if (cs && (cs.userSelect === 'none' || cs.webkitUserSelect === 'none')) return;
+                                } catch (e) {}
+                                if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable || el.tagName === 'IFRAME' || el.shadowRoot || (el.closest && el.closest('[data-vortex-select-popup], [draggable="true"], [draggable], [data-draggable], tr, [role="row"], [role="gridcell"], [role="listitem"], [role="option"], [role="treeitem"], .draggable, .ui-draggable, button, a'))) return;
+                            }
 
                             let r1 = document.caretRangeFromPoint ? document.caretRangeFromPoint(this.startX, this.startY) : null;
                             let r2 = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
@@ -8310,6 +8502,8 @@ class AmigaClientSession:
     async def _capture_and_send_frame(self, force: bool = False) -> None:
         if not self.running or not self.page or self._switching_tab:
             return
+        if self._active_js_dialog is not None:
+            return
         gen = self._tab_generation
 
         # X11 Full-Window Desktop Capture Mode (Xvfb + browser chrome + extension popups)
@@ -9834,6 +10028,10 @@ class AmigaClientSession:
 
         cx = max(0, min(self.width - 1, int(x)))
         cy = max(0, min(self.height - 1, int(y)))
+
+        if self._active_js_dialog is not None and event_type != INPUT_GOTO_URL:
+            await self._handle_js_dialog_input(event_type, cx, cy, key_code, text_or_url)
+            return
 
         x11_disp = getattr(self, "_x11_display_bytes", None)
         if x11_disp and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE and event_type != INPUT_GOTO_URL:
@@ -12559,6 +12757,7 @@ class AmigaClientSession:
         if data:
             self._active_drag_data = data
             self._drag_entered = False
+            self._send_progress(100, "Ziehe Element (Drag & Drop)...")
             logger.info("DirectCDP Input.dragIntercepted: items=%d", len(data.get("items") or []))
 
     # ------------------------------------------------------------------------
