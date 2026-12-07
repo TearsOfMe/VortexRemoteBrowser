@@ -301,27 +301,33 @@ fi
 # 5. Native Hardware-Optimierte C-SIMD Pixel-Pipeline kompilieren
 # ------------------------------------------------------------------------------
 echo ""
-echo "[+] Kompiliere native SIMD-beschleunigte Pixelkonvertierungs-Pipeline (fast_pixconv.so)..."
+echo "[+] Compiling native SIMD-accelerated pixel conversion pipeline (fast_pixconv.so)..."
 
 COMPILED=false
 
-# Versuch 1: Volle SIMD + OpenMP + TurboJPEG + LZ4 mit Host-CPU-Befehlssatz (-march=native)
-if gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so 2>/dev/null; then
-    echo "[OK] C-Pipeline erfolgreich mit nativer SIMD-Beschleunigung + TurboJPEG + LZ4 kompiliert!"
+# Attempt 1: Full SIMD + OpenMP + TurboJPEG + LZ4 + X11 MIT-SHM Capture (-march=native)
+if gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o fast_pixconv.so 2>/dev/null; then
+    echo "[OK] C-Pipeline compiled with native SIMD + OpenMP + TurboJPEG + LZ4 + X11 Capture!"
     COMPILED=true
 fi
 
-# Versuch 2: Ohne OpenMP, aber mit TurboJPEG + LZ4
+# Attempt 2: Full SIMD + OpenMP + TurboJPEG + LZ4 (without X11 headers)
+if [ "$COMPILED" = false ] && gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so 2>/dev/null; then
+    echo "[OK] C-Pipeline compiled with native SIMD + TurboJPEG + LZ4!"
+    COMPILED=true
+fi
+
+# Attempt 3: Without OpenMP, with TurboJPEG + LZ4
 if [ "$COMPILED" = false ] && gcc -O3 -march=native -mtune=native -DHAVE_TURBOJPEG_LZ4 -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so 2>/dev/null; then
-    echo "[OK] C-Pipeline mit TurboJPEG + LZ4 kompiliert."
+    echo "[OK] C-Pipeline compiled with TurboJPEG + LZ4."
     COMPILED=true
 fi
 
-# Versuch 3: Universeller C-Build ohne externe Header
+# Attempt 4: Universal C build without external headers
 if [ "$COMPILED" = false ]; then
     gcc -O3 -march=native -shared -fPIC fast_pixconv.c -o fast_pixconv.so 2>/dev/null || \
     gcc -O3 -shared -fPIC fast_pixconv.c -o fast_pixconv.so
-    echo "[OK] Standard C-Pipeline kompiliert."
+    echo "[OK] Standard C-Pipeline compiled."
 fi
 
 chmod +x run_server.sh sync_twitch_login.sh 2>/dev/null || true

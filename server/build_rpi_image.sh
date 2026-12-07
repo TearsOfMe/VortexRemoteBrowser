@@ -140,7 +140,7 @@ apt-get update -qq
 apt-get install -y --no-install-recommends \
     gcc g++ build-essential pkg-config \
     python3 python3-pip python3-venv python3-dev \
-    libturbojpeg0-dev liblz4-dev \
+    libturbojpeg0-dev liblz4-dev libx11-dev libxext-dev libxtst-dev xvfb \
     pulseaudio pulseaudio-utils avahi-daemon \
     firefox-esr systemd-zram-generator \
     libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
@@ -296,6 +296,7 @@ sed -i "s/^127\.0\.1\.1.*/127.0.1.1\t\${RPI_HOST}/" /etc/hosts
 su -s /bin/bash pi -c "
 set -e
 cd /home/pi/vortexremotebrowser/server
+gcc -O3 ${CPU_FLAG} -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o fast_pixconv.so || \
 gcc -O3 ${CPU_FLAG} -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so
 .venv/bin/python -c \"import ctypes, playwright, rustwright, websockets, lz4, PIL, turbojpeg; ctypes.CDLL('./fast_pixconv.so'); print('${TARGET}_PYTHON_RUSTWRIGHT_PIXCONV_OK')\"
 "
