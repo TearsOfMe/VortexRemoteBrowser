@@ -1,0 +1,29 @@
+services:
+  vortex-server:
+    image: ghcr.io/tearsofme/vortexremotebrowser:latest
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: vortexremotebrowser-server
+    restart: always
+    stop_grace_period: 15s
+    shm_size: "2gb"
+    ports:
+      - "7788:7788"
+      - "9757:9757"
+      - "7779:7779"
+    # Optional Intel/AMD GPU VA-API hardware acceleration on bare-metal Linux:
+    # devices:
+    #   - /dev/dri:/dev/dri
+    volumes:
+      - vortex_profile_data:/root/.config/vortexremotebrowser
+    environment:
+      - VORTEX_WIDTH=1920
+      - VORTEX_HEIGHT=1080
+      - VORTEX_FPS=25
+      - VORTEX_VIDEO_BITRATE=8000
+      - VORTEX_JPEG_QUALITY=82
+      - VORTEX_LOG_LEVEL=INFO
+
+volumes:
+  vortex_profile_data: {}

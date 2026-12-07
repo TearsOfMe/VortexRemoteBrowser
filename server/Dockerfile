@@ -18,6 +18,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libc6-dev \
     libturbojpeg0-dev \
     liblz4-dev \
+    libx11-dev \
+    libxext-dev \
+    libxtst-dev \
+    xvfb \
     chromium \
     ffmpeg \
     pulseaudio \
@@ -57,26 +61,26 @@ RUN chmod +x /app/docker-entrypoint.sh /app/sync_twitch_login.sh
 ARG VORTEX_TARGET=linux
 ENV VORTEX_TARGET=${VORTEX_TARGET}
 
-# 4. Compile native C-SIMD pixel pipeline (SSE4.1/4.2 on amd64, ARMv8/8.2 NEON on arm64)
+# 4. Compile native C-SIMD pixel pipeline + X11 MIT-SHM capture (SSE4.1/4.2 on amd64, ARMv8/8.2 NEON on arm64)
 RUN if [ "$TARGETARCH" = "amd64" ]; then \
         SSE_FLAG="-msse4.1"; \
         if [ "$VORTEX_TARGET" = "macos" ]; then SSE_FLAG="-msse4.2"; fi; \
-        gcc -O3 $SSE_FLAG -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
-            /app/fast_pixconv.c -lturbojpeg -llz4 -o /app/fast_pixconv.so || \
+        gcc -O3 $SSE_FLAG -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC \
+            /app/fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o /app/fast_pixconv.so || \
         gcc -O3 -msse4.1 -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
             /app/fast_pixconv.c -lturbojpeg -llz4 -o /app/fast_pixconv.so; \
     else \
         ARM_ARCH="-march=armv8-a+simd"; \
         if [ "$VORTEX_TARGET" = "macos" ]; then ARM_ARCH="-march=armv8.2-a+simd"; fi; \
-        gcc -O3 $ARM_ARCH -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
-            /app/fast_pixconv.c -lturbojpeg -llz4 -o /app/fast_pixconv.so || \
+        gcc -O3 $ARM_ARCH -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC \
+            /app/fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o /app/fast_pixconv.so || \
         gcc -O3 -march=armv8-a+simd -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
             /app/fast_pixconv.c -lturbojpeg -llz4 -o /app/fast_pixconv.so || \
         gcc -O3 -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
             /app/fast_pixconv.c -lturbojpeg -llz4 -o /app/fast_pixconv.so; \
     fi
 
-# 7788: Main Video/Control Stream | 9757: AHI Stereo Audio Stream
-EXPOSE 7788 9757
+# 7788: Main Video/Control Stream | 9757: AHI Stereo Audio Stream | 7779: External Video Player HTTP Relay
+EXPOSE 7788 9757 7779
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

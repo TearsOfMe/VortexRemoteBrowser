@@ -1,21 +1,21 @@
 services:
   # Standard Linux Server (x86_64: Intel QuickSync / AMD Ryzen VA-API)
   vortex-server:
+    image: ghcr.io/tearsofme/vortexremotebrowser:latest
     build:
       context: .
       dockerfile: Dockerfile
-    image: vortexremotebrowser-server:linux-amd64
     container_name: vortexremotebrowser-server
-    restart: unless-stopped
+    restart: always
     stop_grace_period: 15s
     shm_size: "2gb"
     ports:
       - "7788:7788"
       - "9757:9757"
-    devices:
-      # Optional GPU hardware acceleration (Intel/AMD VA-API).
-      # Comment out if running on a headless VM without /dev/dri.
-      - /dev/dri:/dev/dri
+      - "7779:7779"
+    # Optional GPU hardware acceleration (Intel/AMD VA-API on bare-metal Linux):
+    # devices:
+    #   - /dev/dri:/dev/dri
     volumes:
       - vortex_profile_data:/root/.config/vortexremotebrowser
     environment:
@@ -35,14 +35,15 @@ services:
         - linux/arm64
     image: vortexremotebrowser-server:rpi-arm64
     container_name: vortexremotebrowser-rpi
-    restart: unless-stopped
+    restart: always
     stop_grace_period: 15s
     shm_size: "1gb"
     ports:
       - "7788:7788"
       - "9757:9757"
-    devices:
-      - /dev/dri:/dev/dri
+      - "7779:7779"
+    # devices:
+    #   - /dev/dri:/dev/dri
     volumes:
       - vortex_profile_data:/root/.config/vortexremotebrowser
     environment:
@@ -64,12 +65,13 @@ services:
         VORTEX_TARGET: macos
     image: vortexremotebrowser-server:macos-arm64
     container_name: vortexremotebrowser-macos
-    restart: unless-stopped
+    restart: always
     stop_grace_period: 15s
     shm_size: "2gb"
     ports:
       - "7788:7788"
       - "9757:9757"
+      - "7779:7779"
     volumes:
       - vortex_profile_data:/root/.config/vortexremotebrowser
     environment:

@@ -26,6 +26,8 @@ fi
 # Optional: rebuild fast_pixconv.so with -march=native on first boot if requested
 if [ "${VORTEX_REBUILD_NATIVE:-0}" = "1" ] && [ -f "fast_pixconv.c" ]; then
     echo "[VortexDocker] Recompiling fast_pixconv.so with -march=native..."
+    gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC \
+        fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o fast_pixconv.so 2>/dev/null || \
     gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
         fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so 2>/dev/null || true
 fi
@@ -81,7 +83,7 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-$DEFAULT_OMP}"
 echo "============================================================================"
 echo " VortexRemoteBrowser Universal Docker Server (${ARCH})"
 echo " Resolution: ${WIDTH}x${HEIGHT} @ ${FPS} FPS | Bitrate: ${VIDEO_BITRATE} kbps"
-echo " Engine: ${ENGINE} | Ports: ${PORT} (Stream) & 9757 (Audio)"
+echo " Engine: ${ENGINE} | Ports: ${PORT} (Stream), 9757 (Audio), 7779 (ExtPlayer)"
 echo "============================================================================"
 
 if [ $# -eq 0 ]; then

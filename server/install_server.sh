@@ -119,7 +119,7 @@ elif command -v dnf &>/dev/null; then
 fi
 
 if ! command -v python3 &>/dev/null; then
-    echo "[!] FEHLER: python3 wurde nicht gefunden. Bitte installieren Sie Python 3.10+."
+    echo "[!] ERROR: python3 not found. Please install Python 3.10+."
     exit 1
 fi
 
@@ -249,7 +249,7 @@ if [ ${#CANDIDATE_PATHS[@]} -gt 0 ]; then
         CHOSEN_BIN=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | tail -n 1 || true)
     elif [ "$USER_SEL" = "$OPT_MANUAL" ]; then
         if [ -t 0 ]; then
-            read -r -p "Bitte vollstaendigen Pfad zur ausfuehrbaren Browser-Datei eingeben: " MANUAL_PATH
+            read -r -p "Please enter the full path to the browser executable: " MANUAL_PATH
             if [ -x "$MANUAL_PATH" ]; then
                 CHOSEN_BIN="$MANUAL_PATH"
             else
@@ -279,7 +279,7 @@ else
     fi
 
     if [ "$NO_BROWSER_SEL" = "2" ] && [ -t 0 ]; then
-        read -r -p "Bitte vollstaendigen Pfad eingeben: " MANUAL_PATH
+        read -r -p "Please enter the full path: " MANUAL_PATH
         if [ -x "$MANUAL_PATH" ]; then
             CHOSEN_BIN="$MANUAL_PATH"
         fi
@@ -366,7 +366,7 @@ if [ -n "$CHOSEN_BIN" ]; then
     echo "  Browser-Engine                  : ${CHOSEN_BIN}"
 fi
 echo ""
-echo "  Starten Sie den Server manuell mit:"
+echo "  Start the server manually with:"
 echo "    ./run_server.sh"
 echo ""
 echo "  Oder als systemd-Dienst aktivieren:"
