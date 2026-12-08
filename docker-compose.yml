@@ -1,9 +1,6 @@
 services:
   vortex-server:
     image: ghcr.io/tearsofme/vortexremotebrowser:latest
-    build:
-      context: ./server
-      dockerfile: Dockerfile
     container_name: vortexremotebrowser-server
     restart: always
     stop_grace_period: 15s
@@ -16,7 +13,7 @@ services:
     # devices:
     #   - /dev/dri:/dev/dri
     volumes:
-      - vortex_profile_data:/root/.config/vortexremotebrowser
+      - ./config:/root/.config/vortexremotebrowser
     environment:
       - VORTEX_WIDTH=1920
       - VORTEX_HEIGHT=1080
@@ -24,6 +21,3 @@ services:
       - VORTEX_VIDEO_BITRATE=8000
       - VORTEX_JPEG_QUALITY=82
       - VORTEX_LOG_LEVEL=INFO
-
-volumes:
-  vortex_profile_data: {}

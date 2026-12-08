@@ -32,6 +32,8 @@ amiga-client/VortexRemoteBrowser.clib4
 *.lha
 
 # Secrets, browser profiles & local credentials
+config/*
+!config/vortex.env.example
 *twitch_token*
 *twitch_cookie*
 *storage_state*

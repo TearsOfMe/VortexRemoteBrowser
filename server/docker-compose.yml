@@ -17,7 +17,7 @@ services:
     # devices:
     #   - /dev/dri:/dev/dri
     volumes:
-      - vortex_profile_data:/root/.config/vortexremotebrowser
+      - ../config:/root/.config/vortexremotebrowser
     environment:
       - VORTEX_WIDTH=1920
       - VORTEX_HEIGHT=1080
@@ -45,7 +45,7 @@ services:
     # devices:
     #   - /dev/dri:/dev/dri
     volumes:
-      - vortex_profile_data:/root/.config/vortexremotebrowser
+      - ../config:/root/.config/vortexremotebrowser
     environment:
       - VORTEX_WIDTH=1280
       - VORTEX_HEIGHT=720
@@ -73,7 +73,7 @@ services:
       - "9757:9757"
       - "7779:7779"
     volumes:
-      - vortex_profile_data:/root/.config/vortexremotebrowser
+      - ../config:/root/.config/vortexremotebrowser
     environment:
       - VORTEX_PLATFORM=macos
       - VORTEX_WIDTH=1920
@@ -85,6 +85,3 @@ services:
       - OMP_NUM_THREADS=6
     profiles:
       - macos
-
-volumes:
-  vortex_profile_data: {}

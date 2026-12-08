@@ -32,6 +32,24 @@ if [ "${VORTEX_REBUILD_NATIVE:-0}" = "1" ] && [ -f "fast_pixconv.c" ]; then
         fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so 2>/dev/null || true
 fi
 
+# Ensure config/profile directory exists and load optional startup config (vortex.env)
+CONFIG_DIR="/root/.config/vortexremotebrowser"
+mkdir -p "$CONFIG_DIR"
+if [ -f "$CONFIG_DIR/vortex.env" ]; then
+    echo "[VortexDocker] Loading startup config from $CONFIG_DIR/vortex.env"
+    while IFS='=' read -r key val || [ -n "$key" ]; do
+        key="${key%%#*}"
+        key="$(printf '%s' "$key" | tr -d ' \t\r')"
+        [ -z "$key" ] && continue
+        val="${val%$'\r'}"
+        val="${val#\"}"
+        val="${val%\"}"
+        val="${val#\'}"
+        val="${val%\'}"
+        export "$key=$val"
+    done < "$CONFIG_DIR/vortex.env"
+fi
+
 # Auto-detect platform / low-power defaults unless overridden via ENV
 ARCH="$(uname -m)"
 PLATFORM="${VORTEX_PLATFORM:-auto}"
