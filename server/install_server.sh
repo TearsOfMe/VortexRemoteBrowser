@@ -143,6 +143,19 @@ else
     .venv/bin/pip install -r requirements.txt
 fi
 
+# 3b. JS Runtime (Deno) fuer yt-dlp EJS (YouTube-Wiedergabe im externen Player)
+if ! command -v deno &>/dev/null && [ ! -x "$HOME/.deno/bin/deno" ] && ! command -v bun &>/dev/null && ! command -v node &>/dev/null; then
+    echo "[+] Installiere Deno JS-Runtime nach $HOME/.deno/bin/deno (fuer yt-dlp YouTube-Support)..."
+    DENO_ARCH="$( [ "$(uname -m)" = "aarch64" ] && echo "aarch64-unknown-linux-gnu" || echo "x86_64-unknown-linux-gnu" )"
+    mkdir -p "$HOME/.deno/bin"
+    if command -v curl &>/dev/null; then
+        curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-${DENO_ARCH}.zip" -o /tmp/vortex_deno.zip \
+            && python3 -c "import zipfile; zipfile.ZipFile('/tmp/vortex_deno.zip').extract('deno', '$HOME/.deno/bin')" \
+            && chmod +x "$HOME/.deno/bin/deno" \
+            && rm -f /tmp/vortex_deno.zip || true
+    fi
+fi
+
 # ------------------------------------------------------------------------------
 # 4. Browser-Erkennung & Interaktive Auswahl mit Empfehlung
 # ------------------------------------------------------------------------------
