@@ -3664,7 +3664,7 @@ _YTDLP_HAS_JS_RUNTIMES: Optional[bool] = None
 
 
 def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
-    """Returns (ytdlp_cmd, extra_js_flags, subproc_env) with Playwright's bundled node on PATH."""
+    """Returns (ytdlp_cmd, extra_js_flags, subproc_env) with a JS runtime (deno/bun/node/qjs) on PATH."""
     global _YTDLP_HAS_JS_RUNTIMES
     py_dir = os.path.dirname(sys.executable)
     venv_ytdlp_win = os.path.join(py_dir, "yt-dlp.exe")
@@ -3678,19 +3678,37 @@ def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
         ytdlp_cmd = [sys_ytdlp] if sys_ytdlp else [sys.executable, "-m", "yt_dlp"]
 
     env = dict(os.environ)
-    pw_node_path = ""
-    try:
-        import playwright as _pw_mod
-        pw_driver_dir = os.path.join(os.path.dirname(_pw_mod.__file__), "driver")
-        cand = os.path.join(pw_driver_dir, "node.exe" if _IS_WINDOWS else "node")
-        if os.path.isfile(cand):
-            pw_node_path = cand
-            env["PATH"] = pw_driver_dir + os.pathsep + env.get("PATH", "")
-    except Exception:
-        pass
+    js_runtime_spec = ""
+
+    # 1. Prefer system/user Deno, Bun, Node.js, or QuickJS for yt-dlp EJS challenges
+    runtime_candidates: List[Tuple[str, Optional[str]]] = [
+        ("deno", shutil.which("deno") or os.path.expanduser("~/.deno/bin/deno")),
+        ("bun", shutil.which("bun") or os.path.expanduser("~/.bun/bin/bun")),
+        ("node", shutil.which("node") or shutil.which("nodejs")),
+        ("quickjs", shutil.which("qjs")),
+    ]
+    for rt_name, rt_path in runtime_candidates:
+        if rt_path and os.path.isfile(rt_path):
+            js_runtime_spec = f"{rt_name}:{rt_path}"
+            rt_dir = os.path.dirname(rt_path)
+            if rt_dir and rt_dir not in env.get("PATH", ""):
+                env["PATH"] = rt_dir + os.pathsep + env.get("PATH", "")
+            break
+
+    # 2. Fallback to Playwright's bundled node if no system JS runtime was found
+    if not js_runtime_spec:
+        try:
+            import playwright as _pw_mod
+            pw_driver_dir = os.path.join(os.path.dirname(_pw_mod.__file__), "driver")
+            cand = os.path.join(pw_driver_dir, "node.exe" if _IS_WINDOWS else "node")
+            if os.path.isfile(cand):
+                js_runtime_spec = f"node:{cand}"
+                env["PATH"] = pw_driver_dir + os.pathsep + env.get("PATH", "")
+        except Exception:
+            pass
 
     extra_flags: List[str] = []
-    if pw_node_path:
+    if js_runtime_spec:
         if _YTDLP_HAS_JS_RUNTIMES is None:
             try:
                 res = subprocess.run(
@@ -3704,7 +3722,7 @@ def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
             except Exception:
                 _YTDLP_HAS_JS_RUNTIMES = False
         if _YTDLP_HAS_JS_RUNTIMES:
-            extra_flags = ["--js-runtimes", f"node:{pw_node_path}"]
+            extra_flags = ["--js-runtimes", js_runtime_spec]
     return ytdlp_cmd, extra_flags, env
 
 
@@ -3921,6 +3939,7 @@ class _ExtCachedStream:
                 proc = await asyncio.create_subprocess_exec(
                     *mp4_cmd,
                     env=env,
+                    stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.DEVNULL,
                     stderr=asyncio.subprocess.PIPE,
                     creationflags=_SUBPROC_NO_WINDOW,
@@ -3999,6 +4018,7 @@ class _ExtCachedStream:
                         "-o", "-",
                         self.source_url,
                         env=env,
+                        stdin=asyncio.subprocess.DEVNULL,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                         creationflags=_SUBPROC_NO_WINDOW,

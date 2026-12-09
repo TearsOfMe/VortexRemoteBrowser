@@ -29,6 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     dbus \
     dbus-x11 \
     procps \
+    curl \
     ca-certificates \
     fonts-liberation \
     fonts-dejavu-core \
@@ -47,7 +48,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# 2. Install Python dependencies
+# 2. Install Deno JS runtime (required by yt-dlp EJS for YouTube n-challenge solving)
+RUN DENO_ARCH="$( ([ "$TARGETARCH" = "arm64" ] || [ "$(uname -m)" = "aarch64" ]) && echo "aarch64-unknown-linux-gnu" || echo "x86_64-unknown-linux-gnu" )" && \
+    curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-${DENO_ARCH}.zip" -o /tmp/deno.zip && \
+    python3 -c "import zipfile; zipfile.ZipFile('/tmp/deno.zip').extract('deno', '/usr/local/bin')" && \
+    chmod +x /usr/local/bin/deno && \
+    rm -f /tmp/deno.zip
+
+# 3. Install Python dependencies
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r /app/requirements.txt
