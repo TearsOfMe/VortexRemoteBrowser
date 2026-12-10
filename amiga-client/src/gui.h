@@ -112,7 +112,13 @@ enum {
     MID_TOGGLE_STATUSBAR,
     MID_TOGGLE_DARK_THEME,
     MID_WINDOW_SNAPSHOT,
-    MID_WINDOW_UNSNAPSHOT
+    MID_WINDOW_UNSNAPSHOT,
+
+    MID_SPOOF_DEFAULT,
+    MID_SPOOF_WINDOWS,
+    MID_SPOOF_MACOS,
+    MID_SPOOF_LINUX,
+    MID_SPOOF_ANDROID
 };
 
 BOOL gui_init(VortexApp *app);
@@ -136,6 +142,7 @@ void gui_tabs_rebuild(VortexApp *app);
 void gui_set_rmb_trap(VortexApp *app, BOOL trap);
 void gui_iconify(VortexApp *app);
 void gui_uniconify(VortexApp *app);
+void gui_sync_spoof_menu_checks(uint8_t active_spoof, struct Window *win);
 void gui_to_front(VortexApp *app);
 void gui_try_close_pending_screen(VortexApp *app);
 void gui_launch_external_player(VortexApp *app, const char *video_url);

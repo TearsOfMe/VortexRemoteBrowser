@@ -1357,3 +1357,30 @@ MSG_PREFS_CHK_SRV_HEADED
 Modo con ventana (X11/Xvfb, en la próxima conexión)
 ; Headed mode (X11/Xvfb, on next connect)
 ;
+MSG_MENU_SPOOF
+Perfil del navegador (Spoofing)
+;
+MSG_SPOOF_DEFAULT
+Estándar (SO del servidor)
+;
+MSG_SPOOF_WINDOWS
+Windows 11 (Chrome Escritorio)
+;
+MSG_SPOOF_MACOS
+macOS (Chrome Escritorio)
+;
+MSG_SPOOF_LINUX
+Linux x86_64 (Chrome Escritorio)
+;
+MSG_SPOOF_ANDROID
+Android 14 (Pixel 7 Móvil)
+;
+MSG_PREFS_LBL_SPOOF
+Perfil navegador (Spoofing):
+;
+MSG_PREFS_HINT_SPOOF
+Simula SO, User-Agent, Client-Hints, zona horaria y táctil (mantiene ventana Amiga)
+;
+MSG_STATUS_SPOOF_SET
+Perfil del navegador activo: %s
+;

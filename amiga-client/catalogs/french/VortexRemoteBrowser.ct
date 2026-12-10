@@ -1357,3 +1357,30 @@ MSG_PREFS_CHK_SRV_HEADED
 Mode fenêtré (X11/Xvfb, à la prochaine connexion)
 ; Headed mode (X11/Xvfb, on next connect)
 ;
+MSG_MENU_SPOOF
+Profil du navigateur (Spoofing)
+;
+MSG_SPOOF_DEFAULT
+Standard (OS du serveur)
+;
+MSG_SPOOF_WINDOWS
+Windows 11 (Chrome Bureau)
+;
+MSG_SPOOF_MACOS
+macOS (Chrome Bureau)
+;
+MSG_SPOOF_LINUX
+Linux x86_64 (Chrome Bureau)
+;
+MSG_SPOOF_ANDROID
+Android 14 (Pixel 7 Mobile)
+;
+MSG_PREFS_LBL_SPOOF
+Profil navigateur (Spoofing) :
+;
+MSG_PREFS_HINT_SPOOF
+Simule l'OS, User-Agent, Client-Hints, fuseau horaire et tactile (garde la fenêtre Amiga)
+;
+MSG_STATUS_SPOOF_SET
+Profil navigateur actif : %s
+;

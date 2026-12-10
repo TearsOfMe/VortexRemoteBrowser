@@ -554,6 +554,15 @@ static const StringEntry s_builtins[] = {
     { MSG_MENU_FIND,                "Find in Page..." },
     { MSG_PREFS_LBL_SRV_HEADED,     "Browser Mode:" },
     { MSG_PREFS_CHK_SRV_HEADED,     "Headed mode (X11/Xvfb, on next connect)" },
+    { MSG_MENU_SPOOF,               "Browser Profile (Spoofing)" },
+    { MSG_SPOOF_DEFAULT,            "Standard (Server OS)" },
+    { MSG_SPOOF_WINDOWS,            "Windows 11 (Chrome Desktop)" },
+    { MSG_SPOOF_MACOS,              "macOS (Chrome Desktop)" },
+    { MSG_SPOOF_LINUX,              "Linux x86_64 (Chrome Desktop)" },
+    { MSG_SPOOF_ANDROID,            "Android 14 (Pixel 7 Mobile)" },
+    { MSG_PREFS_LBL_SPOOF,          "Browser Profile (Spoofing):" },
+    { MSG_PREFS_HINT_SPOOF,         "Spoof OS, User-Agent, Client-Hints, timezone & touch (keeps Amiga window size)" },
+    { MSG_STATUS_SPOOF_SET,         "Browser profile active: %s" },
 };
 
 #define NUM_BUILTINS (sizeof(s_builtins) / sizeof(s_builtins[0]))

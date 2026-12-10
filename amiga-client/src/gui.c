@@ -287,6 +287,13 @@ static struct NewMenu s_main_menu[] = {
     { NM_ITEM,  (STRPTR)"Video-Stream: Nur Dirty-Rect (LZ4)",          NULL,        0, 0, (APTR)MID_STREAM_VIDEO_LZ4 },
     { NM_ITEM,  (STRPTR)"Video-Stream: Nur H.264 (Dauerhaft)",         NULL,        0, 0, (APTR)MID_STREAM_VIDEO_H264 },
     { NM_ITEM,  NM_BARLABEL,                                           NULL,        0, 0, NULL },
+    { NM_ITEM,  (STRPTR)"Browser-Profil (Spoofing)",                   NULL,        0, 0, (APTR)0xFFEE },
+    { NM_SUB,   (STRPTR)"Standard (Server-OS)",                        NULL,        CHECKIT | CHECKED, 0x1E, (APTR)MID_SPOOF_DEFAULT },
+    { NM_SUB,   (STRPTR)"Windows 11 (Chrome Desktop)",                 NULL,        CHECKIT,           0x1D, (APTR)MID_SPOOF_WINDOWS },
+    { NM_SUB,   (STRPTR)"macOS (Chrome Desktop)",                      NULL,        CHECKIT,           0x1B, (APTR)MID_SPOOF_MACOS },
+    { NM_SUB,   (STRPTR)"Linux x86_64 (Chrome Desktop)",               NULL,        CHECKIT,           0x17, (APTR)MID_SPOOF_LINUX },
+    { NM_SUB,   (STRPTR)"Android 14 (Pixel 7 Mobil)",                  NULL,        CHECKIT,           0x0F, (APTR)MID_SPOOF_ANDROID },
+    { NM_ITEM,  NM_BARLABEL,                                           NULL,        0, 0, NULL },
     { NM_ITEM,  (STRPTR)"Dunkles Theme (Dark Mode) an/aus",            (STRPTR)"U", 0, 0, (APTR)MID_TOGGLE_DARK_THEME },
     { NM_ITEM,  NM_BARLABEL,                                           NULL,        0, 0, NULL },
     { NM_ITEM,  (STRPTR)"Vollbild / Bildschirm umschalten (F11)",      NULL,        0, 0, (APTR)MID_TOGGLE_SCREEN },
@@ -336,9 +343,21 @@ static void gui_localize_menu(void)
                 case 4: s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_BOOKMARKS); break;
                 default: break;
             }
-        } else if (s_main_menu[i].nm_Type == NM_ITEM) {
+        } else if (s_main_menu[i].nm_Type == NM_ITEM || s_main_menu[i].nm_Type == NM_SUB) {
             uint32 mid = (uint32)s_main_menu[i].nm_UserData;
             switch (mid) {
+                case 0xFFEE:
+                    s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_SPOOF); break;
+                case MID_SPOOF_DEFAULT:
+                    s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_SPOOF_DEFAULT); break;
+                case MID_SPOOF_WINDOWS:
+                    s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_SPOOF_WINDOWS); break;
+                case MID_SPOOF_MACOS:
+                    s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_SPOOF_MACOS); break;
+                case MID_SPOOF_LINUX:
+                    s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_SPOOF_LINUX); break;
+                case MID_SPOOF_ANDROID:
+                    s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_SPOOF_ANDROID); break;
                 case MID_PROJ_NEW:
                     s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_NEW_HOME); break;
                 case MID_PROJ_OPEN:
@@ -427,6 +446,39 @@ static void gui_localize_menu(void)
                     s_main_menu[i].nm_Label = (STRPTR)GetVString(MSG_MENU_ADD_QUICKLINK); break;
                 default:
                     break;
+            }
+        }
+    }
+}
+
+void gui_sync_spoof_menu_checks(uint8_t active_spoof, struct Window *win)
+{
+    uint32 target_mid = MID_SPOOF_DEFAULT;
+    if (active_spoof == VB_SPOOF_WINDOWS)      target_mid = MID_SPOOF_WINDOWS;
+    else if (active_spoof == VB_SPOOF_MACOS)   target_mid = MID_SPOOF_MACOS;
+    else if (active_spoof == VB_SPOOF_LINUX)   target_mid = MID_SPOOF_LINUX;
+    else if (active_spoof == VB_SPOOF_ANDROID) target_mid = MID_SPOOF_ANDROID;
+
+    for (int i = 0; s_main_menu[i].nm_Type != NM_END; i++) {
+        if (s_main_menu[i].nm_Type == NM_SUB) {
+            uint32 mid = (uint32)s_main_menu[i].nm_UserData;
+            if (mid >= MID_SPOOF_DEFAULT && mid <= MID_SPOOF_ANDROID) {
+                if (mid == target_mid) s_main_menu[i].nm_Flags |= CHECKED;
+                else                   s_main_menu[i].nm_Flags &= ~CHECKED;
+            }
+        }
+    }
+
+    if (win && win->MenuStrip) {
+        for (struct Menu *m = win->MenuStrip; m; m = m->NextMenu) {
+            for (struct MenuItem *it = m->FirstItem; it; it = it->NextItem) {
+                for (struct MenuItem *sub = it->SubItem; sub; sub = sub->NextItem) {
+                    uint32 sub_id = (uint32)(uintptr_t)GTMENUITEM_USERDATA(sub);
+                    if (sub_id >= MID_SPOOF_DEFAULT && sub_id <= MID_SPOOF_ANDROID) {
+                        if (sub_id == target_mid) sub->Flags |= CHECKED;
+                        else                      sub->Flags &= ~CHECKED;
+                    }
+                }
             }
         }
     }
@@ -2222,6 +2274,38 @@ static void handle_menu_command(VortexApp *app, uint32 item_id)
             app_set_status(GetVString(MSG_STATUS_RES_AUTO));
             break;
 
+        case MID_SPOOF_DEFAULT:
+        case MID_SPOOF_WINDOWS:
+        case MID_SPOOF_MACOS:
+        case MID_SPOOF_LINUX:
+        case MID_SPOOF_ANDROID: {
+            uint8_t sp_idx = VB_SPOOF_DEFAULT;
+            ULONG lbl_id = MSG_SPOOF_DEFAULT;
+            if (item_id == MID_SPOOF_WINDOWS) {
+                sp_idx = VB_SPOOF_WINDOWS;
+                lbl_id = MSG_SPOOF_WINDOWS;
+            } else if (item_id == MID_SPOOF_MACOS) {
+                sp_idx = VB_SPOOF_MACOS;
+                lbl_id = MSG_SPOOF_MACOS;
+            } else if (item_id == MID_SPOOF_LINUX) {
+                sp_idx = VB_SPOOF_LINUX;
+                lbl_id = MSG_SPOOF_LINUX;
+            } else if (item_id == MID_SPOOF_ANDROID) {
+                sp_idx = VB_SPOOF_ANDROID;
+                lbl_id = MSG_SPOOF_ANDROID;
+            }
+            app->prefs.spoof_profile = sp_idx;
+            gui_sync_spoof_menu_checks(sp_idx, app->win);
+            prefs_save(app, TRUE);
+            if (app->connected) {
+                char spcmd[48];
+                snprintf(spcmd, sizeof(spcmd), "@SPOOF_RELOAD:%s", prefs_get_spoof_id(sp_idx));
+                net_send_url(app, spcmd);
+            }
+            app_set_status(GetVString(MSG_STATUS_SPOOF_SET), GetVString(lbl_id));
+            break;
+        }
+
         default:
             break;
     }
@@ -2268,6 +2352,15 @@ static void open_main_menu_popup(VortexApp *app, int16_t mx, int16_t my)
             PMITEM("YouTube"),                              PMIA_ID, MID_FAV_YOUTUBE, PMEND,
             PMITEM("Wikipedia"),                            PMIA_ID, MID_FAV_WIKIPEDIA, PMEND,
             PMBAR(), PMEND,
+            PMITEM(GetVString(MSG_MENU_SPOOF)),
+                PMSIMPLESUB,
+                    PMCHECKITEM(GetVString(MSG_SPOOF_DEFAULT), MID_SPOOF_DEFAULT), PMIA_Checked, (app->prefs.spoof_profile == VB_SPOOF_DEFAULT), PMEND,
+                    PMCHECKITEM(GetVString(MSG_SPOOF_WINDOWS), MID_SPOOF_WINDOWS), PMIA_Checked, (app->prefs.spoof_profile == VB_SPOOF_WINDOWS), PMEND,
+                    PMCHECKITEM(GetVString(MSG_SPOOF_MACOS),   MID_SPOOF_MACOS),   PMIA_Checked, (app->prefs.spoof_profile == VB_SPOOF_MACOS),   PMEND,
+                    PMCHECKITEM(GetVString(MSG_SPOOF_LINUX),   MID_SPOOF_LINUX),   PMIA_Checked, (app->prefs.spoof_profile == VB_SPOOF_LINUX),   PMEND,
+                    PMCHECKITEM(GetVString(MSG_SPOOF_ANDROID), MID_SPOOF_ANDROID), PMIA_Checked, (app->prefs.spoof_profile == VB_SPOOF_ANDROID), PMEND,
+                PMEND,
+            PMEND,
             PMITEM(app->prefs.dark_theme ? GetVString(MSG_CTX_LIGHT_MODE_FULL) : GetVString(MSG_CTX_DARK_MODE_FULL)), PMIA_ID, MID_TOGGLE_DARK_THEME, PMEND,
             PMITEM(GetVString(MSG_MENU_PREFERENCES)),       PMIA_ID, MID_SETTINGS, PMEND,
             PMITEM(GetVString(MSG_POPUP_SAVE_SETTINGS)),    PMIA_ID, MID_SET_SAVE, PMEND,
@@ -3815,6 +3908,7 @@ BOOL gui_init(VortexApp *app)
     }
 
     gui_localize_menu();
+    gui_sync_spoof_menu_checks(app->prefs.spoof_profile, NULL);
     snprintf(app->win_title, sizeof(app->win_title), "%s", GetVString(MSG_WIN_TITLE));
 
     /* Pass a fresh DiskObject owned by window.class (no WINDOW_IconNoDispose), matching OS4 SDK examples */

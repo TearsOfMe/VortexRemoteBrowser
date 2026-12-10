@@ -41,6 +41,35 @@ const SearchEnginePreset g_search_engines[NUM_SEARCH_ENGINES] = {
     { "OS4Depot",              "OS4Depot",   "https://os4depot.net/?function=search&ias=1&s=%s" }
 };
 
+const char *prefs_get_spoof_id(uint8_t spoof_idx)
+{
+    switch (spoof_idx) {
+        case VB_SPOOF_WINDOWS: return "windows";
+        case VB_SPOOF_MACOS:   return "macos";
+        case VB_SPOOF_LINUX:   return "linux";
+        case VB_SPOOF_ANDROID: return "android";
+        default:               return "default";
+    }
+}
+
+static uint8_t parse_spoof_profile_str(const char *val)
+{
+    if (!val || !val[0]) return VB_SPOOF_DEFAULT;
+    if (strcasecmp(val, "1") == 0 || strcasecmp(val, "windows") == 0 || strcasecmp(val, "win") == 0 || strcasecmp(val, "win11") == 0) {
+        return VB_SPOOF_WINDOWS;
+    }
+    if (strcasecmp(val, "2") == 0 || strcasecmp(val, "macos") == 0 || strcasecmp(val, "mac") == 0 || strcasecmp(val, "osx") == 0) {
+        return VB_SPOOF_MACOS;
+    }
+    if (strcasecmp(val, "3") == 0 || strcasecmp(val, "linux") == 0 || strcasecmp(val, "x11") == 0) {
+        return VB_SPOOF_LINUX;
+    }
+    if (strcasecmp(val, "4") == 0 || strcasecmp(val, "android") == 0 || strcasecmp(val, "mobile") == 0) {
+        return VB_SPOOF_ANDROID;
+    }
+    return VB_SPOOF_DEFAULT;
+}
+
 static void ensure_dir_exists(const char *dir_path)
 {
     BPTR lock = IDOS->Lock(dir_path, SHARED_LOCK);
@@ -104,6 +133,7 @@ void prefs_init(VortexApp *app)
     app->prefs.dynamic_video_quality        = TRUE;
     app->prefs.save_server_on_exit          = TRUE;
     app->prefs.server_headed                = FALSE;
+    app->prefs.spoof_profile                = VB_SPOOF_DEFAULT;
     strncpy(app->prefs.download_dir, "RAM:", sizeof(app->prefs.download_dir) - 1);
     app->prefs.download_dir[sizeof(app->prefs.download_dir) - 1] = '\0';
     app->prefs.always_ask_download          = TRUE;
@@ -305,6 +335,8 @@ static BOOL load_from_file(VortexApp *app, const char *path)
             app->prefs.auto_ext_youtube = (atoi(val) != 0);
         } else if (strcmp(key, "server_headed") == 0) {
             app->prefs.server_headed = (atoi(val) != 0);
+        } else if (strcmp(key, "spoof_profile") == 0) {
+            app->prefs.spoof_profile = parse_spoof_profile_str(val);
         } else if (strcmp(key, "has_dl_win_pos") == 0) {
             app->prefs.has_dl_win_pos = (atoi(val) != 0);
         } else if (strcmp(key, "dl_win_x") == 0) {
@@ -554,6 +586,12 @@ void prefs_load_tooltypes(VortexApp *app, int argc, char **argv)
             app->prefs.download_dir[sizeof(app->prefs.download_dir) - 1] = '\0';
         }
 
+        val = IIcon->FindToolType((STRPTR *)dobj->do_ToolTypes, "SPOOF");
+        if (!val) val = IIcon->FindToolType((STRPTR *)dobj->do_ToolTypes, "PROFILE");
+        if (val && val[0]) {
+            app->prefs.spoof_profile = parse_spoof_profile_str(val);
+        }
+
         IIcon->FreeDiskObject(dobj);
     }
 
@@ -692,7 +730,8 @@ static BOOL save_to_file(const VortexApp *app, const char *path)
     fprintf(fp, "video_bitrate=%u\n", (unsigned)(app->prefs.video_bitrate_k ? app->prefs.video_bitrate_k : 8000));
     fprintf(fp, "dynamic_video_quality=%d\n", app->prefs.dynamic_video_quality ? 1 : 0);
     fprintf(fp, "save_server_on_exit=%d\n", app->prefs.save_server_on_exit ? 1 : 0);
-    fprintf(fp, "server_headed=%d\n\n", app->prefs.server_headed ? 1 : 0);
+    fprintf(fp, "server_headed=%d\n", app->prefs.server_headed ? 1 : 0);
+    fprintf(fp, "spoof_profile=%u\n\n", (unsigned)app->prefs.spoof_profile);
 
     /* Download Manager */
     fprintf(fp, "# Download Manager Configuration\n");
@@ -962,6 +1001,11 @@ void prefs_apply(VortexApp *app)
         char hdcmd[32];
         snprintf(hdcmd, sizeof(hdcmd), "@HEADED:%d", app->prefs.server_headed ? 1 : 0);
         net_send_url(app, hdcmd);
+
+        /* Browser OS / Device Spoofing Profile (Windows, macOS, Linux, Android, Standard) */
+        char spcmd[48];
+        snprintf(spcmd, sizeof(spcmd), "@SPOOF:%s", prefs_get_spoof_id(app->prefs.spoof_profile));
+        net_send_url(app, spcmd);
     }
 }
 

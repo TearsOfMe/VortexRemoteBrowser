@@ -489,6 +489,15 @@ extern "C" {
 #define MSG_MENU_FIND                965
 #define MSG_PREFS_LBL_SRV_HEADED     966
 #define MSG_PREFS_CHK_SRV_HEADED     967
+#define MSG_MENU_SPOOF               968
+#define MSG_SPOOF_DEFAULT            969
+#define MSG_SPOOF_WINDOWS            970
+#define MSG_SPOOF_MACOS              971
+#define MSG_SPOOF_LINUX              972
+#define MSG_SPOOF_ANDROID            973
+#define MSG_PREFS_LBL_SPOOF          974
+#define MSG_PREFS_HINT_SPOOF         975
+#define MSG_STATUS_SPOOF_SET         976
 
 /* Get localized string or built-in default */
 CONST_STRPTR GetVString(ULONG id);

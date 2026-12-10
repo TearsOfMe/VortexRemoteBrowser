@@ -1357,3 +1357,30 @@ Browser Mode:
 MSG_PREFS_CHK_SRV_HEADED (967//)
 Headed mode (X11/Xvfb, on next connect)
 ;
+MSG_MENU_SPOOF (968//)
+Browser Profile (Spoofing)
+;
+MSG_SPOOF_DEFAULT (969//)
+Standard (Server OS)
+;
+MSG_SPOOF_WINDOWS (970//)
+Windows 11 (Chrome Desktop)
+;
+MSG_SPOOF_MACOS (971//)
+macOS (Chrome Desktop)
+;
+MSG_SPOOF_LINUX (972//)
+Linux x86_64 (Chrome Desktop)
+;
+MSG_SPOOF_ANDROID (973//)
+Android 14 (Pixel 7 Mobile)
+;
+MSG_PREFS_LBL_SPOOF (974//)
+Browser Profile (Spoofing):
+;
+MSG_PREFS_HINT_SPOOF (975//)
+Spoof OS, User-Agent, Client-Hints, timezone & touch (keeps Amiga window size)
+;
+MSG_STATUS_SPOOF_SET (976//)
+Browser profile active: %s
+;

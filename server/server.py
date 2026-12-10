@@ -1074,19 +1074,62 @@ def ensure_audio_sink(audio_device: str = "", tabcapture_active: bool = False) -
 
 
 def unmute_all_browser_sink_inputs() -> None:
-    """Ensures PipeWire module-stream-restore never leaves Chromium sink-inputs muted at 0%."""
+    """Ensures browser sink-inputs are routed exclusively to AUDIO_SINK_NAME (never host speakers)
+    and never left muted at 0% by PipeWire/PulseAudio module-stream-restore."""
     if platform.system() in ("Darwin", "Windows"):
         return
     try:
-        out = subprocess.check_output(["pactl", "list", "short", "sink-inputs"], text=True, timeout=2)
-        for line in out.splitlines():
-            parts = line.split()
-            if parts:
-                sid = parts[0]
-                subprocess.call(["pactl", "set-sink-input-mute", sid, "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.call(["pactl", "set-sink-input-volume", sid, "100%"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        out = subprocess.check_output(["pactl", "list", "sink-inputs"], text=True, timeout=2)
     except Exception:
-        pass
+        return
+
+    cur_id: Optional[str] = None
+    cur_is_browser = False
+    browser_tokens = (
+        "chromium",
+        "chrome",
+        "brave",
+        "firefox",
+        "webkit",
+        "playwright",
+        "vortex",
+    )
+
+    def _apply_for_stream(sid: Optional[str], is_browser: bool) -> None:
+        if not sid or not is_browser:
+            return
+        subprocess.call(
+            ["pactl", "move-sink-input", sid, AUDIO_SINK_NAME],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.call(
+            ["pactl", "set-sink-input-mute", sid, "0"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.call(
+            ["pactl", "set-sink-input-volume", sid, "100%"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("Sink Input #"):
+            _apply_for_stream(cur_id, cur_is_browser)
+            cur_id = s.split("#", 1)[1].strip()
+            cur_is_browser = False
+        elif cur_id is not None:
+            low = s.lower()
+            if (
+                "application.name" in low
+                or "application.process.binary" in low
+                or "media.name" in low
+            ):
+                if any(tok in low for tok in browser_tokens):
+                    cur_is_browser = True
+    _apply_for_stream(cur_id, cur_is_browser)
 
 
 def is_snap_binary(path: str) -> bool:
@@ -1558,6 +1601,306 @@ def build_navigator_languages(bcp47: str) -> List[str]:
 
 
 _SERVER_LOCALE, _LOCALE_EXPLICIT = detect_system_locale()
+
+
+def detect_system_timezone() -> str:
+    tz_env = os.environ.get("TZ", "").strip()
+    if tz_env and "/" in tz_env and not tz_env.startswith(":"):
+        return tz_env
+    if os.path.islink("/etc/localtime"):
+        try:
+            target = os.path.realpath("/etc/localtime")
+            if "/zoneinfo/" in target:
+                return target.split("/zoneinfo/", 1)[1]
+        except Exception:
+            pass
+    for tz_file in ("/etc/timezone",):
+        if os.path.isfile(tz_file):
+            try:
+                with open(tz_file, "r", encoding="utf-8", errors="ignore") as f:
+                    val = f.read().strip()
+                if val and "/" in val:
+                    return val
+            except Exception:
+                pass
+    return "Europe/Berlin"
+
+
+_SERVER_TIMEZONE: str = detect_system_timezone()
+
+# Locale -> representative IANA Timezone mapping for consistent browser spoofing
+_LOCALE_DEFAULT_TIMEZONE: Dict[str, str] = {
+    "de-DE": "Europe/Berlin",
+    "de-AT": "Europe/Vienna",
+    "de-CH": "Europe/Zurich",
+    "en-US": "America/New_York",
+    "en-GB": "Europe/London",
+    "fr-FR": "Europe/Paris",
+    "it-IT": "Europe/Rome",
+    "es-ES": "Europe/Madrid",
+    "nl-NL": "Europe/Amsterdam",
+    "pl-PL": "Europe/Warsaw",
+    "cs-CZ": "Europe/Prague",
+}
+
+
+def resolve_timezone_for_locale(bcp47: str) -> str:
+    norm = normalize_bcp47_locale(bcp47) or _SERVER_LOCALE
+    if norm in _LOCALE_DEFAULT_TIMEZONE:
+        return _LOCALE_DEFAULT_TIMEZONE[norm]
+    base = norm.split("-", 1)[0].lower()
+    base_map = {
+        "de": "Europe/Berlin",
+        "fr": "Europe/Paris",
+        "it": "Europe/Rome",
+        "es": "Europe/Madrid",
+        "nl": "Europe/Amsterdam",
+        "pl": "Europe/Warsaw",
+        "cs": "Europe/Prague",
+    }
+    return base_map.get(base, _SERVER_TIMEZONE)
+
+
+# ============================================================================
+# Reusable Browser Compatibility & Spoofing Profiles (Windows/macOS/Linux/Android)
+# ============================================================================
+SPOOF_PROFILE_ALIASES: Dict[str, str] = {
+    "0": "default",
+    "default": "default",
+    "auto": "default",
+    "standard": "default",
+    "native": "default",
+    "1": "windows",
+    "win": "windows",
+    "windows": "windows",
+    "win11": "windows",
+    "2": "macos",
+    "mac": "macos",
+    "macos": "macos",
+    "osx": "macos",
+    "3": "linux",
+    "linux": "linux",
+    "x11": "linux",
+    "4": "android",
+    "android": "android",
+    "mobile": "android",
+    "pixel": "android",
+}
+
+
+def normalize_spoof_profile(raw: str) -> str:
+    key = (raw or "").strip().lower()
+    return SPOOF_PROFILE_ALIASES.get(key, "default")
+
+
+def build_spoof_profile_spec(
+    profile_id: str,
+    chrome_major: str = "134",
+    locale: str = "",
+    default_ua: str = "",
+) -> Dict[str, Any]:
+    """Builds a complete Playwright/CDP spoofing descriptor (User-Agent, Sec-CH-UA metadata,
+    navigator.platform, touch/mobile emulation, locale & timezone) while keeping the full Amiga viewport."""
+    pid = normalize_spoof_profile(profile_id)
+    major = str(chrome_major or "134").split(".", 1)[0].strip()
+    if not major.isdigit():
+        major = "134"
+    full_ver = f"{major}.0.0.0"
+    loc = normalize_bcp47_locale(locale) or _SERVER_LOCALE
+    tz = resolve_timezone_for_locale(loc)
+
+    brands = [
+        {"brand": "Not:A-Brand", "version": "24"},
+        {"brand": "Chromium", "version": major},
+        {"brand": "Google Chrome", "version": major},
+    ]
+    full_version_list = [
+        {"brand": "Not:A-Brand", "version": "24.0.0.0"},
+        {"brand": "Chromium", "version": full_ver},
+        {"brand": "Google Chrome", "version": full_ver},
+    ]
+
+    if pid == "windows":
+        ua = (
+            f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            f"(KHTML, like Gecko) Chrome/{full_ver} Safari/537.36"
+        )
+        return {
+            "id": "windows",
+            "label": "Windows 11 (Chrome Desktop)",
+            "user_agent": ua,
+            "firefox_ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0",
+            "webkit_ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15",
+            "navigator_platform": "Win32",
+            "oscpu": "Windows NT 10.0; Win64; x64",
+            "vendor": "Google Inc.",
+            "is_mobile": False,
+            "has_touch": False,
+            "max_touch_points": 0,
+            "locale": loc,
+            "timezone_id": tz,
+            "ua_metadata": {
+                "brands": brands,
+                "fullVersionList": full_version_list,
+                "fullVersion": full_ver,
+                "platform": "Windows",
+                "platformVersion": "15.0.0",
+                "architecture": "x86",
+                "model": "",
+                "mobile": False,
+                "bitness": "64",
+                "wow64": False,
+            },
+        }
+
+    if pid == "macos":
+        ua = (
+            f"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+            f"(KHTML, like Gecko) Chrome/{full_ver} Safari/537.36"
+        )
+        return {
+            "id": "macos",
+            "label": "macOS (Chrome Desktop)",
+            "user_agent": ua,
+            "firefox_ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14.7; rv:134.0) Gecko/20100101 Firefox/134.0",
+            "webkit_ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15",
+            "navigator_platform": "MacIntel",
+            "oscpu": "Intel Mac OS X 10.15",
+            "vendor": "Google Inc.",
+            "is_mobile": False,
+            "has_touch": False,
+            "max_touch_points": 0,
+            "locale": loc,
+            "timezone_id": tz,
+            "ua_metadata": {
+                "brands": brands,
+                "fullVersionList": full_version_list,
+                "fullVersion": full_ver,
+                "platform": "macOS",
+                "platformVersion": "14.7.0",
+                "architecture": "arm",
+                "model": "",
+                "mobile": False,
+                "bitness": "64",
+                "wow64": False,
+            },
+        }
+
+    if pid == "linux":
+        ua = (
+            f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            f"(KHTML, like Gecko) Chrome/{full_ver} Safari/537.36"
+        )
+        return {
+            "id": "linux",
+            "label": "Linux x86_64 (Chrome Desktop)",
+            "user_agent": ua,
+            "firefox_ua": "Mozilla/5.0 (X11; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0",
+            "webkit_ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15",
+            "navigator_platform": "Linux x86_64",
+            "oscpu": "Linux x86_64",
+            "vendor": "Google Inc.",
+            "is_mobile": False,
+            "has_touch": False,
+            "max_touch_points": 0,
+            "locale": loc,
+            "timezone_id": tz,
+            "ua_metadata": {
+                "brands": brands,
+                "fullVersionList": full_version_list,
+                "fullVersion": full_ver,
+                "platform": "Linux",
+                "platformVersion": "6.12.0",
+                "architecture": "x86",
+                "model": "",
+                "mobile": False,
+                "bitness": "64",
+                "wow64": False,
+            },
+        }
+
+    if pid == "android":
+        # Playwright Pixel 7 Android device profile settings adapted to full Amiga window size
+        ua = (
+            f"Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 "
+            f"(KHTML, like Gecko) Chrome/{full_ver} Mobile Safari/537.36"
+        )
+        return {
+            "id": "android",
+            "label": "Android 14 (Pixel 7 Mobile)",
+            "user_agent": ua,
+            "firefox_ua": "Mozilla/5.0 (Android 14; Mobile; rv:134.0) Gecko/134.0 Firefox/134.0",
+            "webkit_ua": ua,
+            "navigator_platform": "Linux armv81",
+            "oscpu": "Linux armv81",
+            "vendor": "Google Inc.",
+            "is_mobile": True,
+            "has_touch": True,
+            "max_touch_points": 5,
+            "locale": loc,
+            "timezone_id": tz,
+            "ua_metadata": {
+                "brands": brands,
+                "fullVersionList": full_version_list,
+                "fullVersion": full_ver,
+                "platform": "Android",
+                "platformVersion": "14.0.0",
+                "architecture": "",
+                "model": "Pixel 7",
+                "mobile": True,
+                "bitness": "64",
+                "wow64": False,
+            },
+        }
+
+    # "default" -> host server OS defaults (restores native browser identity)
+    sys_name = platform.system()
+    if sys_name == "Windows":
+        def_plat = "Win32"
+        def_ch_plat = "Windows"
+        def_ch_ver = "15.0.0"
+        def_arch = "x86"
+        fallback_ua = f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{full_ver} Safari/537.36"
+    elif sys_name == "Darwin":
+        def_plat = "MacIntel"
+        def_ch_plat = "macOS"
+        def_ch_ver = "14.7.0"
+        def_arch = "arm"
+        fallback_ua = f"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{full_ver} Safari/537.36"
+    else:
+        def_plat = "Linux x86_64"
+        def_ch_plat = "Linux"
+        def_ch_ver = "6.12.0"
+        def_arch = "x86"
+        fallback_ua = f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{full_ver} Safari/537.36"
+
+    return {
+        "id": "default",
+        "label": f"Standard ({def_ch_plat})",
+        "user_agent": default_ua or fallback_ua,
+        "firefox_ua": "Mozilla/5.0 (X11; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0",
+        "webkit_ua": fallback_ua,
+        "navigator_platform": def_plat,
+        "oscpu": def_plat,
+        "vendor": "Google Inc.",
+        "is_mobile": False,
+        "has_touch": False,
+        "max_touch_points": 0,
+        "locale": loc,
+        "timezone_id": _SERVER_TIMEZONE,
+        "ua_metadata": {
+            "brands": brands,
+            "fullVersionList": full_version_list,
+            "fullVersion": full_ver,
+            "platform": def_ch_plat,
+            "platformVersion": def_ch_ver,
+            "architecture": def_arch,
+            "model": "",
+            "mobile": False,
+            "bitness": "64",
+            "wow64": False,
+        },
+    }
 
 
 # ============================================================================
@@ -2629,6 +2972,37 @@ def _save_headed_override(val: bool) -> None:
             f.write("1\n" if val else "0\n")
     except Exception:
         pass
+
+
+def _load_saved_spoof_profile() -> str:
+    env_p = os.environ.get("VORTEX_SPOOF_PROFILE", "").strip()
+    if env_p:
+        return normalize_spoof_profile(env_p)
+    p = os.path.join(get_vortex_config_dir(), "spoof_profile.txt")
+    if os.path.isfile(p):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                return normalize_spoof_profile(f.read().strip())
+        except Exception:
+            pass
+    return "default"
+
+
+def _save_spoof_profile_override(profile_id: str) -> None:
+    try:
+        p = os.path.join(get_vortex_config_dir(), "spoof_profile.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(f"{normalize_spoof_profile(profile_id)}\n")
+    except Exception:
+        pass
+
+
+def _extract_chrome_major(ua: Optional[str]) -> str:
+    if ua:
+        m = re.search(r"Chrome/(\d+)\.", ua)
+        if m:
+            return m.group(1)
+    return "134"
 
 
 def _list_win32_browser_hwnds() -> set:
@@ -3932,7 +4306,7 @@ class _ExtCachedStream:
                     "--newline",
                     *js_flags,
                     *cookie_args,
-                    "-f", "best[ext=mp4][height<=720][vcodec^=avc1][acodec!=none]/18/best[ext=mp4][acodec!=none]",
+                    "-f", "best[ext=mp4][height<=720][vcodec^=avc1][acodec!=none]/18/best[ext=mp4][acodec!=none]/best[height<=720][acodec!=none]/best",
                     "-o", self.file_path,
                     self.source_url,
                 ]
@@ -4014,7 +4388,7 @@ class _ExtCachedStream:
                         "--no-playlist",
                         *js_flags,
                         *cookie_args,
-                        "-f", "best[height<=720][vcodec^=avc1]/bestvideo[height<=720][vcodec^=avc1]+bestaudio/best[height<=720]/best",
+                        "-f", "best[height<=720][vcodec^=avc1]/best[height<=720]/bestvideo[height<=720]+bestaudio/best",
                         "-o", "-",
                         self.source_url,
                         env=env,
@@ -4434,6 +4808,11 @@ class AmigaClientSession:
         self.web_charset: str = "utf-8"
         self.dark_mode: int = 0  # 0 = Light, 1 = Dark, 2 = Auto
         self.allow_yuv_rect: bool = False
+        self.spoof_profile: str = normalize_spoof_profile(
+            str(self._context_state.get("initial_spoof_profile", "default"))
+        )
+        self._chrome_major: str = str(self._context_state.get("chrome_major", "134"))
+        self._default_user_agent: str = str(self._context_state.get("default_user_agent", ""))
 
         try:
             sock = self.writer.get_extra_info("socket")
@@ -4607,6 +4986,8 @@ class AmigaClientSession:
                                 await self.cdp.send("Input.setInterceptDrags", {"enabled": True})
                             except Exception:
                                 pass
+                        # Apply active OS/Device Spoofing profile on this page's DirectCDP session
+                        await self._apply_spoof_cdp_to_session(self.cdp, target_page=target_page)
                         # Listen for Page.fileChooserOpened, Input.dragIntercepted, Page.windowOpen & unexpected close on DirectCDP
                         if (
                             self.cdp is direct
@@ -4629,6 +5010,186 @@ class AmigaClientSession:
                 await _safe_detach_cdp_session(base_cdp)
                 return
             self.cdp = base_cdp
+            if self.cdp is not None:
+                await self._apply_spoof_cdp_to_session(self.cdp, target_page=target_page)
+
+    def _current_spoof_spec(self) -> Dict[str, Any]:
+        spec = build_spoof_profile_spec(
+            self.spoof_profile,
+            chrome_major=self._chrome_major,
+            locale=self.browser_locale,
+            default_ua=self._default_user_agent,
+        )
+        if self.engine == "firefox":
+            spec = dict(spec)
+            spec["user_agent"] = spec["firefox_ua"]
+        elif self.engine == "webkit":
+            spec = dict(spec)
+            spec["user_agent"] = spec["webkit_ua"]
+        return spec
+
+    def _build_spoof_js_snippet(self, spec: Optional[Dict[str, Any]] = None) -> str:
+        sp = spec if spec is not None else self._current_spoof_spec()
+        js_cfg = {
+            "id": sp["id"],
+            "userAgent": sp["user_agent"],
+            "platform": sp["navigator_platform"],
+            "oscpu": sp["oscpu"],
+            "vendor": sp["vendor"],
+            "maxTouchPoints": int(sp["max_touch_points"]),
+            "hasTouch": bool(sp["has_touch"]),
+            "isMobile": bool(sp["is_mobile"]),
+            "uaMetadata": sp["ua_metadata"],
+        }
+        return f"window.__vortex_spoof = {json.dumps(js_cfg)}; if (window.__vortexApplySpoof) window.__vortexApplySpoof(window.__vortex_spoof);"
+
+    async def _apply_spoof_cdp_to_session(self, cdp_sess: Any, target_page: Optional[Page] = None) -> None:
+        if cdp_sess is None or not self.is_chromium_engine:
+            return
+        spec = self._current_spoof_spec()
+        accept_lang = build_accept_language(self.browser_locale)
+        spoof_js = self._build_spoof_js_snippet(spec)
+        try:
+            await cdp_sess.send(
+                "Emulation.setUserAgentOverride",
+                {
+                    "userAgent": spec["user_agent"],
+                    "acceptLanguage": accept_lang,
+                    "platform": spec["navigator_platform"],
+                    "userAgentMetadata": spec["ua_metadata"],
+                },
+            )
+        except Exception as exc:
+            logger.debug("CDP setUserAgentOverride notice: %s", exc)
+        try:
+            await cdp_sess.send("Emulation.setTimezoneOverride", {"timezoneId": spec["timezone_id"]})
+        except Exception:
+            pass
+        try:
+            await cdp_sess.send("Emulation.setLocaleOverride", {"locale": spec["locale"]})
+        except Exception:
+            pass
+        try:
+            await cdp_sess.send(
+                "Emulation.setTouchEmulationEnabled",
+                {
+                    "enabled": bool(spec["has_touch"]),
+                    "maxTouchPoints": max(1, int(spec["max_touch_points"])) if spec["has_touch"] else 1,
+                },
+            )
+        except Exception:
+            pass
+        try:
+            await cdp_sess.send(
+                "Emulation.setEmitTouchEventsForMouse",
+                {
+                    "enabled": bool(spec["has_touch"]),
+                    "configuration": "mobile" if spec["is_mobile"] else "desktop",
+                },
+            )
+        except Exception:
+            pass
+        if not getattr(self, "_full_desktop_mode", False):
+            try:
+                if spec["is_mobile"]:
+                    await cdp_sess.send(
+                        "Emulation.setDeviceMetricsOverride",
+                        {
+                            "width": int(self.width),
+                            "height": int(self.height),
+                            "deviceScaleFactor": 1,
+                            "mobile": True,
+                            "screenWidth": int(self.width),
+                            "screenHeight": int(self.height),
+                        },
+                    )
+                else:
+                    await cdp_sess.send("Emulation.clearDeviceMetricsOverride")
+            except Exception:
+                pass
+        try:
+            await cdp_sess.send("Page.addScriptToEvaluateOnNewDocument", {"source": spoof_js})
+        except Exception:
+            pass
+        try:
+            await cdp_sess.send("Runtime.evaluate", {"expression": spoof_js})
+        except Exception:
+            pass
+
+    async def _apply_spoof_profile(self, raw_profile: str, reload_active: bool = False) -> None:
+        new_id = normalize_spoof_profile(raw_profile)
+        changed = (new_id != self.spoof_profile)
+        self.spoof_profile = new_id
+        _save_spoof_profile_override(new_id)
+        spec = self._current_spoof_spec()
+        spoof_js = self._build_spoof_js_snippet(spec)
+        accept_lang = build_accept_language(self.browser_locale)
+
+        if self.context is not None:
+            try:
+                headers: Dict[str, str] = {"Accept-Language": accept_lang}
+                if not self.is_chromium_engine:
+                    headers["User-Agent"] = spec["user_agent"]
+                await self.context.set_extra_http_headers(headers)
+            except Exception:
+                pass
+            try:
+                await self.context.add_init_script(spoof_js)
+            except Exception:
+                pass
+
+        # Apply to active tab CDP immediately
+        if self.cdp is not None and self.is_chromium_engine:
+            await self._apply_spoof_cdp_to_session(self.cdp, target_page=self.page)
+
+        # Apply to any background tabs as well
+        for tab in list(self.tabs):
+            if self._is_page_closed(tab):
+                continue
+            if self.page is not None and self._page_identity(tab) == self._page_identity(self.page):
+                if not self.is_chromium_engine:
+                    try:
+                        await tab.evaluate(spoof_js)
+                    except Exception:
+                        pass
+                continue
+            if self.context is not None and self.is_chromium_engine:
+                tmp_cdp = None
+                try:
+                    tmp_cdp = await asyncio.wait_for(self.context.new_cdp_session(tab), timeout=1.2)
+                    await self._apply_spoof_cdp_to_session(tmp_cdp, target_page=tab)
+                except Exception:
+                    pass
+                finally:
+                    await _safe_detach_cdp_session(tmp_cdp)
+            else:
+                try:
+                    await tab.evaluate(spoof_js)
+                except Exception:
+                    pass
+
+        logger.info(
+            "Applied Browser Spoofing Profile: %s (%s | UA=%s | TZ=%s | Touch=%s | Viewport=%dx%d)",
+            spec["id"],
+            spec["label"],
+            spec["user_agent"],
+            spec["timezone_id"],
+            spec["has_touch"],
+            self.width,
+            self.height,
+        )
+
+        if reload_active and changed and self.page is not None and not self._is_page_closed(self.page):
+            cur_u = (self.page.url or "").strip()
+            if cur_u and not cur_u.startswith("about:") and not is_startpage_url(cur_u, self.portal_url):
+                try:
+                    self._send_progress(35, f"Profil {spec['label']}...")
+                    await self.page.reload(wait_until="commit", timeout=15000)
+                    self._send_progress(100, "Fertig")
+                except Exception as exc:
+                    logger.debug("Spoof reload notice: %s", exc)
+            self._trigger_full_refresh(True)
+            self._schedule_delayed_frames()
 
     async def send_packet(self, data: bytes) -> bool:
         if not self.running:
@@ -5119,7 +5680,7 @@ class AmigaClientSession:
             if t == "Backspace" or key_code in (8, 0x41):
                 dlg["text"] = str(dlg.get("text") or "")[:-1]
             elif t in ("Paste", "Control+v", "Control+V") or key_code == 22:
-                clip = getattr(self, "_amiga_clipboard", "") or ""
+                clip = getattr(self, "_server_clipboard", "") or getattr(self, "_amiga_clipboard", "") or ""
                 if clip:
                     dlg["text"] = str(dlg.get("text") or "") + clip.replace("\r", "").replace("\n", " ")
             elif t == "Space" or t == " " or key_code == 0x40:
@@ -5985,6 +6546,96 @@ class AmigaClientSession:
                     Object.defineProperty(navigator, 'languages', { get: () => window.__vortex_languages || _defaultLangs });
                     Object.defineProperty(navigator, 'language', { get: () => (window.__vortex_languages || _defaultLangs)[0] });
                 } catch (e) {}
+                window.__vortexApplySpoof = function(cfg) {
+                    if (!cfg) return;
+                    window.__vortex_spoof = cfg;
+                    const navProto = Object.getPrototypeOf(navigator) || Navigator.prototype;
+                    const defNav = (prop, getter) => {
+                        try {
+                            Object.defineProperty(navProto, prop, { get: getter, configurable: true });
+                        } catch (e) {
+                            try {
+                                Object.defineProperty(navigator, prop, { get: getter, configurable: true });
+                            } catch (e2) {}
+                        }
+                    };
+                    if (cfg.userAgent) {
+                        defNav('userAgent', () => (window.__vortex_spoof && window.__vortex_spoof.userAgent) || cfg.userAgent);
+                        defNav('appVersion', () => {
+                            const ua = (window.__vortex_spoof && window.__vortex_spoof.userAgent) || cfg.userAgent;
+                            return ua.startsWith('Mozilla/') ? ua.slice(8) : ua;
+                        });
+                    }
+                    if (cfg.platform) {
+                        defNav('platform', () => (window.__vortex_spoof && window.__vortex_spoof.platform) || cfg.platform);
+                    }
+                    if (cfg.vendor) {
+                        defNav('vendor', () => (window.__vortex_spoof && window.__vortex_spoof.vendor) || cfg.vendor);
+                    }
+                    if (cfg.oscpu) {
+                        defNav('oscpu', () => (window.__vortex_spoof && window.__vortex_spoof.oscpu) || cfg.oscpu);
+                    }
+                    if (typeof cfg.maxTouchPoints === 'number') {
+                        defNav('maxTouchPoints', () => {
+                            const s = window.__vortex_spoof || cfg;
+                            return typeof s.maxTouchPoints === 'number' ? s.maxTouchPoints : 0;
+                        });
+                    }
+                    if (cfg.uaMetadata) {
+                        const makeUAData = () => {
+                            const s = window.__vortex_spoof || cfg;
+                            const m = s.uaMetadata || cfg.uaMetadata;
+                            return {
+                                brands: m.brands || [],
+                                mobile: !!m.mobile,
+                                platform: m.platform || '',
+                                getHighEntropyValues: function(hints) {
+                                    const out = {
+                                        brands: m.brands || [],
+                                        mobile: !!m.mobile,
+                                        platform: m.platform || ''
+                                    };
+                                    const list = Array.isArray(hints) ? hints : [];
+                                    for (const h of list) {
+                                        if (h === 'architecture') out.architecture = m.architecture || '';
+                                        else if (h === 'bitness') out.bitness = m.bitness || '64';
+                                        else if (h === 'model') out.model = m.model || '';
+                                        else if (h === 'platformVersion') out.platformVersion = m.platformVersion || '';
+                                        else if (h === 'uaFullVersion') out.uaFullVersion = m.fullVersion || '';
+                                        else if (h === 'fullVersionList') out.fullVersionList = m.fullVersionList || m.brands || [];
+                                        else if (h === 'wow64') out.wow64 = !!m.wow64;
+                                        else if (h === 'formFactors') out.formFactors = m.mobile ? ['Mobile'] : ['Desktop'];
+                                    }
+                                    return Promise.resolve(out);
+                                },
+                                toJSON: function() {
+                                    return {
+                                        brands: m.brands || [],
+                                        mobile: !!m.mobile,
+                                        platform: m.platform || ''
+                                    };
+                                }
+                            };
+                        };
+                        defNav('userAgentData', makeUAData);
+                    }
+                };
+                if (!window.__vortex_spoof) {
+                    window.__vortex_spoof = """ + json.dumps({
+                        "id": self._current_spoof_spec()["id"],
+                        "userAgent": self._current_spoof_spec()["user_agent"],
+                        "platform": self._current_spoof_spec()["navigator_platform"],
+                        "oscpu": self._current_spoof_spec()["oscpu"],
+                        "vendor": self._current_spoof_spec()["vendor"],
+                        "maxTouchPoints": int(self._current_spoof_spec()["max_touch_points"]),
+                        "hasTouch": bool(self._current_spoof_spec()["has_touch"]),
+                        "isMobile": bool(self._current_spoof_spec()["is_mobile"]),
+                        "uaMetadata": self._current_spoof_spec()["ua_metadata"],
+                    }) + """;
+                }
+                if (window.__vortex_spoof && window.__vortex_spoof.id !== 'default') {
+                    window.__vortexApplySpoof(window.__vortex_spoof);
+                }
                 """ + getattr(self, "_discord_preload_js", "") + """
 
                 // Disable File System Access save/directory pickers so web editors (e.g. WordCraft, Photopea)
@@ -9851,7 +10502,12 @@ class AmigaClientSession:
                             clip_text = clip_bytes.decode("latin-1", errors="replace")
                         logger.info("Received MSG_CLIPBOARD from Amiga (%d chars): %r", len(clip_text), clip_text[:60])
                         self._server_clipboard = clip_text
-                        if self.page:
+                        if self._active_js_dialog is not None:
+                            if str(self._active_js_dialog.get("type") or "").lower() == "prompt":
+                                clean_clip = clip_text.replace("\r", "").replace("\n", " ")
+                                self._active_js_dialog["text"] = str(self._active_js_dialog.get("text") or "") + clean_clip
+                                await self._render_and_send_js_dialog()
+                        elif self.page:
                             await self._paste_text_into_active(clip_text)
                 except (asyncio.IncompleteReadError, Exception) as e:
                     logger.warning("Error reading MSG_CLIPBOARD: %s", e)
@@ -11532,6 +12188,8 @@ class AmigaClientSession:
                     else:
                         await self.page.set_viewport_size({"width": new_w, "height": new_h})
                         if self.is_chromium_engine:
+                            if self.cdp is not None and self._current_spoof_spec().get("is_mobile"):
+                                await self._apply_spoof_cdp_to_session(self.cdp, target_page=self.page)
                             await self._stop_screencast()
                             await self._start_screencast()
                     self._trigger_full_refresh(True)
@@ -11636,7 +12294,19 @@ class AmigaClientSession:
                         await self.page.evaluate(f"window.__vortex_languages = {nav_langs_json};")
                     except Exception:
                         pass
+                if self.spoof_profile != "default" and self.cdp and self.is_chromium_engine:
+                    await self._apply_spoof_cdp_to_session(self.cdp, target_page=self.page)
                 logger.info("Applied Amiga client locale: %s (Accept-Language: %s)", norm, accept_lang)
+            return
+
+        if cmd.upper().startswith("@SPOOF_RELOAD:"):
+            raw_prof = cmd.split(":", 1)[1].strip()
+            await self._apply_spoof_profile(raw_prof, reload_active=True)
+            return
+
+        if cmd.upper().startswith("@SPOOF:") or cmd.upper().startswith("@PROFILE:"):
+            raw_prof = cmd.split(":", 1)[1].strip()
+            await self._apply_spoof_profile(raw_prof, reload_active=False)
             return
 
         if cmd.upper().startswith("@DARKMODE:") or cmd.upper().startswith("@THEME:"):
@@ -13948,12 +14618,14 @@ async def run_server(args: argparse.Namespace) -> None:
 
         pw_cm = pw_factory()
         pw = await pw_cm.__aenter__()
+        saved_spoof_id = _load_saved_spoof_profile()
+        detected_ua: Optional[str] = None
+        chrome_major = "134"
         try:
             if engine == "firefox":
-                logger.info("Launching Playwright Firefox persistent context at %s...", profile_dir)
-                firefox_user_agent = (
-                    "Mozilla/5.0 (X11; Linux x86_64; rv:134.0) Gecko/20100101 Firefox/134.0"
-                )
+                logger.info("Launching Playwright Firefox persistent context at %s (spoof=%s)...", profile_dir, saved_spoof_id)
+                init_spoof = build_spoof_profile_spec(saved_spoof_id, chrome_major="134", locale=server_locale)
+                firefox_user_agent = init_spoof["firefox_ua"]
                 br = await pw.firefox.launch_persistent_context(
                     user_data_dir=profile_dir,
                     headless=not cur_headed,
@@ -13963,7 +14635,10 @@ async def run_server(args: argparse.Namespace) -> None:
                     viewport=None if use_full_desktop else {"width": args.width, "height": args.height},
                     accept_downloads=True,
                     locale=server_locale,
+                    timezone_id=init_spoof["timezone_id"],
                     user_agent=firefox_user_agent,
+                    has_touch=bool(init_spoof["has_touch"]),
+                    is_mobile=bool(init_spoof["is_mobile"]),
                     firefox_user_prefs={
                         "browser.startup.page": 0,
                         "browser.sessionstore.resume_from_crash": False,
@@ -13977,16 +14652,23 @@ async def run_server(args: argparse.Namespace) -> None:
                     },
                 )
             elif engine == "webkit":
-                logger.info("Launching Playwright WebKit persistent context at %s (headed=%s)...", profile_dir, cur_headed)
-                br = await pw.webkit.launch_persistent_context(
-                    user_data_dir=profile_dir,
-                    headless=not cur_headed,
-                    env=cur_env,
-                    no_viewport=True if use_full_desktop else False,
-                    viewport=None if use_full_desktop else {"width": args.width, "height": args.height},
-                    accept_downloads=True,
-                    locale=server_locale,
-                )
+                logger.info("Launching Playwright WebKit persistent context at %s (headed=%s, spoof=%s)...", profile_dir, cur_headed, saved_spoof_id)
+                init_spoof = build_spoof_profile_spec(saved_spoof_id, chrome_major="134", locale=server_locale)
+                webkit_kwargs: Dict[str, Any] = {
+                    "user_data_dir": profile_dir,
+                    "headless": not cur_headed,
+                    "env": cur_env,
+                    "no_viewport": True if use_full_desktop else False,
+                    "viewport": None if use_full_desktop else {"width": args.width, "height": args.height},
+                    "accept_downloads": True,
+                    "locale": server_locale,
+                    "timezone_id": init_spoof["timezone_id"],
+                    "has_touch": bool(init_spoof["has_touch"]),
+                    "is_mobile": bool(init_spoof["is_mobile"]),
+                }
+                if saved_spoof_id != "default":
+                    webkit_kwargs["user_agent"] = init_spoof["webkit_ua"]
+                br = await pw.webkit.launch_persistent_context(**webkit_kwargs)
             elif full_chrome:
                 if engine == "brave" or "brave" in full_chrome.lower():
                     browser_name = "Brave"
@@ -13994,7 +14676,15 @@ async def run_server(args: argparse.Namespace) -> None:
                     browser_name = "Ungoogled-Chromium"
                 else:
                     browser_name = "Chromium"
-                logger.info("Launching %s (%s) persistent context at %s (headed=%s)...", browser_name, full_chrome, profile_dir, cur_headed)
+                detected_ua = _detect_chromium_ua(full_chrome)
+                chrome_major = _extract_chrome_major(detected_ua)
+                init_spoof = build_spoof_profile_spec(
+                    saved_spoof_id,
+                    chrome_major=chrome_major,
+                    locale=server_locale,
+                    default_ua=detected_ua or "",
+                )
+                logger.info("Launching %s (%s) persistent context at %s (headed=%s, spoof=%s)...", browser_name, full_chrome, profile_dir, cur_headed, saved_spoof_id)
                 launch_kwargs: Dict[str, Any] = {
                     "user_data_dir": profile_dir,
                     "executable_path": full_chrome,
@@ -14013,12 +14703,22 @@ async def run_server(args: argparse.Namespace) -> None:
                     launch_kwargs["extra_http_headers"] = {"Accept-Language": build_accept_language(server_locale)}
                 else:
                     launch_kwargs["locale"] = server_locale
-                detected_ua = _detect_chromium_ua(full_chrome)
-                if detected_ua:
-                    launch_kwargs["user_agent"] = detected_ua
+                    launch_kwargs["timezone_id"] = init_spoof["timezone_id"]
+                    launch_kwargs["has_touch"] = bool(init_spoof["has_touch"])
+                    launch_kwargs["is_mobile"] = bool(init_spoof["is_mobile"])
+                if init_spoof["user_agent"]:
+                    launch_kwargs["user_agent"] = init_spoof["user_agent"]
                 br = await pw.chromium.launch_persistent_context(**launch_kwargs)
             else:
-                logger.info("Launching Headless Chromium fallback persistent context at %s...", profile_dir)
+                detected_ua = _detect_chromium_ua(getattr(pw.chromium, "executable_path", None))
+                chrome_major = _extract_chrome_major(detected_ua)
+                init_spoof = build_spoof_profile_spec(
+                    saved_spoof_id,
+                    chrome_major=chrome_major,
+                    locale=server_locale,
+                    default_ua=detected_ua or "",
+                )
+                logger.info("Launching Headless Chromium fallback persistent context at %s (spoof=%s)...", profile_dir, saved_spoof_id)
                 fallback_args = _merge_chromium_feature_flags([
                     f"--lang={server_locale}",
                     f"--remote-debugging-port={cdp_port}",
@@ -14070,9 +14770,11 @@ async def run_server(args: argparse.Namespace) -> None:
                     fallback_kwargs["extra_http_headers"] = {"Accept-Language": build_accept_language(server_locale)}
                 else:
                     fallback_kwargs["locale"] = server_locale
-                detected_ua = _detect_chromium_ua(getattr(pw.chromium, "executable_path", None))
-                if detected_ua:
-                    fallback_kwargs["user_agent"] = detected_ua
+                    fallback_kwargs["timezone_id"] = init_spoof["timezone_id"]
+                    fallback_kwargs["has_touch"] = bool(init_spoof["has_touch"])
+                    fallback_kwargs["is_mobile"] = bool(init_spoof["is_mobile"])
+                if init_spoof["user_agent"]:
+                    fallback_kwargs["user_agent"] = init_spoof["user_agent"]
                 br = await pw.chromium.launch_persistent_context(**fallback_kwargs)
 
             if local_needs_recovery:
@@ -14084,6 +14786,9 @@ async def run_server(args: argparse.Namespace) -> None:
                 "active_session": None,
                 "x11_display": cur_env.get("DISPLAY") if use_x11_desktop else None,
                 "win32_desktop": _Win32DesktopBridge(win32_pre_hwnds) if use_win32_desktop else None,
+                "initial_spoof_profile": saved_spoof_id,
+                "chrome_major": chrome_major,
+                "default_user_agent": detected_ua or "",
             }
             return pw_cm, br, ctx_state
         except Exception:

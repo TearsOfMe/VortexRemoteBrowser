@@ -84,6 +84,16 @@ typedef struct FontConfig {
 #define STREAM_RES_540P   2  /* 960x540 qHD (Turbo) */
 #define STREAM_RES_1080P  3  /* 1920x1080 Full HD */
 
+/* Browser OS / Device Spoofing Profiles (keeps full Amiga window viewport) */
+enum {
+    VB_SPOOF_DEFAULT = 0,  /* Standard (Server OS) */
+    VB_SPOOF_WINDOWS = 1,  /* Windows 11 (Chrome Desktop) */
+    VB_SPOOF_MACOS   = 2,  /* macOS (Chrome Desktop) */
+    VB_SPOOF_LINUX   = 3,  /* Linux x86_64 (Chrome Desktop) */
+    VB_SPOOF_ANDROID = 4,  /* Android 14 (Pixel 7 Mobile + Touch, full Amiga window) */
+    NUM_SPOOF_PROFILES = 5
+};
+
 #ifndef VB_MAX_TABS
 #define VB_MAX_TABS 16
 #endif
@@ -113,6 +123,7 @@ typedef struct VortexPrefs {
     BOOL             dynamic_video_quality; /* TRUE = Dynamische Video-Qualitaet bei Video (Default: TRUE) */
     BOOL             save_server_on_exit;   /* TRUE = Aktuellen Server beim Beenden merken (Default: TRUE) */
     BOOL             server_headed;         /* TRUE = Headed-Browser (X11/Xvfb) auf dem Server (Default: FALSE) */
+    uint8_t          spoof_profile;         /* VB_SPOOF_DEFAULT (0), WINDOWS (1), MACOS (2), LINUX (3), ANDROID (4) */
     char             download_dir[256];     /* Standard Download-Ordner (Default: "RAM:") */
     BOOL             always_ask_download;  /* TRUE = Immer nach Zielordner fragen (ASL-Requester) */
     BOOL             auto_close_download;  /* TRUE = Download-Fenster nach Abschluss automatisch schliessen */
@@ -148,5 +159,6 @@ void prefs_resize_window_to_resolution(struct VortexApp *app, uint16_t req_w, ui
 BOOL prefs_quicklink_add(struct VortexApp *app, const char *label, const char *url, const char *icon);
 BOOL prefs_quicklink_remove(struct VortexApp *app, int index);
 void prefs_set_resolution(struct VortexApp *app, uint16_t preset_idx, uint16_t custom_w, uint16_t custom_h);
+const char *prefs_get_spoof_id(uint8_t spoof_idx);
 
 #endif /* VORTEXREMOTEBROWSER_PREFS_H */

@@ -26,6 +26,7 @@
 extern struct ListBrowserIFace *IListBrowser;
 
 #include "gui_prefs.h"
+#include "gui.h"
 #include "prefs.h"
 #include "favorites.h"
 #include "net.h"
@@ -82,6 +83,7 @@ enum {
     GID_P_FONT_WEB_ZOOM,
     GID_P_FONT_WEB_FAMILY,
     GID_P_SEARCH_ENGINE,
+    GID_P_SPOOF_PROFILE,
 
     /* Tab 4: Lesezeichen */
     GID_P_FAV_CHOOSER = 60,
@@ -125,6 +127,7 @@ static const char *s_web_zoom_labels[9];
 static const uint16 s_web_zoom_values[] = { 100, 110, 125, 150, 175, 200, 90, 75 };
 static const char *s_web_family_labels[4];
 static const char *s_search_engine_prefs_labels[10];
+static const char *s_spoof_profile_labels[NUM_SPOOF_PROFILES + 1];
 
 static void init_prefs_localized_arrays(void)
 {
@@ -231,6 +234,13 @@ static void init_prefs_localized_arrays(void)
     s_search_engine_prefs_labels[7] = "Aminet";
     s_search_engine_prefs_labels[8] = "OS4Depot";
     s_search_engine_prefs_labels[9] = NULL;
+
+    s_spoof_profile_labels[0] = (const char *)GetVString(MSG_SPOOF_DEFAULT);
+    s_spoof_profile_labels[1] = (const char *)GetVString(MSG_SPOOF_WINDOWS);
+    s_spoof_profile_labels[2] = (const char *)GetVString(MSG_SPOOF_MACOS);
+    s_spoof_profile_labels[3] = (const char *)GetVString(MSG_SPOOF_LINUX);
+    s_spoof_profile_labels[4] = (const char *)GetVString(MSG_SPOOF_ANDROID);
+    s_spoof_profile_labels[5] = NULL;
 }
 
 static void get_string_text(Object *gad_obj, char *out_buf, size_t out_cap)
@@ -1206,6 +1216,17 @@ void gui_prefs_open(VortexApp *app)
         CHOOSER_Selected,   init_se_prefs,
         TAG_DONE);
 
+    uint16 init_spoof_prefs = app->prefs.spoof_profile;
+    if (init_spoof_prefs >= NUM_SPOOF_PROFILES) init_spoof_prefs = VB_SPOOF_DEFAULT;
+
+    Object *gad_spoof_profile = IIntuition->NewObject(NULL, "chooser.gadget",
+        GA_ID,              GID_P_SPOOF_PROFILE,
+        GA_RelVerify,       TRUE,
+        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_SPOOF),
+        CHOOSER_LabelArray, s_spoof_profile_labels,
+        CHOOSER_Selected,   init_spoof_prefs,
+        TAG_DONE);
+
     Object *font_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
@@ -1275,6 +1296,18 @@ void gui_prefs_open(VortexApp *app)
                                                             TAG_DONE),
                                   CHILD_WeightedWidth,  32,
                                   LAYOUT_AddChild,      gad_search_engine,
+                                  CHILD_WeightedWidth,  68,
+                                  TAG_DONE),
+        CHILD_WeightedHeight, 0,
+        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
+                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
+                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
+                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_SPOOF),
+                                                            GA_ReadOnly,          TRUE,
+                                                            BUTTON_Justification, BCJ_RIGHT,
+                                                            TAG_DONE),
+                                  CHILD_WeightedWidth,  32,
+                                  LAYOUT_AddChild,      gad_spoof_profile,
                                   CHILD_WeightedWidth,  68,
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
@@ -2043,9 +2076,9 @@ void gui_prefs_open(VortexApp *app)
         app->prefs.resolution.screen_mode       = new_screen_mode;
         app->prefs.resolution.use_custom_screen = new_use_custom;
 
-        /* 3. Read Font, Charset & Search Engine Settings */
+        /* 3. Read Font, Charset, Search Engine & Spoofing Settings */
         uint32 g_charset = 0, g_size = 0;
-        uint32 w_charset = 0, w_fsize = 0, w_zoom = 0, w_fam = 0, se_sel = 0;
+        uint32 w_charset = 0, w_fsize = 0, w_zoom = 0, w_fam = 0, se_sel = 0, sp_sel = 0;
         IIntuition->GetAttr(CHOOSER_Selected, gad_gui_charset,   &g_charset);
         IIntuition->GetAttr(CHOOSER_Selected, gad_gui_size,      &g_size);
         IIntuition->GetAttr(CHOOSER_Selected, gad_web_charset,   &w_charset);
@@ -2053,6 +2086,12 @@ void gui_prefs_open(VortexApp *app)
         IIntuition->GetAttr(CHOOSER_Selected, gad_web_zoom,      &w_zoom);
         IIntuition->GetAttr(CHOOSER_Selected, gad_web_fam,       &w_fam);
         IIntuition->GetAttr(CHOOSER_Selected, gad_search_engine, &se_sel);
+        IIntuition->GetAttr(CHOOSER_Selected, gad_spoof_profile, &sp_sel);
+
+        if (sp_sel >= NUM_SPOOF_PROFILES) sp_sel = VB_SPOOF_DEFAULT;
+        BOOL spoof_changed = (app->prefs.spoof_profile != (uint8_t)sp_sel);
+        app->prefs.spoof_profile = (uint8_t)sp_sel;
+        gui_sync_spoof_menu_checks(app->prefs.spoof_profile, app->win);
 
         app->prefs.font.gui_charset     = (uint8_t)g_charset;
         app->prefs.font.gui_font_size   = (uint8_t)g_size;
@@ -2129,6 +2168,11 @@ void gui_prefs_open(VortexApp *app)
             app->reopen_gui_needed = TRUE;
         } else {
             prefs_apply(app);
+            if (spoof_changed && app->connected) {
+                char spcmd[48];
+                snprintf(spcmd, sizeof(spcmd), "@SPOOF_RELOAD:%s", prefs_get_spoof_id(app->prefs.spoof_profile));
+                net_send_url(app, spcmd);
+            }
             favorites_rebuild_chooser_list(app);
             if (stream_res_changed) {
                 app->renderer.reported_w = 0;
