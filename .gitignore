@@ -1,10 +1,6 @@
 # Compiled binaries & objects
 *.o
 *.stripped
-amiga-client/VortexRemoteBrowser
-amiga-client/VortexRemoteBrowser.stripped
-amiga-client/VortexRemoteBrowser
-amiga-client/VortexRemoteBrowser.stripped
 *.so
 !fast_pixconv_aarch64.so
 

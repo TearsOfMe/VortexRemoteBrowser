@@ -1093,6 +1093,7 @@ def unmute_all_browser_sink_inputs() -> None:
         "webkit",
         "playwright",
         "vortex",
+        "alsa plug-in",
     )
 
     def _apply_for_stream(sid: Optional[str], is_browser: bool) -> None:
@@ -4348,9 +4349,64 @@ class _ExtCachedStream:
             if self._closed:
                 return
 
-            # Stage 2 Fallback (Livestreams, HLS .m3u8, or DASH-only videos without progressive format 18):
-            # Pipe `yt-dlp -o -` once into `ffmpeg -c:v copy -c:a aac -f mpegts` -> local stream.ts
+            # Stage 1B: DASH-only YouTube videos (no progressive MP4 / format 18 available):
+            # Merge bestvideo+bestaudio directly into local MP4 using ffmpeg (yt-dlp cannot pipe merged DASH to stdout).
             ffmpeg_bin = shutil.which("ffmpeg")
+            if ".m3u8" not in url_low and ffmpeg_bin:
+                try:
+                    if os.path.exists(self.file_path):
+                        os.remove(self.file_path)
+                except Exception:
+                    pass
+                self.ext = "mp4"
+                self.content_type = "video/mp4"
+                self.total_size = None
+                self.file_path = os.path.join(self.cache_dir, "stream.mp4")
+                dash_cmd = [
+                    *ytdlp_cmd,
+                    "--no-playlist",
+                    "--no-part",
+                    "--no-continue",
+                    "--newline",
+                    "--merge-output-format", "mp4",
+                    "--postprocessor-args", "Merger+ffmpeg_o:-movflags +faststart",
+                    *js_flags,
+                    *cookie_args,
+                    "-f", "bestvideo[height<=720][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=720][vcodec^=avc1]+bestaudio/bestvideo[height<=720]+bestaudio/bestvideo+bestaudio/best",
+                    "-o", self.file_path,
+                    self.source_url,
+                ]
+                d_proc = await asyncio.create_subprocess_exec(
+                    *dash_cmd,
+                    env=env,
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                    creationflags=_SUBPROC_NO_WINDOW,
+                )
+                self._procs.append(d_proc)
+                d_err = b""
+                if d_proc.stderr is not None:
+                    try:
+                        d_err = await d_proc.stderr.read()
+                    except Exception:
+                        pass
+                await d_proc.wait()
+                if not self._closed and d_proc.returncode == 0 and self.current_disk_bytes() > 0:
+                    self.total_size = self.current_disk_bytes()
+                    self.done = True
+                    logger.info("External video cache [%s] completed DASH-merged MP4 (%d bytes)", self.sid, self.total_size)
+                    return
+                d_err_txt = d_err.decode("utf-8", errors="replace").strip()
+                if d_err_txt:
+                    logger.info("yt-dlp DASH MP4 stage notice [%s]: %s", self.sid, d_err_txt.splitlines()[-1][:200])
+                    self.error_msg = d_err_txt.splitlines()[-1][:200]
+
+            if self._closed:
+                return
+
+            # Stage 2 Fallback (Livestreams, HLS .m3u8, or single-stream URLs):
+            # Pipe `yt-dlp -o -` once into `ffmpeg -c:v copy -c:a aac -f mpegts` -> local stream.ts
             if ffmpeg_bin:
                 try:
                     if os.path.exists(self.file_path):
@@ -9042,7 +9098,7 @@ class AmigaClientSession:
                     break
 
                 loop_iter += 1
-                if loop_iter == 1 or (state["silent_streak"] >= 25 and loop_iter % 120 == 1):
+                if loop_iter == 1 or loop_iter % 25 == 1:
                     await audio_loop.run_in_executor(None, unmute_all_browser_sink_inputs)
 
                 await self._send_pcm_chunk(chunk, state)
@@ -14379,6 +14435,7 @@ async def run_server(args: argparse.Namespace) -> None:
     browser_env = dict(os.environ)
     if audio_ready and tab_audio_bridge is None and platform.system() == "Linux":
         browser_env["PULSE_SINK"] = AUDIO_SINK_NAME
+        browser_env["PIPEWIRE_NODE"] = AUDIO_SINK_NAME
 
     global _server_headed_override
     if _server_headed_override is None and not getattr(args, "headed", False):
