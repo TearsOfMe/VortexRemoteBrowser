@@ -71,17 +71,30 @@ from playwright.async_api import (
     Frame,
 )
 
+_PERSISTENT_CONTEXT_TYPES_LIST: List[Any] = [BrowserContext]
 try:
     from rustwright.async_api import (
         async_playwright as _rustwright_async,
         BrowserContext as _RustwrightBrowserContext,
     )
     _HAS_RUSTWRIGHT = True
-    _PERSISTENT_CONTEXT_TYPES = (BrowserContext, _RustwrightBrowserContext)
+    _PERSISTENT_CONTEXT_TYPES_LIST.append(_RustwrightBrowserContext)
 except ImportError:
     _rustwright_async = None
     _HAS_RUSTWRIGHT = False
-    _PERSISTENT_CONTEXT_TYPES = (BrowserContext,)
+
+try:
+    from patchright.async_api import (
+        async_playwright as _patchright_async,
+        BrowserContext as _PatchrightBrowserContext,
+    )
+    _HAS_PATCHRIGHT = True
+    _PERSISTENT_CONTEXT_TYPES_LIST.append(_PatchrightBrowserContext)
+except ImportError:
+    _patchright_async = None
+    _HAS_PATCHRIGHT = False
+
+_PERSISTENT_CONTEXT_TYPES = tuple(_PERSISTENT_CONTEXT_TYPES_LIST)
 
 # ============================================================================
 # Protocol Constants (matching common/protocol.h with #pragma pack(push, 2))
@@ -4772,6 +4785,7 @@ class AmigaClientSession:
         browser_locale: str = "",
         locale_explicit: bool = False,
         use_rustwright: bool = False,
+        use_patchright: bool = False,
         audio_device: str = "",
         tab_audio_bridge: Optional[SilentTabAudioBridge] = None,
         close_browser_on_exit: bool = True,
@@ -4789,6 +4803,7 @@ class AmigaClientSession:
         self.browser_locale: str = normalize_bcp47_locale(browser_locale) or _SERVER_LOCALE
         self.locale_explicit: bool = bool(locale_explicit)
         self.use_rustwright: bool = bool(use_rustwright)
+        self.use_patchright: bool = bool(use_patchright)
         self.audio_device: str = audio_device
         self.tab_audio_bridge: Optional[SilentTabAudioBridge] = tab_audio_bridge
         self.width = width
@@ -8220,7 +8235,12 @@ class AmigaClientSession:
                 elif self.engine == "webkit":
                     eng_label = "WebKit (Playwright)"
                 elif self.engine == "brave":
-                    eng_label = "Brave (Rustwright DirectCDP)" if self.use_rustwright else "Brave (Playwright)"
+                    eng_label = (
+                        "Brave (Patchright Stealth)" if self.use_patchright else
+                        ("Brave (Rustwright DirectCDP)" if self.use_rustwright else "Brave (Playwright)")
+                    )
+                elif self.use_patchright:
+                    eng_label = "Chromium (Patchright Stealth)"
                 elif self.use_rustwright:
                     eng_label = "Chromium (Rustwright DirectCDP)"
                 else:
@@ -14614,22 +14634,34 @@ async def run_server(args: argparse.Namespace) -> None:
             logger.info("Browser extensions (uBlock Origin, h264ify): DISABLED as requested")
             launch_args.append("--disable-extensions")
 
+    want_patchright = getattr(args, "patchright", False) or (
+        os.environ.get("VORTEX_USE_PATCHRIGHT", "").strip().lower() in ("1", "true", "yes")
+    )
+    use_patchright = bool(want_patchright and _HAS_PATCHRIGHT and _patchright_async is not None and is_chromium_family)
+    if want_patchright and not _HAS_PATCHRIGHT:
+        logger.warning("--patchright / VORTEX_USE_PATCHRIGHT requested, but 'patchright' is not installed (run: pip install patchright). Falling back.")
+
     disable_rustwright = getattr(args, "no_rustwright", False) or (
         os.environ.get("VORTEX_DISABLE_RUSTWRIGHT", "").strip().lower() in ("1", "true", "yes")
-    )
+    ) or use_patchright
     use_rustwright = (
         _HAS_RUSTWRIGHT
         and _rustwright_async is not None
         and is_chromium_family
         and not disable_rustwright
     )
-    pw_factory = _rustwright_async if use_rustwright else _playwright_async
-    if use_rustwright:
+    if use_patchright:
+        pw_factory = _patchright_async
+        logger.info("Browser Automation Core: Patchright (Stealth Anti-Detection Chromium) [%s]", engine)
+    elif use_rustwright:
+        pw_factory = _rustwright_async
         logger.info("Browser Automation Core: Rustwright (native Rust PyO3 + DirectCDP) [%s]", engine)
-    elif disable_rustwright and is_chromium_family:
-        logger.info("Browser Automation Core: Playwright (%s; Rustwright disabled via --no-rustwright / VORTEX_DISABLE_RUSTWRIGHT)", engine)
     else:
-        logger.info("Browser Automation Core: Playwright (%s)", engine)
+        pw_factory = _playwright_async
+        if disable_rustwright and is_chromium_family:
+            logger.info("Browser Automation Core: Playwright (%s; Rustwright disabled via --no-rustwright / VORTEX_DISABLE_RUSTWRIGHT)", engine)
+        else:
+            logger.info("Browser Automation Core: Playwright (%s)", engine)
 
     full_chrome = full_chrome if is_chromium_family else None
     all_exts = all_exts if is_chromium_family else []
@@ -14993,6 +15025,7 @@ async def run_server(args: argparse.Namespace) -> None:
                         browser_locale=server_locale,
                         locale_explicit=locale_explicit,
                         use_rustwright=use_rustwright,
+                        use_patchright=use_patchright,
                         audio_device=audio_device,
                         tab_audio_bridge=tab_audio_bridge,
                         close_browser_on_exit=True,
@@ -15155,6 +15188,13 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         default=os.environ.get("VORTEX_DISABLE_RUSTWRIGHT", "").strip().lower() in ("1", "true", "yes"),
         help="Disable Rustwright and use standard Playwright for Chromium [env: VORTEX_DISABLE_RUSTWRIGHT=1]",
+    )
+    parser.add_argument(
+        "--patchright",
+        dest="patchright",
+        action="store_true",
+        default=os.environ.get("VORTEX_USE_PATCHRIGHT", "").strip().lower() in ("1", "true", "yes"),
+        help="Use Patchright (stealth anti-detection Chromium driver) instead of Rustwright/Playwright [env: VORTEX_USE_PATCHRIGHT=1]",
     )
     parser.add_argument(
         "--locale",
