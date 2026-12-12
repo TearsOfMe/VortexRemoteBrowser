@@ -81,6 +81,25 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
+# 2b. JavaScript runtime for yt-dlp (YouTube's JS challenge). Without one, YouTube offers no formats
+#     ("Requested format is not available") and the external video player cannot start.
+#     Playwright's bundled node is used as a fallback, Deno is the runtime yt-dlp enables by default.
+if (-not (Get-Command deno -ErrorAction SilentlyContinue)) {
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host "  Deno not found. Installing DenoLand.Deno via winget (JS runtime for yt-dlp/YouTube)..." -ForegroundColor Cyan
+        try {
+            winget install -e --id DenoLand.Deno --accept-package-agreements --accept-source-agreements
+            $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
+        } catch {
+            Write-Host "  WARNING: Deno auto-install skipped; Playwright's bundled node will be used for YouTube instead." -ForegroundColor DarkYellow
+        }
+    } else {
+        Write-Host "  NOTE: Deno not found. For reliable YouTube playback install it: winget install DenoLand.Deno" -ForegroundColor DarkYellow
+    }
+} else {
+    Write-Host "  Deno found: $((Get-Command deno).Source)" -ForegroundColor Green
+}
+
 # 3. FFmpeg (H.264 NVENC/AMF/QSV/MF/libx264 & audio resampling)
 if (-not $SkipFFmpeg) {
     Write-Host "[3/6] Checking FFmpeg..." -ForegroundColor Yellow
