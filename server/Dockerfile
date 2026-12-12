@@ -49,8 +49,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # 2. Install Deno JS runtime (required by yt-dlp EJS for YouTube n-challenge solving)
+#    Reproducible builds: --build-arg DENO_VERSION=v2.x.y and DENO_SHA256=<sha256 of the zip>
+ARG DENO_VERSION=latest
+ARG DENO_SHA256=
 RUN DENO_ARCH="$( ([ "$TARGETARCH" = "arm64" ] || [ "$(uname -m)" = "aarch64" ]) && echo "aarch64-unknown-linux-gnu" || echo "x86_64-unknown-linux-gnu" )" && \
-    curl -fsSL "https://github.com/denoland/deno/releases/latest/download/deno-${DENO_ARCH}.zip" -o /tmp/deno.zip && \
+    if [ "$DENO_VERSION" = "latest" ]; then DENO_URL="https://github.com/denoland/deno/releases/latest/download/deno-${DENO_ARCH}.zip"; \
+    else DENO_URL="https://github.com/denoland/deno/releases/download/${DENO_VERSION}/deno-${DENO_ARCH}.zip"; fi && \
+    curl -fsSL "$DENO_URL" -o /tmp/deno.zip && \
+    if [ -n "$DENO_SHA256" ]; then echo "${DENO_SHA256}  /tmp/deno.zip" | sha256sum -c -; fi && \
     python3 -c "import zipfile; zipfile.ZipFile('/tmp/deno.zip').extract('deno', '/usr/local/bin')" && \
     chmod +x /usr/local/bin/deno && \
     rm -f /tmp/deno.zip
@@ -77,6 +83,8 @@ RUN if [ "$TARGETARCH" = "amd64" ]; then \
             /app/fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o /app/fast_pixconv.so || \
         gcc -O3 -msse4.1 -DHAVE_TURBOJPEG_LZ4 -shared -fPIC \
             /app/fast_pixconv.c -lturbojpeg -llz4 -o /app/fast_pixconv.so; \
+        gcc -O3 -mavx2 -mfma -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC \
+            /app/fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o /app/fast_pixconv_avx2.so || true; \
     else \
         ARM_ARCH="-march=armv8-a+simd"; \
         if [ "$VORTEX_TARGET" = "macos" ]; then ARM_ARCH="-march=armv8.2-a+simd"; fi; \
@@ -88,7 +96,7 @@ RUN if [ "$TARGETARCH" = "amd64" ]; then \
             /app/fast_pixconv.c -lturbojpeg -llz4 -o /app/fast_pixconv.so; \
     fi
 
-# 7788: Main Video/Control Stream | 9757: AHI Stereo Audio Stream | 7779: External Video Player HTTP Relay
+# 7788: Main Video/Control/Audio Stream | 9757: Secondary port for the same protocol | 7779: External Video Player HTTP Relay
 EXPOSE 7788 9757 7779
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

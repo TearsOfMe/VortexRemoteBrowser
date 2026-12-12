@@ -15,7 +15,7 @@ if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-daemon &>/dev/null;
     export DBUS_SESSION_BUS_ADDRESS
 fi
 
-# Start PulseAudio daemon in background for AHI audio streaming (port 9757)
+# Start PulseAudio daemon in background for AHI audio streaming (sent over the main stream connection)
 if command -v pulseaudio &>/dev/null; then
     if ! pactl info >/dev/null 2>&1; then
         pulseaudio --start --exit-idle-time=-1 --disallow-exit >/dev/null 2>&1 || true
@@ -101,7 +101,10 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-$DEFAULT_OMP}"
 echo "============================================================================"
 echo " VortexRemoteBrowser Universal Docker Server (${ARCH})"
 echo " Resolution: ${WIDTH}x${HEIGHT} @ ${FPS} FPS | Bitrate: ${VIDEO_BITRATE} kbps"
-echo " Engine: ${ENGINE} | Ports: ${PORT} (Stream), 9757 (Audio), 7779 (ExtPlayer)"
+echo " Engine: ${ENGINE} | Ports: ${PORT} (Stream+Audio), 9757 (Secondary), 7779 (ExtPlayer)"
+if [ -z "${VORTEX_AUTH_TOKEN:-}" ]; then
+    echo " WARNING: VORTEX_AUTH_TOKEN is not set - anyone who can reach these ports controls the browser."
+fi
 echo "============================================================================"
 
 if [ $# -eq 0 ]; then

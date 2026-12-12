@@ -116,6 +116,7 @@ typedef struct VortexPrefs {
     uint8_t          dark_theme;        /* 0 = Hell (Standard), 1 = Dunkel (Dark Mode), 2 = Auto */
     char             server_host[128];  /* Gespeicherte Server-Adresse (z.B. 127.0.0.1) */
     uint16_t         server_port;       /* Gespeicherter Server-Port (z.B. 9757 oder 7788) */
+    char             auth_token[64];    /* Optionales Server-Token (VORTEX_AUTH_TOKEN), leer = aus */
     uint8_t          target_fps;        /* Gewuenschte Streaming-Framerate (1..60, Default: 25) */
     uint8_t          jpeg_quality;      /* JPEG Streaming Qualitaet 20..100 (Default: 100) */
     uint8_t          video_stream_mode; /* STREAM_VIDEO_AUTO (0), STREAM_VIDEO_DIRTYRECT (1), STREAM_VIDEO_H264 (2) */

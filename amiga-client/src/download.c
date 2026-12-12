@@ -190,6 +190,8 @@ void download_handle_start(VortexApp *app, const MsgDownloadStart *msg)
             TAG_DONE);
 
         if (freq) {
+            /* Server already waits for MSG_DOWNLOAD_RESPONSE, but audio may still be streaming */
+            net_pause_stream(app);
             if (IAsl->AslRequest(freq, NULL)) {
                 if (freq->fr_File && freq->fr_File[0] != '\0') {
                     snprintf(chosen_path, sizeof(chosen_path), "%s", freq->fr_Drawer ? freq->fr_Drawer : "");
@@ -198,6 +200,7 @@ void download_handle_start(VortexApp *app, const MsgDownloadStart *msg)
                 }
             }
             IAsl->FreeAslRequest(freq);
+            net_resume_stream(app);
         }
     }
 
@@ -216,7 +219,11 @@ void download_handle_start(VortexApp *app, const MsgDownloadStart *msg)
             download_remove_entry(app, drop_idx);
             idx = app->download_mgr.count;
         } else {
-            idx = VB_MAX_DOWNLOADS - 1;
+            /* All slots hold running downloads: overwriting one would leak its file handle and
+             * leave a dangling ListBrowser node, so reject the new download instead. */
+            DBG_LOG("[Download] Download list full, rejecting id=%u\n", (unsigned)dl_id);
+            net_send_download_response(app, dl_id, 0);
+            return;
         }
     }
 
@@ -340,6 +347,21 @@ void download_handle_chunk(VortexApp *app, const MsgDownloadChunk *hdr, const ui
     if (written > 0) {
         e->received_size += (uint64_t)written;
     }
+    if (written != (int32)len) {
+        /* Disk full / write-protected: stop instead of silently producing a truncated file */
+        DBG_LOG("[Download] Write error on '%s' (%ld of %lu bytes)\n", e->dest_path, (long)written, (unsigned long)len);
+        IDOS->Close(e->file_handle);
+        e->file_handle = ZERO;
+        e->status = DL_STATUS_ERROR;
+        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_ERROR));
+        if (app->download.download_id == id) {
+            app->download.active = FALSE;
+            app->download.file_handle = ZERO;
+        }
+        net_send_download_response(app, id, 0); /* server treats accepted=0 mid-transfer as cancel */
+        gui_download_manager_update(app);
+        return;
+    }
 
     uint32_t now = (uint32_t)time(NULL);
     uint32_t elapsed = (now >= e->start_seconds) ? (now - e->start_seconds) : 0;
@@ -385,13 +407,22 @@ void download_handle_complete(VortexApp *app, const MsgDownloadComplete *msg)
     uint32_t id = VB_BE32(msg->download_id);
     DownloadEntry *e = download_find_by_id(app, id);
     if (!e) return;
+    if (e->status != DL_STATUS_DOWNLOADING) {
+        return; /* already failed/cancelled locally (e.g. write error) */
+    }
 
     if (e->file_handle) {
         IDOS->Close(e->file_handle);
         e->file_handle = ZERO;
     }
-    e->status = DL_STATUS_COMPLETED;
-    snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_DONE));
+    if (e->total_size > 0 && e->received_size < e->total_size) {
+        /* Connection or server ended the transfer early: do not report a truncated file as done */
+        e->status = DL_STATUS_ERROR;
+        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_ERROR));
+    } else {
+        e->status = DL_STATUS_COMPLETED;
+        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_DONE));
+    }
 
     if (e->dest_path[0]) {
         char comment[160];

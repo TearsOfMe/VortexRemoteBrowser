@@ -246,6 +246,11 @@ static void close_libs_and_classes(void)
 
 void app_sync_hidden_state(VortexApp *app, BOOL hidden)
 {
+    /* While iconified the client discards every frame: ask the server to stop sending video
+     * (audio keeps playing). Uniconify resumes with a full frame. Old servers ignore both. */
+    if (app && app->connected && app->sock_fd >= 0) {
+        net_send_url(app, hidden ? "@PAUSE_VIDEO" : "@RESUME_VIDEO");
+    }
     if (app && app->applib_id && IApplication) {
         IApplication->SetApplicationAttrs(app->applib_id,
             APPATTR_Hidden, hidden ? TRUE : FALSE,

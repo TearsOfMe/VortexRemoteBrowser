@@ -21,6 +21,7 @@ try:
 except ImportError:
     fcntl = None  # type: ignore
 import gc
+import hmac
 import getpass
 import glob
 import hashlib
@@ -35,6 +36,7 @@ import re
 import select
 import shutil
 import signal
+import stat
 import socket
 import subprocess
 import struct
@@ -47,7 +49,7 @@ import urllib.request
 _IS_WINDOWS: bool = (platform.system() == "Windows")
 _SUBPROC_NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if _IS_WINDOWS else 0
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple, Union
 from urllib.parse import parse_qs, quote_plus, unquote, urlencode, urljoin, urlparse
 
 import json
@@ -70,6 +72,9 @@ from playwright.async_api import (
     CDPSession,
     Frame,
 )
+
+if TYPE_CHECKING:  # annotation-only import (module uses `from __future__ import annotations`)
+    from playwright.async_api import FileChooser
 
 _PERSISTENT_CONTEXT_TYPES_LIST: List[Any] = [BrowserContext]
 try:
@@ -431,6 +436,23 @@ def _start_managed_xvfb(width: int = 1920, height: int = 1080) -> Optional[str]:
 # ============================================================================
 # PipeWire / PulseAudio Virtual Sink & Full Chromium Binary Discovery
 # ============================================================================
+def _ensure_private_dir(path: str, prefix: str) -> str:
+    """Creates path (0700) if needed and verifies it belongs to us; on shared /tmp a directory
+    pre-created by another user would otherwise be silently reused. Falls back to mkdtemp()."""
+    try:
+        os.makedirs(path, mode=0o700, exist_ok=True)
+        if hasattr(os, "getuid"):
+            st = os.lstat(path)
+            if stat.S_ISLNK(st.st_mode) or st.st_uid != os.getuid():
+                raise PermissionError(f"{path} is not owned by the current user")
+            if st.st_mode & 0o077:
+                os.chmod(path, 0o700)
+        return path
+    except Exception as exc:
+        logger.warning("Unsafe or unusable directory %s (%s); using a fresh private temp dir", path, exc)
+        return tempfile.mkdtemp(prefix=prefix)
+
+
 def setup_audio_environment() -> None:
     """Ensures XDG_RUNTIME_DIR and PulseAudio socket directory exist (crucial on DietPi/headless)."""
     if _IS_WINDOWS or not hasattr(os, "getuid"):
@@ -443,8 +465,7 @@ def setup_audio_environment() -> None:
         else:
             tmp_xdg = f"/tmp/xdg_runtime_{uid}"
             try:
-                os.makedirs(tmp_xdg, mode=0o700, exist_ok=True)
-                os.environ["XDG_RUNTIME_DIR"] = tmp_xdg
+                os.environ["XDG_RUNTIME_DIR"] = _ensure_private_dir(tmp_xdg, "xdg_runtime_")
             except Exception:
                 pass
 
@@ -1457,6 +1478,50 @@ def resolve_startpage_url() -> str:
     return uri
 
 
+DIRECT_CDP_SEND_TIMEOUT = 30.0
+UPLOAD_TEMP_KEEP_SECONDS = 1800.0  # keep uploaded files until the form is likely submitted
+CLIENT_ADMIT_TIMEOUT = 10.0  # seconds a new connection gets to send its first packet
+_MAX_UPLOAD_CHUNK_LEN = 1024 * 1024  # Amiga client sends 64 KB chunks; anything far larger is bogus
+
+_ALLOW_FILE_URLS = os.environ.get("VORTEX_ALLOW_FILE_URLS", "").strip().lower() in ("1", "true", "yes")
+_BLOCKED_CLIENT_URL_SCHEMES = ("file:", "chrome:", "chrome-extension:", "devtools:", "view-source:", "javascript:", "data:")
+
+
+def _chromium_security_flags(cdp_port: int) -> List[str]:
+    """DevTools origin allow-list and sandbox flags for the managed Chromium.
+
+    Previously --remote-allow-origins=* let any web origin talk to the DevTools port. Local
+    clients (Python websockets, Rustwright) send no Origin header and are unaffected. The
+    sandbox stays disabled by default (Docker/root and AppArmor-restricted user namespaces
+    cannot start it); VORTEX_CHROMIUM_SANDBOX=1 enables it on hosts that support it.
+    """
+    origins = os.environ.get("VORTEX_CDP_ALLOW_ORIGINS", "").strip() or (
+        f"http://127.0.0.1:{cdp_port},http://localhost:{cdp_port}"
+    )
+    flags = [f"--remote-allow-origins={origins}"]
+    want_sandbox = os.environ.get("VORTEX_CHROMIUM_SANDBOX", "").strip().lower() in ("1", "true", "yes")
+    is_root = hasattr(os, "getuid") and os.getuid() == 0
+    if not want_sandbox or is_root:
+        flags.append("--no-sandbox")
+    return flags
+
+
+def is_blocked_client_url(url: str) -> bool:
+    """Returns True for URL schemes a (possibly unauthenticated) network client must not open.
+
+    file:// would let any client read arbitrary files of the server host as rendered pages;
+    chrome://, devtools:// etc. expose browser internals. The bundled start page is matched by
+    is_startpage_url() before this check, so it keeps working. Set VORTEX_ALLOW_FILE_URLS=1 to
+    re-enable file:// for trusted single-user setups.
+    """
+    low = (url or "").strip().lower()
+    if not low:
+        return False
+    if _ALLOW_FILE_URLS and low.startswith("file:"):
+        return False
+    return low.startswith(_BLOCKED_CLIENT_URL_SCHEMES)
+
+
 def is_startpage_url(url: str, portal_url: str = "") -> bool:
     """Returns True if url refers to the local static start page or legacy local portal."""
     if not url:
@@ -2127,7 +2192,19 @@ try:
     elif _is_arm:
         _candidates = ["fast_pixconv_aarch64.so", "fast_pixconv.so"]
     else:
-        _candidates = ["fast_pixconv.so", "fast_pixconv_aarch64.so"]
+        _has_linux_avx2 = False
+        try:
+            with open("/proc/cpuinfo", "r", encoding="utf-8", errors="ignore") as _cf:
+                for _line in _cf:
+                    if _line.startswith("flags"):
+                        _flags = _line.split()
+                        _has_linux_avx2 = "avx2" in _flags and "fma" in _flags
+                        break
+        except Exception:
+            _has_linux_avx2 = False
+        # fast_pixconv_avx2.so is built next to the SSE4.1 baseline (e.g. in the Docker image);
+        # the AVX2 code paths are compile-time only, so the baseline build never uses them.
+        _candidates = (["fast_pixconv_avx2.so"] if _has_linux_avx2 else []) + ["fast_pixconv.so", "fast_pixconv_aarch64.so"]
     _loaded_path = None
     for _so_name in _candidates:
         _candidate_path = os.path.join(_base_dir, _so_name)
@@ -2458,7 +2535,11 @@ class DirectCDPSession:
             payload = json.dumps({"id": mid, "method": method, "params": params or {}})
             try:
                 await self.ws.send(payload)
-                return await fut
+                # Never wait forever: a hung renderer would otherwise block the caller indefinitely.
+                return await asyncio.wait_for(fut, timeout=DIRECT_CDP_SEND_TIMEOUT)
+            except asyncio.TimeoutError:
+                self._pending.pop(mid, None)
+                raise RuntimeError(f"DirectCDP {method} timed out after {DIRECT_CDP_SEND_TIMEOUT:.0f}s")
             except Exception:
                 self._pending.pop(mid, None)
                 if self.fallback_cdp is not None:
@@ -4594,7 +4675,7 @@ async def _handle_ext_video_stream_client(reader: asyncio.StreamReader, writer: 
         path = parts[1]
 
         headers: Dict[str, str] = {}
-        while True:
+        for _hdr_count in range(100):  # bounded: no unlimited header flood
             hline = await asyncio.wait_for(reader.readline(), timeout=5.0)
             if not hline or hline in (b"\r\n", b"\n"):
                 break
@@ -4830,6 +4911,8 @@ class AmigaClientSession:
         self._total_h264_frames: int = 0
 
         self.write_lock = asyncio.Lock()
+        self.client_paused: bool = False        # @PAUSE: modal dialog on the Amiga, no frames and no audio
+        self.client_video_paused: bool = False  # @PAUSE_VIDEO: window iconified, audio keeps playing
         self.running = True
         self.force_frame_event = asyncio.Event()
         self.force_full_frame = True
@@ -4871,7 +4954,7 @@ class AmigaClientSession:
         self._cdp_handled_guids: Set[str] = set()
         self._cdp_handled_keys: Dict[Tuple[str, str], float] = {}
         self.next_upload_id: int = 1
-        self.pending_uploads: Dict[int, Tuple[FileChooser, asyncio.Future]] = {}
+        self.pending_uploads: Dict[int, Tuple[Any, asyncio.Future, asyncio.Queue]] = {}
         self.background_tasks: set = set()
         self._storage_save_lock = asyncio.Lock()
         self._last_storage_save_time: float = 0.0
@@ -6132,7 +6215,35 @@ class AmigaClientSession:
         self.background_tasks.add(t)
         t.add_done_callback(self.background_tasks.discard)
 
+    @staticmethod
+    def _binding_source_url(source: Any) -> str:
+        """Returns the URL of the frame that invoked an exposed binding (never trust page-supplied domains)."""
+        frame = None
+        try:
+            if isinstance(source, dict):
+                frame = source.get("frame") or source.get("page")
+            else:
+                frame = getattr(source, "frame", None) or getattr(source, "page", None)
+            url = getattr(frame, "url", "") if frame is not None else ""
+            if callable(url):
+                url = url()
+            return str(url or "")
+        except Exception:
+            return ""
+
     async def _on_password_submitted(self, source, domain: str, username: str, password: str) -> None:
+        # The domain argument comes from page JavaScript and can be forged by any site
+        # (e.g. a page claiming to be "bank.example"). Use the invoking frame's real origin instead.
+        frame_url = self._binding_source_url(source)
+        if frame_url:
+            try:
+                parsed = urlparse(frame_url)
+                if parsed.scheme in ("http", "https") and parsed.hostname:
+                    domain = parsed.hostname
+                else:
+                    return
+            except Exception:
+                return
         if not domain or not username or not password:
             return
         if "127.0.0.1" in domain or "localhost" in domain:
@@ -8842,6 +8953,8 @@ class AmigaClientSession:
     # Real-Time Audio Capture & Streaming Loop (PipeWire / macOS / Windows WASAPI -> Amiga AHI)
     # ------------------------------------------------------------------------
     async def _send_pcm_chunk(self, chunk: bytes, state: Dict[str, int]) -> None:
+        if self.client_paused or self.pending_uploads:
+            return
         if _FAST_PIXCONV is not None:
             if _FAST_PIXCONV.pcm_s16be_is_silent(chunk, len(chunk), 10) == 1:
                 state["silent_streak"] += 1
@@ -9526,6 +9639,8 @@ class AmigaClientSession:
             # e.g. JPEG dimension mismatch during viewport resize -> let Python fallback handle resizing
             return False
         if self._switching_tab or self._tab_generation != gen or not self.running:
+            # prev_raw_buf already holds this frame but it is not sent: resync with a full frame
+            self.force_full_frame = True
             return True
         self._last_b64_frame = b64_data
         self.force_full_frame = False
@@ -9911,6 +10026,8 @@ class AmigaClientSession:
             self.is_video_mode or self._video_element_playing,
         )
         if self._switching_tab or self._tab_generation != gen or not self.running:
+            # prev_raw_buf already holds this frame but it is not sent: resync with a full frame
+            self.force_full_frame = True
             return
         self.last_frame_hash = digest
         self.force_full_frame = False
@@ -10019,7 +10136,7 @@ class AmigaClientSession:
                                 if _FAST_PIXCONV is not None:
                                     _FAST_PIXCONV.rgb24_to_yuv420p(raw_rgb, yuv_buf, width, height)
                                     raw_bytes = yuv_buf.raw
-                except Exception as _tj_err:
+                except Exception:
                     raw_bytes = None
 
             if raw_bytes is None:
@@ -10122,6 +10239,12 @@ class AmigaClientSession:
                 continue
             if self.pending_downloads and any(not f.done() for f in self.pending_downloads.values()):
                 await asyncio.sleep(0.04)
+                continue
+            # The Amiga client is blocked in a modal requester (upload/download/password dialog) or
+            # iconified and is not reading the socket. Keep streaming and the TCP buffer fills up,
+            # drain() times out after 10 s and the whole session is dropped.
+            if self.client_paused or self.client_video_paused or self.pending_uploads:
+                await asyncio.sleep(0.05)
                 continue
 
             now_tick = time.monotonic()
@@ -10578,6 +10701,9 @@ class AmigaClientSession:
                 try:
                     chunk_hdr = await self.reader.readexactly(struct.calcsize(">II"))
                     u_id, chunk_len = struct.unpack(">II", chunk_hdr)
+                    if chunk_len > _MAX_UPLOAD_CHUNK_LEN:
+                        logger.warning("MSG_UPLOAD_CHUNK too large (%d bytes); closing connection", chunk_len)
+                        break
                     chunk_data = await self.reader.readexactly(chunk_len)
                 except asyncio.IncompleteReadError:
                     break
@@ -10590,13 +10716,17 @@ class AmigaClientSession:
                 try:
                     clip_hdr = await self.reader.readexactly(struct.calcsize(">I"))
                     (text_len,) = struct.unpack(">I", clip_hdr)
-                    if 0 < text_len <= 1048576:
+                    if text_len > 1048576:
+                        # Payload cannot be skipped safely without reading it; the stream would desync.
+                        logger.warning("MSG_CLIPBOARD too large (%d bytes); closing connection", text_len)
+                        break
+                    if 0 < text_len:
                         clip_bytes = await self.reader.readexactly(text_len)
                         try:
                             clip_text = clip_bytes.decode("utf-8")
                         except UnicodeDecodeError:
                             clip_text = clip_bytes.decode("latin-1", errors="replace")
-                        logger.info("Received MSG_CLIPBOARD from Amiga (%d chars): %r", len(clip_text), clip_text[:60])
+                        logger.info("Received MSG_CLIPBOARD from Amiga (%d chars)", len(clip_text))
                         self._server_clipboard = clip_text
                         if self._active_js_dialog is not None:
                             if str(self._active_js_dialog.get("type") or "").lower() == "prompt":
@@ -10605,10 +10735,15 @@ class AmigaClientSession:
                                 await self._render_and_send_js_dialog()
                         elif self.page:
                             await self._paste_text_into_active(clip_text)
-                except (asyncio.IncompleteReadError, Exception) as e:
-                    logger.warning("Error reading MSG_CLIPBOARD: %s", e)
+                except asyncio.IncompleteReadError:
+                    break
+                except Exception as e:
+                    logger.warning("Error handling MSG_CLIPBOARD: %s", e)
             else:
-                logger.warning("Unknown msg_type=0x%02x from client", msg_type)
+                # The protocol has no generic length field, so an unknown message cannot be skipped:
+                # continuing would interpret payload bytes as message headers. Drop the connection.
+                logger.warning("Unknown msg_type=0x%02x from client; closing connection", msg_type)
+                break
 
     def _schedule_delayed_frames(self) -> None:
         async def _follow_up():
@@ -11099,7 +11234,7 @@ class AmigaClientSession:
 
                     if yt_intercept_url:
                         logger.info("YouTube video click detected at (%d, %d) -> External Player: %s", cx, cy, yt_intercept_url)
-                        asyncio.create_task(self._launch_external_player(yt_intercept_url))
+                        self._spawn_bg(self._launch_external_player(yt_intercept_url))
                         self._trigger_full_refresh(True)
                         return
 
@@ -12120,6 +12255,30 @@ class AmigaClientSession:
         if not cmd:
             return
 
+        if cmd.upper().startswith("@AUTH:"):
+            # Authentication is handled once at connect time (see _admit_client); never log the token.
+            return
+
+        if cmd.upper() == "@PAUSE":
+            # Sent by the client before modal dialogs and on iconify (protocol extension, old servers ignore it)
+            self.client_paused = True
+            logger.info("Client paused streaming (modal dialog / iconified)")
+            return
+
+        if cmd.upper() == "@PAUSE_VIDEO":
+            self.client_video_paused = True
+            logger.info("Client paused video frames (iconified)")
+            return
+
+        if cmd.upper() in ("@RESUME", "@RESUME_VIDEO"):
+            if cmd.upper() == "@RESUME":
+                self.client_paused = False
+            self.client_video_paused = False
+            logger.info("Client resumed streaming (%s)", cmd.upper())
+            self.force_full_frame = True
+            self._trigger_full_refresh(True)
+            return
+
         if cmd.upper() == "@CAP:YUV_RECT":
             self.allow_yuv_rect = True
             logger.info("Client enabled 2D YUV420P dirty-rect streaming (CODEC_LZ4_RECT)")
@@ -12233,7 +12392,7 @@ class AmigaClientSession:
 
         if cmd.startswith("@EXTPLAY:"):
             raw_target = cmd.split(":", 1)[1].strip()
-            asyncio.create_task(self._launch_external_player(raw_target))
+            self._spawn_bg(self._launch_external_player(raw_target))
             return
 
         if cmd.upper() == "@FIND":
@@ -12332,23 +12491,27 @@ class AmigaClientSession:
 
         if cmd.upper().startswith("@CHARSET:"):
             try:
-                self.web_charset = cmd.split(":", 1)[1].strip().lower()
+                raw_cs = cmd.split(":", 1)[1].strip().lower()
+                if not re.fullmatch(r"[a-z0-9._:-]{1,40}", raw_cs):
+                    logger.warning("Ignoring invalid charset value from client")
+                    return
+                self.web_charset = raw_cs
                 logger.info("Setting web charset to %s", self.web_charset)
-                js = f"""
-                (() => {{
-                    try {{
+                js = """
+                (cs) => {
+                    try {
                         let meta = document.querySelector('meta[charset]');
-                        if (meta) {{
-                            meta.setAttribute('charset', '{self.web_charset}');
-                        }} else if (document.head) {{
+                        if (meta) {
+                            meta.setAttribute('charset', cs);
+                        } else if (document.head) {
                             meta = document.createElement('meta');
-                            meta.setAttribute('charset', '{self.web_charset}');
+                            meta.setAttribute('charset', cs);
                             document.head.prepend(meta);
-                        }}
-                    }} catch (e) {{}}
-                }})();
+                        }
+                    } catch (e) {}
+                }
                 """
-                await self.page.evaluate(js)
+                await self.page.evaluate(js, self.web_charset)
                 self._trigger_full_refresh(True)
             except Exception as exc:
                 logger.warning("Charset error: %s", exc)
@@ -12447,7 +12610,11 @@ class AmigaClientSession:
             target = parts[1].strip() if len(parts) > 1 else ""
             if is_startpage_url(target, self.portal_url):
                 target = self.portal_url
-            elif not (target.startswith("http://") or target.startswith("https://") or target.startswith("file://")):
+            elif is_blocked_client_url(target):
+                logger.warning("Blocked @NEWTAB to disallowed URL scheme: %s", target[:80])
+                self._send_progress(100, "URL-Schema nicht erlaubt")
+                target = self.portal_url
+            elif not (target.startswith("http://") or target.startswith("https://")):
                 target = "https://" + target
             if self.context:
                 # Do NOT cancel other tabs' background navigations (e.g. Tab 0 restoring on startup)
@@ -12716,10 +12883,14 @@ class AmigaClientSession:
                     if is_startpage_url(target, self.portal_url):
                         logger.info("Redirecting startpage request '%s' to '%s'", target, self.portal_url)
                         target = self.portal_url
+                    elif is_blocked_client_url(target):
+                        logger.warning("Blocked navigation to disallowed URL scheme: %s", target[:80])
+                        self._send_progress(100, "URL-Schema nicht erlaubt")
+                        return
                     elif not (
                         target.startswith("http://")
                         or target.startswith("https://")
-                        or target.startswith("file://")
+                        or (_ALLOW_FILE_URLS and target.startswith("file://"))
                         or target.startswith("about:")
                     ):
                         if target.startswith("/search?q="):
@@ -12881,7 +13052,26 @@ class AmigaClientSession:
         }
         """
         try:
-            frames = [self.page] + list(self.page.frames)
+            # Only fill frames of the same origin as the top-level page: cross-origin iframes
+            # (ads, trackers, embedded third-party widgets) must never receive stored credentials.
+            def _origin(u: str) -> Tuple[str, str, Optional[int]]:
+                try:
+                    pu = urlparse(u or "")
+                    return (pu.scheme.lower(), (pu.hostname or "").lower(), pu.port)
+                except Exception:
+                    return ("", "", None)
+
+            main_origin = _origin(self.page.url or "")
+            if main_origin[0] not in ("http", "https") or not main_origin[1]:
+                self._send_progress(100, "Bereit")
+                return
+            frames = [self.page]
+            for fr in list(self.page.frames):
+                try:
+                    if _origin(fr.url) == main_origin:
+                        frames.append(fr)
+                except Exception:
+                    continue
             res = None
             for frame in frames:
                 try:
@@ -13667,19 +13857,34 @@ class AmigaClientSession:
         finally:
             self.pending_uploads.pop(upload_id, None)
             if tmp_path:
+                self._schedule_upload_cleanup(tmp_path)
+
+    def _spawn_bg(self, coro: Any) -> "asyncio.Task":
+        """create_task() with a strong reference: un-referenced tasks may be garbage-collected mid-run."""
+        t = asyncio.create_task(coro)
+        self.background_tasks.add(t)
+        t.add_done_callback(self.background_tasks.discard)
+        return t
+
+    def _schedule_upload_cleanup(self, tmp_path: str) -> None:
+        """Deletes an uploaded temp file later. Chromium reads the file only when the form is
+        submitted, so it must outlive the upload by far more than the old 60 s; the finally
+        clause also removes it when the session ends and the task is cancelled."""
+        async def _delayed_unlink(p: str) -> None:
+            try:
+                await asyncio.sleep(UPLOAD_TEMP_KEEP_SECONDS)
+            finally:
                 try:
-                    async def _delayed_unlink(p: str):
-                        await asyncio.sleep(60.0)
-                        try:
-                            if os.path.exists(p):
-                                os.remove(p)
-                        except Exception:
-                            pass
-                    t_del = asyncio.create_task(_delayed_unlink(tmp_path))
-                    self.background_tasks.add(t_del)
-                    t_del.add_done_callback(self.background_tasks.discard)
+                    if os.path.exists(p):
+                        os.remove(p)
                 except Exception:
                     pass
+        try:
+            t_del = asyncio.create_task(_delayed_unlink(tmp_path))
+            self.background_tasks.add(t_del)
+            t_del.add_done_callback(self.background_tasks.discard)
+        except Exception:
+            pass
 
     def _on_filechooser_event(self, file_chooser: FileChooser) -> None:
         """Triggered whenever a website clicks an HTML <input type="file">."""
@@ -13775,20 +13980,7 @@ class AmigaClientSession:
         finally:
             self.pending_uploads.pop(upload_id, None)
             if tmp_path:
-                try:
-                    # Allow browser time to finish form submission before deleting temp file
-                    async def _delayed_unlink(p: str):
-                        await asyncio.sleep(60.0)
-                        try:
-                            if os.path.exists(p):
-                                os.remove(p)
-                        except Exception:
-                            pass
-                    t_del = asyncio.create_task(_delayed_unlink(tmp_path))
-                    self.background_tasks.add(t_del)
-                    t_del.add_done_callback(self.background_tasks.discard)
-                except Exception:
-                    pass
+                self._schedule_upload_cleanup(tmp_path)
 
 
 # ============================================================================
@@ -14369,6 +14561,7 @@ async def run_server(args: argparse.Namespace) -> None:
         logger.setLevel(lvl)
         logging.getLogger().setLevel(lvl)
     global _SERVER_LOCALE, _LOCALE_EXPLICIT
+    auth_token = str(getattr(args, "auth_token", "") or "").strip()
     server_locale, locale_explicit = detect_system_locale(getattr(args, "locale", ""))
     _SERVER_LOCALE = server_locale
     _LOCALE_EXPLICIT = locale_explicit
@@ -14396,9 +14589,8 @@ async def run_server(args: argparse.Namespace) -> None:
         user_tag = str(os.getuid()) if hasattr(os, "getuid") else re.sub(r"[^a-zA-Z0-9_-]", "_", getpass.getuser() or "user")
         fallback_dir = os.path.join(tempfile.gettempdir(), f"vortexremotebrowser_{engine}_profile_{user_tag}")
         logger.warning("Profile directory '%s' is not writable (%s). Falling back to temporary directory '%s'", profile_dir, e, fallback_dir)
-        profile_dir = fallback_dir
+        profile_dir = _ensure_private_dir(fallback_dir, f"vortexremotebrowser_{engine}_profile_")
         is_fallback_profile = True
-        os.makedirs(profile_dir, mode=0o700, exist_ok=True)
 
     _cleanup_existing_server_and_locks(args.port, profile_dir, config_dir)
     _write_server_pid(pid_file)
@@ -14604,8 +14796,7 @@ async def run_server(args: argparse.Namespace) -> None:
         launch_args = _merge_chromium_feature_flags(ozone_flags + [
             f"--lang={server_locale}",
             f"--remote-debugging-port={cdp_port}",
-            "--remote-allow-origins=*",
-            "--no-sandbox",
+            *_chromium_security_flags(cdp_port),
             "--disable-dev-shm-usage",
             "--disable-crash-reporter",
             "--disable-breakpad",
@@ -14831,8 +15022,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 fallback_args = _merge_chromium_feature_flags([
                     f"--lang={server_locale}",
                     f"--remote-debugging-port={cdp_port}",
-                    "--remote-allow-origins=*",
-                    "--no-sandbox",
+                    *_chromium_security_flags(cdp_port),
                     "--disable-dev-shm-usage",
                     "--disable-crash-reporter",
                     "--disable-breakpad",
@@ -14946,9 +15136,54 @@ async def run_server(args: argparse.Namespace) -> None:
         active_session: Optional[AmigaClientSession] = None
         browser_lock = asyncio.Lock()
 
+        async def _close_quietly(w: asyncio.StreamWriter) -> None:
+            try:
+                w.close()
+                await asyncio.wait_for(w.wait_closed(), timeout=0.5)
+            except Exception:
+                pass
+
+        async def _admit_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
+            """Gatekeeper run before a new connection may replace the active session.
+
+            Without this, any TCP connect (even a port scan) killed the running session and
+            launched a fresh browser. A client must now send data first; when an auth token is
+            configured, the very first packet must be INPUT_GOTO_URL "@AUTH:<token>".
+            """
+            peer = writer.get_extra_info("peername")
+            if auth_token:
+                try:
+                    pkt = await asyncio.wait_for(
+                        reader.readexactly(1 + STRUCT_MSG_INPUT_BODY.size), timeout=CLIENT_ADMIT_TIMEOUT
+                    )
+                except Exception:
+                    logger.warning("Rejected client %s: no authentication packet", peer)
+                    return False
+                ok = False
+                if pkt[0] == MSG_INPUT:
+                    ev, _x, _y, _dy, _kc, raw = STRUCT_MSG_INPUT_BODY.unpack(pkt[1:])
+                    text = raw.split(b"\x00", 1)[0]
+                    expected = b"@AUTH:" + auth_token.encode("utf-8")
+                    ok = ev == INPUT_GOTO_URL and hmac.compare_digest(text, expected)
+                if not ok:
+                    logger.warning("Rejected client %s: invalid authentication token", peer)
+                    return False
+                return True
+            # No token configured: at least require that the peer actually speaks first.
+            deadline = time.monotonic() + CLIENT_ADMIT_TIMEOUT
+            while not getattr(reader, "_buffer", None):
+                if reader.at_eof() or time.monotonic() > deadline or stop_event.is_set():
+                    logger.info("Dropping idle connection from %s (sent no data)", peer)
+                    return False
+                await asyncio.sleep(0.05)
+            return True
+
         async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             nonlocal active_session
-            # Immediately ask any previous active session to stop before waiting on browser_lock
+            if not await _admit_client(reader, writer):
+                await _close_quietly(writer)
+                return
+            # Ask any previous active session to stop before waiting on browser_lock
             prev_sess = active_session
             if prev_sess is not None:
                 logger.info("New client connected: closing previous session before launching fresh browser")
@@ -15053,6 +15288,12 @@ async def run_server(args: argparse.Namespace) -> None:
             finally:
                 await cpu_gov.client_disconnected()
 
+        if not auth_token and args.host in ("0.0.0.0", "::", ""):
+            logger.warning(
+                "SECURITY: listening on all interfaces without authentication. Anyone on the network can "
+                "control the browser and its logged-in sessions. Set --auth-token / VORTEX_AUTH_TOKEN "
+                "(and the same token in the Amiga client prefs) or bind with --host to a trusted interface."
+            )
         server = await asyncio.start_server(handle_client, args.host, args.port)
         extra_servers = []
         if args.port != 9757:
@@ -15155,6 +15396,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="VortexRemoteBrowser Universal Companion Server (Linux / Raspberry Pi / macOS / Windows)")
     parser.add_argument("--host", default="0.0.0.0", help="Bind address (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=7788, help="TCP port (default: 7788, plus 9757 for LAN)")
+    parser.add_argument(
+        "--auth-token",
+        default=os.environ.get("VORTEX_AUTH_TOKEN", ""),
+        help="Shared secret the Amiga client must send as its first packet (@AUTH:<token>). "
+             "Empty = no authentication (old clients keep working) [env: VORTEX_AUTH_TOKEN]",
+    )
     parser.add_argument("--portal-port", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument("--width", type=int, default=1920, help="Initial browser width (default: 1920 Full HD)")
     parser.add_argument("--height", type=int, default=1080, help="Initial browser height (default: 1080 Full HD)")
