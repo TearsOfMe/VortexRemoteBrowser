@@ -561,7 +561,7 @@ MSG_ABOUT_ALTIVEC_NO
 Base scalaire (Sûr pour X5000/A1222+/Sam460/G3)
 ;
 MSG_ABOUT_SEC_SERVER
-VortexRemoteBrowser pour AmigaOS 4\nVersion 1.1\n\n=== INFORMATIONS SERVEUR ===\nAdresse du serveur : %s:%u\nÉtat de connexion : %s\nMoteur serveur : %s\n\n
+VortexRemoteBrowser pour AmigaOS 4\nVersion 1.2\n\n=== INFORMATIONS SERVEUR ===\nAdresse du serveur : %s:%u\nÉtat de connexion : %s\nMoteur serveur : %s\n\n
 ;
 MSG_ABOUT_SEC_GRAPHICS
 === RÉSOLUTION & GRAPHIQUES ===\nÉcran : %ux%u (%u bits, %s)\nFenêtre : %ux%u (Pos : %d,%d)\nZone navigateur : %ux%u px (Synchro 1:1)\nFlux serveur : %ux%u (%s)\nTrames décodées : %u\nLangue active : %s\n\n

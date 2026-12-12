@@ -36,7 +36,7 @@
 #include "passwords.h"
 #include "locale_strings.h"
 
-static const char *used_verstag __attribute__((used)) = "\0$VER: VortexRemoteBrowser 1.1 (27.11.2026)";
+static const char *used_verstag __attribute__((used)) = "\0$VER: VortexRemoteBrowser 1.2 (12.12.2026)";
 static const char *used_stack   __attribute__((used)) = "\0$STACK:524288";
 uint32 __stack = 524288;
 
@@ -288,7 +288,7 @@ static void app_os4_register(VortexApp *app, int argc, char **argv)
             memset(&nb, 0, sizeof(nb));
             nb.nb_Version = NB_VERSION;
             nb.nb_Name    = (STRPTR)"VortexRemoteBrowser";
-            nb.nb_Title   = (STRPTR)"VortexRemoteBrowser 1.1";
+            nb.nb_Title   = (STRPTR)"VortexRemoteBrowser 1.2";
             nb.nb_Descr   = (STRPTR)"Remote-rendered Web Browser for AmigaOS 4";
             nb.nb_Unique  = 0;
             nb.nb_Flags   = COF_SHOW_HIDE;
