@@ -4302,8 +4302,8 @@ def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
 
     # 1. Prefer system/user Deno, Bun, Node.js, or QuickJS for yt-dlp EJS challenges
     runtime_candidates: List[Tuple[str, Optional[str]]] = [
-        ("deno", shutil.which("deno") or os.path.expanduser("~/.deno/bin/deno")),
-        ("bun", shutil.which("bun") or os.path.expanduser("~/.bun/bin/bun")),
+        ("deno", shutil.which("deno") or os.path.expanduser("~/.deno/bin/deno.exe" if _IS_WINDOWS else "~/.deno/bin/deno")),
+        ("bun", shutil.which("bun") or os.path.expanduser("~/.bun/bin/bun.exe" if _IS_WINDOWS else "~/.bun/bin/bun")),
         ("node", shutil.which("node") or shutil.which("nodejs")),
         ("quickjs", shutil.which("qjs")),
     ]
@@ -4329,23 +4329,83 @@ def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
 
     extra_flags: List[str] = []
     if js_runtime_spec:
-        if _YTDLP_HAS_JS_RUNTIMES is None:
-            try:
-                res = subprocess.run(
-                    [*ytdlp_cmd, "--help"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5.0,
-                    creationflags=_SUBPROC_NO_WINDOW,
-                )
-                _YTDLP_HAS_JS_RUNTIMES = ("--js-runtimes" in (res.stdout or ""))
-            except Exception:
-                _YTDLP_HAS_JS_RUNTIMES = False
-        if _YTDLP_HAS_JS_RUNTIMES:
+        caps = _ytdlp_option_caps(ytdlp_cmd)
+        if caps.get("--js-runtimes", True):
             extra_flags = ["--js-runtimes", js_runtime_spec]
-            if "--remote-components" in (res.stdout or "") if "res" in locals() else False:
+            if caps.get("--remote-components", False):
                 extra_flags.extend(["--remote-components", "ejs:github"])
+    else:
+        logger.warning(
+            "No JavaScript runtime (Deno/Node/Bun/QuickJS) found for yt-dlp: YouTube will report "
+            "'Requested format is not available' and the external player cannot start. Install Deno "
+            "(Windows: winget install DenoLand.Deno) or keep Playwright installed (bundled node)."
+        )
     return ytdlp_cmd, extra_flags, env
+
+
+_YTDLP_OPTION_CAPS: Optional[Dict[str, bool]] = None
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
+# Seconds to wait for the silent MV3 TabCapture extension before falling back to OS audio capture.
+# Slow Windows machines often need more than the old 4.5s; the fallback can double the audio.
+_TABCAPTURE_CONNECT_TIMEOUT: float = max(2.0, _env_float("VORTEX_TABCAPTURE_TIMEOUT", 15.0))
+
+
+def _log_ytdlp_stderr(stage: str, sid: str, err_txt: str) -> None:
+    """Logs every yt-dlp WARNING/ERROR line (not just the last one), so causes such as a missing JS
+    runtime, an unsolved 'n challenge' or 'Only images are available' show up in the server log."""
+    lines = [ln.strip() for ln in (err_txt or "").splitlines() if ln.strip()]
+    important = [ln for ln in lines if ln.startswith(("WARNING", "ERROR"))] or lines[-1:]
+    for ln in important[-12:]:
+        logger.info("yt-dlp %s stage [%s]: %s", stage, sid, ln[:300])
+
+
+def _ytdlp_option_caps(ytdlp_cmd: List[str]) -> Dict[str, bool]:
+    """Detects whether yt-dlp supports --js-runtimes / --remote-components.
+
+    Uses the in-process yt_dlp option parser when available (instant, no subprocess), otherwise
+    `yt-dlp --help` with a generous timeout. Only a successful detection is cached: a slow first
+    start on Windows (virus scanner, cold venv) must not permanently disable the JS runtime,
+    because without it YouTube offers no formats at all ("Requested format is not available").
+    """
+    global _YTDLP_OPTION_CAPS, _YTDLP_HAS_JS_RUNTIMES
+    if _YTDLP_OPTION_CAPS is not None:
+        return _YTDLP_OPTION_CAPS
+    wanted = ("--js-runtimes", "--remote-components")
+    try:
+        from yt_dlp.options import create_parser as _ytdlp_create_parser  # type: ignore
+        parser = _ytdlp_create_parser()
+        caps = {opt: bool(parser.has_option(opt)) for opt in wanted}
+        _YTDLP_OPTION_CAPS = caps
+        _YTDLP_HAS_JS_RUNTIMES = caps["--js-runtimes"]
+        return caps
+    except Exception:
+        pass
+    try:
+        res = subprocess.run(
+            [*ytdlp_cmd, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=30.0,
+            creationflags=_SUBPROC_NO_WINDOW,
+        )
+        help_txt = res.stdout or ""
+        if res.returncode == 0 and help_txt:
+            caps = {opt: (opt in help_txt) for opt in wanted}
+            _YTDLP_OPTION_CAPS = caps
+            _YTDLP_HAS_JS_RUNTIMES = caps["--js-runtimes"]
+            return caps
+    except Exception as exc:
+        logger.info("yt-dlp capability check failed (%s); assuming a current yt-dlp with --js-runtimes", exc)
+    # Unknown (not cached): requirements.txt pins yt-dlp >= 2026.11, which supports --js-runtimes.
+    return {"--js-runtimes": True, "--remote-components": False}
 
 
 def _write_netscape_cookies_file(cookies: List[Dict[str, Any]], dest_path: str) -> bool:
@@ -4543,15 +4603,18 @@ class _ExtCachedStream:
             ytdlp_cmd, js_flags, env = _resolve_ytdlp_cmd_and_env()
             cookie_args = ["--cookies", self.cookie_path] if (self.has_cookies and os.path.isfile(self.cookie_path)) else []
             is_youtube = ("youtube.com" in url_low or "youtu.be" in url_low)
-            yt_fallback_client_args = ["--extractor-args", "youtube:player_client=android_vr,tv_embedded,ios,web"] if is_youtube else []
+            # Cookieless retry with yt-dlp's own default player clients. Forcing a client list
+            # (android_vr/tv_embedded/ios/web) is counterproductive with current yt-dlp: tv_embedded is
+            # gone and android_vr/ios/web HTTPS/DASH formats need a GVS PO token, so they get skipped.
+            yt_fallback_client_args: List[str] = []
 
             # Stage 1: Single-connection progressive MP4 via yt-dlp (respects YouTube JS challenges,
             # mandatory site sleep, cookies, and `&range=` chunking — zero 403/429 errors!)
             if ".m3u8" not in url_low:
                 stage1_attempts = [(cookie_args, [])]
-                if is_youtube:
-                    # YouTube 2026 often hides all formats from cookie-authenticated 'web' client
-                    # without a PO token; retrying cookieless with android_vr/tv_embedded resolves it.
+                if is_youtube and cookie_args:
+                    # YouTube often hides all formats from the cookie-authenticated 'web' client
+                    # without a PO token; a cookieless retry with yt-dlp's default clients resolves it.
                     stage1_attempts.append(([], yt_fallback_client_args))
                 for att_cookies, att_extra in stage1_attempts:
                     if self._closed:
@@ -4601,7 +4664,7 @@ class _ExtCachedStream:
                         return
                     err_txt = stderr_bytes.decode("utf-8", errors="replace").strip()
                     if err_txt:
-                        logger.info("yt-dlp progressive MP4 stage notice [%s]: %s", self.sid, err_txt.splitlines()[-1][:200])
+                        _log_ytdlp_stderr("progressive MP4", self.sid, err_txt)
                         self.error_msg = err_txt.splitlines()[-1][:200]
 
             if self._closed:
@@ -4664,7 +4727,7 @@ class _ExtCachedStream:
                         return
                     d_err_txt = d_err.decode("utf-8", errors="replace").strip()
                     if d_err_txt:
-                        logger.info("yt-dlp DASH MP4 stage notice [%s]: %s", self.sid, d_err_txt.splitlines()[-1][:200])
+                        _log_ytdlp_stderr("DASH MP4", self.sid, d_err_txt)
                         self.error_msg = d_err_txt.splitlines()[-1][:200]
 
             if self._closed:
@@ -4764,7 +4827,10 @@ class _ExtCachedStream:
                         self.done = True
                         return
                     if yt_err:
-                        self.error_msg = yt_err.decode("utf-8", errors="replace").strip().splitlines()[-1][:200]
+                        yt_err_txt = yt_err.decode("utf-8", errors="replace").strip()
+                        _log_ytdlp_stderr("MPEG-TS pipe", self.sid, yt_err_txt)
+                        if yt_err_txt:
+                            self.error_msg = yt_err_txt.splitlines()[-1][:200]
 
             if self.current_disk_bytes() == 0:
                 self.failed = True
@@ -9170,7 +9236,7 @@ class AmigaClientSession:
         if state["chunks_sent"] == 1 or state["chunks_sent"] % 50 == 0:
             logger.info("Streamed %d audio chunks to Amiga AHI (latest=%dB)", state["chunks_sent"], len(payload))
 
-    async def _audio_stream_windows_wasapi(self) -> None:
+    async def _audio_stream_windows_wasapi(self) -> bool:
         """Captures native Windows WASAPI loopback via PyAudioWPatch (zero virtual audio driver required)."""
         import array
         import pyaudiowpatch as pyaudio  # type: ignore
@@ -9311,12 +9377,19 @@ class AmigaClientSession:
         state = {"chunks_sent": 0, "silent_streak": 0}
         try:
             while self.running:
-                chunk = await pcm_q.get()
+                try:
+                    chunk = await asyncio.wait_for(pcm_q.get(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    chunk = b""
+                if self._tabcapture_connected_late():
+                    return True
                 if chunk is None or not self.running:
                     break
-                await self._send_pcm_chunk(chunk, state)
+                if chunk:
+                    await self._send_pcm_chunk(chunk, state)
         finally:
             stop_flag.set()
+        return False
 
     async def _audio_stream_tabcapture(self) -> bool:
         """Streams silent browser-internal MV3 TabCapture PCM directly to Amiga AHI.
@@ -9328,11 +9401,14 @@ class AmigaClientSession:
         try:
             if not bridge.connected_event.is_set():
                 try:
-                    await asyncio.wait_for(bridge.connected_event.wait(), timeout=4.5)
+                    await asyncio.wait_for(bridge.connected_event.wait(), timeout=_TABCAPTURE_CONNECT_TIMEOUT)
                 except asyncio.TimeoutError:
                     logger.warning(
-                        "SilentTabAudioBridge did not connect within 4.5s (branded Chrome/Edge may block --load-extension). "
-                        "Install Playwright Chromium / Ungoogled-Chromium for silent Windows-speaker-free audio; falling back to OS audio capture."
+                        "SilentTabAudioBridge did not connect within %.0fs (branded Chrome/Edge 137+ ignore --load-extension, "
+                        "or the PC is slow). Falling back to OS audio capture: on Windows/macOS the sound then plays on the "
+                        "host speakers AND on the Amiga. Use Playwright Chromium (python -m playwright install chromium) or "
+                        "Ungoogled-Chromium for silent host audio. Will switch to TabCapture automatically if it connects later.",
+                        _TABCAPTURE_CONNECT_TIMEOUT,
                     )
                     return False
             if not self.running:
@@ -9355,20 +9431,33 @@ class AmigaClientSession:
         finally:
             bridge.detach_consumer(pcm_q)
 
+    def _tabcapture_connected_late(self) -> bool:
+        bridge = self.tab_audio_bridge
+        return bool(bridge is not None and bridge.connected_event.is_set())
+
     async def _audio_stream_loop(self) -> None:
+        if self.tab_audio_bridge is not None:
+            if await self._audio_stream_tabcapture():
+                return
+            if not self.running:
+                return
+        switched = await self._audio_stream_os_capture()
+        if switched and self.running:
+            # The silent TabCapture extension connected after the fallback started: stop the OS capture
+            # (which also records the host speakers -> double audio) and use the muted tab stream instead.
+            logger.info("SilentTabAudioBridge connected late: switching from OS audio capture to silent TabCapture")
+            await self._audio_stream_tabcapture()
+
+    async def _audio_stream_os_capture(self) -> bool:
+        """OS-level audio capture fallback. Returns True if it stopped because TabCapture connected late."""
         proc: Optional[asyncio.subprocess.Process] = None
+        switched = False
         try:
-            if self.tab_audio_bridge is not None:
-                if await self._audio_stream_tabcapture():
-                    return
-                if not self.running:
-                    return
             unmute_all_browser_sink_inputs()
             if _IS_WINDOWS:
                 win_backend, win_dev = _select_windows_audio_backend(self.audio_device)
                 if win_backend == "wasapi":
-                    await self._audio_stream_windows_wasapi()
-                    return
+                    return await self._audio_stream_windows_wasapi()
                 if win_backend == "dshow" and win_dev:
                     proc = await asyncio.create_subprocess_exec(
                         "ffmpeg", "-loglevel", "error",
@@ -9388,11 +9477,11 @@ class AmigaClientSession:
                         AUDIO_SAMPLE_RATE,
                     )
                 else:
-                    return
+                    return False
             elif platform.system() == "Darwin":
                 mac_dev = _find_macos_audio_device()
                 if not mac_dev:
-                    return
+                    return False
                 proc = await asyncio.create_subprocess_exec(
                     "ffmpeg", "-loglevel", "error",
                     "-f", "avfoundation",
@@ -9436,6 +9525,9 @@ class AmigaClientSession:
                 loop_iter += 1
                 if loop_iter == 1 or loop_iter % 25 == 1:
                     await audio_loop.run_in_executor(None, unmute_all_browser_sink_inputs)
+                if self._tabcapture_connected_late():
+                    switched = True
+                    break
 
                 await self._send_pcm_chunk(chunk, state)
         except asyncio.CancelledError:
@@ -9457,6 +9549,7 @@ class AmigaClientSession:
                         await asyncio.wait_for(proc.wait(), timeout=1.0)
                     except Exception:
                         pass
+        return switched
 
     # ------------------------------------------------------------------------
     # Frame Capture & Dirty-Slice LZ4 Streaming Loop
