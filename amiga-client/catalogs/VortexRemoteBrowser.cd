@@ -1384,3 +1384,21 @@ Spoof OS, User-Agent, Client-Hints, timezone & touch (keeps Amiga window size)
 MSG_STATUS_SPOOF_SET (976//)
 Browser profile active: %s
 ;
+MSG_PREFS_LBL_CORE (977//)
+Browser Core:
+;
+MSG_CORE_AUTO (978//)
+Automatic (server setting)
+;
+MSG_CORE_RUSTWRIGHT (979//)
+Rustwright (fast)
+;
+MSG_CORE_PATCHRIGHT (980//)
+Patchright (stealth, Cloudflare)
+;
+MSG_CORE_PLAYWRIGHT (981//)
+Playwright (compatible)
+;
+MSG_PREFS_HINT_CORE (982//)
+Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
+;

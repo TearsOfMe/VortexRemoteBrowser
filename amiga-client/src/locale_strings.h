@@ -498,6 +498,12 @@ extern "C" {
 #define MSG_PREFS_LBL_SPOOF          974
 #define MSG_PREFS_HINT_SPOOF         975
 #define MSG_STATUS_SPOOF_SET         976
+#define MSG_PREFS_LBL_CORE           977
+#define MSG_CORE_AUTO                978
+#define MSG_CORE_RUSTWRIGHT          979
+#define MSG_CORE_PATCHRIGHT          980
+#define MSG_CORE_PLAYWRIGHT          981
+#define MSG_PREFS_HINT_CORE          982
 
 /* Get localized string or built-in default */
 CONST_STRPTR GetVString(ULONG id);

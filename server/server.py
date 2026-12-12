@@ -332,6 +332,9 @@ atexit.register(_cleanup_cpu_gov)
 _xvfb_proc_global: Optional[subprocess.Popen] = None
 _xvfb_display_global: Optional[str] = None
 _server_headed_override: Optional[bool] = None
+# Automation core chosen by the client (@CORE:auto|rustwright|patchright|playwright), applies on next connect
+_server_core_override: Optional[str] = None
+_VALID_CORES = ("auto", "rustwright", "patchright", "playwright")
 
 
 def _cleanup_managed_xvfb() -> None:
@@ -3121,6 +3124,29 @@ def _save_headed_override(val: bool) -> None:
         p = os.path.join(get_vortex_config_dir(), "headed_mode.txt")
         with open(p, "w", encoding="utf-8") as f:
             f.write("1\n" if val else "0\n")
+    except Exception:
+        pass
+
+
+def _load_saved_core_override() -> Optional[str]:
+    p = os.path.join(get_vortex_config_dir(), "core_mode.txt")
+    if not os.path.isfile(p):
+        return None
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            v = f.read().strip().lower()
+        if v in _VALID_CORES:
+            return v
+    except Exception:
+        pass
+    return None
+
+
+def _save_core_override(val: str) -> None:
+    try:
+        p = os.path.join(get_vortex_config_dir(), "core_mode.txt")
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(val + "\n")
     except Exception:
         pass
 
@@ -12478,6 +12504,17 @@ class AmigaClientSession:
             logger.info("Client set server headed browser mode (saved, applies on next connect): %s", _server_headed_override)
             return
 
+        if cmd.upper().startswith("@CORE:"):
+            global _server_core_override
+            val = cmd.split(":", 1)[1].strip().lower()
+            if val not in _VALID_CORES:
+                logger.warning("Ignoring unknown automation core from client: %r", val[:20])
+                return
+            _server_core_override = val
+            _save_core_override(val)
+            logger.info("Client set browser automation core (saved, applies on next connect): %s", val)
+            return
+
         if cmd.startswith("@EXTPLAY:"):
             raw_target = cmd.split(":", 1)[1].strip()
             self._spawn_bg(self._launch_external_player(raw_target))
@@ -14913,34 +14950,53 @@ async def run_server(args: argparse.Namespace) -> None:
             logger.info("Browser extensions (uBlock Origin, h264ify): DISABLED as requested")
             launch_args.append("--disable-extensions")
 
-    want_patchright = getattr(args, "patchright", False) or (
+    env_want_patchright = getattr(args, "patchright", False) or (
         os.environ.get("VORTEX_USE_PATCHRIGHT", "").strip().lower() in ("1", "true", "yes")
     )
-    use_patchright = bool(want_patchright and _HAS_PATCHRIGHT and _patchright_async is not None and is_chromium_family)
-    if want_patchright and not _HAS_PATCHRIGHT:
+    env_disable_rustwright = getattr(args, "no_rustwright", False) or (
+        os.environ.get("VORTEX_DISABLE_RUSTWRIGHT", "").strip().lower() in ("1", "true", "yes")
+    )
+    patchright_available = bool(_HAS_PATCHRIGHT and _patchright_async is not None and is_chromium_family)
+    rustwright_available = bool(_HAS_RUSTWRIGHT and _rustwright_async is not None and is_chromium_family)
+    if env_want_patchright and not _HAS_PATCHRIGHT:
         logger.warning("--patchright / VORTEX_USE_PATCHRIGHT requested, but 'patchright' is not installed (run: pip install patchright). Falling back.")
 
-    disable_rustwright = getattr(args, "no_rustwright", False) or (
-        os.environ.get("VORTEX_DISABLE_RUSTWRIGHT", "").strip().lower() in ("1", "true", "yes")
-    ) or use_patchright
-    use_rustwright = (
-        _HAS_RUSTWRIGHT
-        and _rustwright_async is not None
-        and is_chromium_family
-        and not disable_rustwright
-    )
-    if use_patchright:
-        pw_factory = _patchright_async
-        logger.info("Browser Automation Core: Patchright (Stealth Anti-Detection Chromium) [%s]", engine)
-    elif use_rustwright:
-        pw_factory = _rustwright_async
-        logger.info("Browser Automation Core: Rustwright (native Rust PyO3 + DirectCDP) [%s]", engine)
-    else:
-        pw_factory = _playwright_async
-        if disable_rustwright and is_chromium_family:
-            logger.info("Browser Automation Core: Playwright (%s; Rustwright disabled via --no-rustwright / VORTEX_DISABLE_RUSTWRIGHT)", engine)
+    global _server_core_override
+    if _server_core_override is None:
+        _server_core_override = _load_saved_core_override()
+
+    def _resolve_automation_core() -> Tuple[Any, bool, bool]:
+        """Picks the automation core for the next browser launch.
+
+        A core chosen by the Amiga client (@CORE, saved in core_mode.txt) wins over the
+        server's start options; 'auto' (or no client choice) keeps the server's options.
+        Returns (factory, use_rustwright, use_patchright).
+        """
+        choice = _server_core_override if _server_core_override in _VALID_CORES else "auto"
+        if choice == "auto":
+            want_pr = env_want_patchright
+            want_rw = not env_disable_rustwright
         else:
-            logger.info("Browser Automation Core: Playwright (%s)", engine)
+            want_pr = choice == "patchright"
+            want_rw = choice == "rustwright"
+        if want_pr and not patchright_available:
+            if choice == "patchright":
+                logger.warning("Client requested Patchright, but it is not available for engine %s. Falling back.", engine)
+            want_pr = False
+        if want_rw and not rustwright_available:
+            if choice == "rustwright":
+                logger.warning("Client requested Rustwright, but it is not available for engine %s. Falling back to Playwright.", engine)
+            want_rw = False
+        if want_pr:
+            logger.info("Browser Automation Core: Patchright (Stealth Anti-Detection Chromium) [%s, choice=%s]", engine, choice)
+            return _patchright_async, False, True
+        if want_rw:
+            logger.info("Browser Automation Core: Rustwright (native Rust PyO3 + DirectCDP) [%s, choice=%s]", engine, choice)
+            return _rustwright_async, True, False
+        logger.info("Browser Automation Core: Playwright (%s, choice=%s)", engine, choice)
+        return _playwright_async, False, False
+
+    pw_factory, use_rustwright, use_patchright = _resolve_automation_core()
 
     full_chrome = full_chrome if is_chromium_family else None
     all_exts = all_exts if is_chromium_family else []
@@ -14952,6 +15008,8 @@ async def run_server(args: argparse.Namespace) -> None:
 
     async def _launch_browser_runtime() -> Tuple[Any, BrowserContext, Dict[str, Any]]:
         """Launches a fresh browser instance on-demand when an Amiga client connects."""
+        nonlocal pw_factory, use_rustwright, use_patchright
+        pw_factory, use_rustwright, use_patchright = _resolve_automation_core()
         await loop.run_in_executor(None, _cleanup_browser_processes_and_locks, profile_dir, engine)
         local_needs_recovery = check_profile_needs_recovery(profile_dir, state_file, engine, is_fallback_profile)
 

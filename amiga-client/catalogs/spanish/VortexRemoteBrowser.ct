@@ -1384,3 +1384,27 @@ Simula SO, User-Agent, Client-Hints, zona horaria y táctil (mantiene ventana Ami
 MSG_STATUS_SPOOF_SET
 Perfil del navegador activo: %s
 ;
+MSG_PREFS_LBL_CORE
+Motor del navegador:
+; Browser Core:
+;
+MSG_CORE_AUTO
+Automático (ajuste del servidor)
+; Automatic (server setting)
+;
+MSG_CORE_RUSTWRIGHT
+Rustwright (rápido)
+; Rustwright (fast)
+;
+MSG_CORE_PATCHRIGHT
+Patchright (sigiloso, Cloudflare)
+; Patchright (stealth, Cloudflare)
+;
+MSG_CORE_PLAYWRIGHT
+Playwright (compatible)
+; Playwright (compatible)
+;
+MSG_PREFS_HINT_CORE
+Motor de automatización del servidor, se aplica en la próxima conexión. Contra Cloudflare: Patchright + modo headed + perfil Estándar
+; Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
+;

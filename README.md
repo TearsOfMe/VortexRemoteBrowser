@@ -7,11 +7,20 @@
 
 ## Deutsch
 
+📖 **Ausführliche Anleitung:** [docs/ANLEITUNG.md](docs/ANLEITUNG.md) · **User guide:** [docs/GUIDE.md](docs/GUIDE.md)
+
 VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) auf einem **universellen Linux-, Windows- oder macOS-Server sowie im Docker-Container** (automatische Hardware-Erkennung für AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11 und Raspberry Pi 3/4/5 V3D) und streamt die Bilddaten hocheffizient komprimiert per **Planar YUV420P + 2D Dirty-Rect + LZ4** bzw. **H.264** an einen nativen **AmigaOS 4.1 PowerPC ReAction-Client**.
 
 ---
 
-### Neueste Updates & Fixes (November 2026)
+### Neu in Version 1.2 (Dezember 2026)
+
+* **Browser-Kern am Amiga wählbar:** In den Einstellungen unter *Server & Streaming* lässt sich zwischen *Automatisch*, *Rustwright (schnell)*, *Patchright (Stealth, Cloudflare)* und *Playwright (kompatibel)* wählen (ToolType `CORE=`). Gilt ab der nächsten Verbindung.
+* **Cloudflare:** Patchright-Stealth ohne eigene Fingerprint-Patches und Camoufox als zusätzliche Engine. Seiten wie Ko-fi und Rumble laden mit Patchright + Headed-Modus + Profil *Standard*.
+* **Sicherheit:** Optionales Zugangs-Token (`VORTEX_AUTH_TOKEN` / ToolType `AUTHTOKEN`), gesperrte `file:`/`chrome:`/`javascript:`-Adressen, DevTools nur lokal, Passwort-Tresor v2.
+* **Fehlerbehebungen** bei Uploads, Downloads, Iconify (Video pausiert, Ton läuft weiter) und im JPEG-Renderer.
+
+### Updates & Fixes (November 2026)
 
 * **WebGL 1 & WebGL 2 Stabilität unter Linux (GPU-Crash-Fix):** Behebt Abstürze des Headless-Chromium-`gpu-process` durch `VaapiVideoDecoder` / `--enable-zero-copy` bei H.264-Webvideos (die zuvor nach 3 Abstürzen in `--use-gl=disabled` führten und WebGL 1 & 2 abschalteten). Hardware-ANGLE-Vulkan (AMD RADV) / GLES-EGL (Intel/RPi) für WebGL 1/2 sowie FFmpeg-`h264_vaapi`-Encoding bleiben dauerhaft aktiv.
 * **Multi-Tab-Navigations-Lockup (`net::ERR_ABORTED`) behoben:** Automatisches Akzeptieren von `beforeunload`-Dialogen über Rustwright & DirectCDP, sauberes Abbrechen laufender Navigationen bei Tab-Wechsel/Schließen, automatischer Ersatz feststeckender/geschlossener Tabs (`context.new_page()` + CDP-Re-Attach nach zweimaligem `net::ERR_ABORTED`) sowie vollständiger Tab-Reset beim Client-Reconnect.
@@ -100,6 +109,8 @@ Um die ToolTypes zu bearbeiten:
 | `SERVER=<IP/Host>` | `(SERVER=192.168.178.2)` | IP-Adresse oder Rechnername des Rendering-Servers. |
 | `PORT=<Port>` | `(PORT=7788)` | TCP-Port des Rendering-Servers (Standard: `7788`). |
 | `AUTHTOKEN=<Token>` | `(AUTHTOKEN=geheim)` | Gemeinsames Geheimnis, wenn der Server mit `--auth-token` / `VORTEX_AUTH_TOKEN` läuft (auch als `auth_token=` in der Prefs-Datei oder `ENV:VortexRemoteBrowser/auth_token`). |
+| `CORE=<Kern>` | `(CORE=auto)` | Browser-Kern auf dem Server: `auto`, `rustwright`, `patchright` oder `playwright` (gilt ab der nächsten Verbindung). |
+| `SPOOF=<Profil>` | `(SPOOF=default)` | Browser-Profil: `default`, `windows`, `macos`, `linux` oder `android`. |
 | `URL=<URL>` | `(URL=https://www.amiga-news.de)` | Startseite beim Starten über das Icon. |
 | `STREAMMODE=<Modus>` | `(STREAMMODE=AUTO)` | Streaming-System: `AUTO`, `H264` oder `LZ4` / `DIRTYRECT`. |
 | `BITRATE=<kbps>` | `(BITRATE=8000)` | Video-Bitrate für H.264 in kbps (`1000` bis `10000`). |
@@ -122,7 +133,9 @@ Der Server lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0`).
 
 ### Cloudflare & Bot-Schutz (z. B. Ko-fi, Rumble)
 
-Seiten mit Cloudflare-Challenge erkennen den Standard-Headless-Modus. Zwei Stealth-Wege, am besten jeweils mit `VORTEX_HEADED=1` (Xvfb, echte X11-Maus/Tastatur):
+Seiten mit Cloudflare-Challenge erkennen den Standard-Headless-Modus. **Am einfachsten direkt am Amiga:** In den Einstellungen *Browser-Kern* = *Patchright (Stealth, Cloudflare)*, *Browser-Modus* = *Headed* und *Browser-Profil* = *Standard* wählen, speichern und neu verbinden (Schritt für Schritt in [docs/ANLEITUNG.md](docs/ANLEITUNG.md#6-cloudflare-und-bot-schutz)). Hängt eine Seite trotzdem dauerhaft bei „Nur einen Moment…“, hilft oft ein frisches Browser-Profil auf dem Server.
+
+Als Server-Standard (gilt, wenn am Amiga *Automatisch* gewählt ist), jeweils am besten mit `VORTEX_HEADED=1` (Xvfb, echte X11-Maus/Tastatur):
 
 * **Patchright (Chromium):** `pip install patchright`, dann `VORTEX_USE_PATCHRIGHT=1` und `VORTEX_HEADED=1`. Im Stealth-Modus verzichtet der Server auf eigene JS-/CDP-Fingerprint-Patches (User-Agent, Plugins, `navigator.webdriver`) und injiziert auf Challenge-Seiten (HTTP 403/503) sowie im Turnstile-iframe keine Hilfsskripte.
 * **Camoufox (Firefox):** `pip install camoufox && python -m camoufox fetch` (ca. 1,3 GB Download), dann `VORTEX_ENGINE=camoufox` und `VORTEX_HEADED=1`. Der Fingerprint wird einmalig erzeugt und in `~/.config/vortexremotebrowser/camoufox_fingerprint.json` gespeichert, damit das `cf_clearance`-Cookie im Profil gültig bleibt (Datei löschen = neue Identität). Optional: `VORTEX_CAMOUFOX_BIN=/pfad/zu/camoufox-bin`. Kein Tab-Audio über die Chromium-Erweiterung; Audio läuft über PulseAudio/PipeWire.
@@ -137,7 +150,7 @@ Eine erscheinende Turnstile-Checkbox einfach am Amiga anklicken; das Cookie blei
   # oder direkt: python server.py --no-rustwright
   ```
 * **GPU-Treiber-Freeze unter Linux:** Sollte der Browser bei bestimmten Grafiktreibern einfrieren, hilft ein Start mit `--disable-gpu`.
-* **Schwere Webseiten (z. B. `cnn.com`) / Docker-SHM:** Im Server 1.2 ist das V8-Heap-Limit auf 1536 MB (512 MB auf Low-Power/Pi) angehoben und eine automatische Tab-Crash-Wiederherstellung aktiv. Bei manuellem `docker run` immer `--shm-size=2g` übergeben.
+* **Schwere Webseiten (z. B. `cnn.com`) / Docker-SHM:** Seit Server 1.1 ist das V8-Heap-Limit auf 1536 MB (512 MB auf Low-Power/Pi) angehoben und eine automatische Tab-Crash-Wiederherstellung aktiv. Bei manuellem `docker run` immer `--shm-size=2g` übergeben.
 
 ---
 
@@ -194,11 +207,20 @@ docker compose -f docker-compose.macos.yml up -d
 <a name="english-version"></a>
 ## English Version
 
+📖 **Full user guide:** [docs/GUIDE.md](docs/GUIDE.md) · **Deutsche Anleitung:** [docs/ANLEITUNG.md](docs/ANLEITUNG.md)
+
 VortexRemoteBrowser 1.2 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
 
 ---
 
-### Latest Updates & Fixes (November 2026)
+### New in Version 1.2 (December 2026)
+
+* **Browser core selectable on the Amiga:** in the settings under *Server & Streaming* choose *Automatic*, *Rustwright (fast)*, *Patchright (stealth, Cloudflare)* or *Playwright (compatible)* (ToolType `CORE=`). Applies from the next connection.
+* **Cloudflare:** Patchright stealth without the server's own fingerprint patches, and Camoufox as an additional engine. Sites such as Ko-fi and Rumble load with Patchright + headed mode + profile *Standard*.
+* **Security:** optional access token (`VORTEX_AUTH_TOKEN` / ToolType `AUTHTOKEN`), blocked `file:`/`chrome:`/`javascript:` addresses, DevTools local only, password vault v2.
+* **Fixes** for uploads, downloads, iconify (video pauses, sound keeps playing) and the JPEG renderer.
+
+### Updates & Fixes (November 2026)
 
 * **Linux Headless WebGL 1 & WebGL 2 Stability (GPU Crash Fix):** Fixes headless Chromium `gpu-process` crashes triggered by `VaapiVideoDecoder` / `--enable-zero-copy` during H.264 web video playback (which previously caused Chromium to fall back to `--use-gl=disabled` after 3 crashes, disabling WebGL 1 & 2). Hardware ANGLE Vulkan (AMD RADV) / GLES-EGL (Intel/RPi) WebGL 1 & 2 and FFmpeg `h264_vaapi` stream encoding now stay permanently active.
 * **Multi-Tab Navigation Lockup (`net::ERR_ABORTED`) Fixed:** Automatically accepts `beforeunload` dialogs via Rustwright & DirectCDP, cancels in-flight navigations on tab switch/close, automatically replaces wedged or closed `Page` instances (`context.new_page()` + CDP screencast re-attach after repeated `net::ERR_ABORTED`), and resets/replaces stuck tabs cleanly on client disconnect/reconnect.
@@ -286,6 +308,8 @@ VortexRemoteBrowser supports configuration via standard AmigaOS 4 **ToolTypes** 
 | `SERVER=<IP/Host>` | `(SERVER=192.168.178.2)` | Server IP address or hostname. |
 | `PORT=<Port>` | `(PORT=7788)` | Server TCP port (default: `7788`). |
 | `AUTHTOKEN=<token>` | `(AUTHTOKEN=secret)` | Shared secret when the server runs with `--auth-token` / `VORTEX_AUTH_TOKEN` (also `auth_token=` in the prefs file or `ENV:VortexRemoteBrowser/auth_token`). |
+| `CORE=<core>` | `(CORE=auto)` | Browser core on the server: `auto`, `rustwright`, `patchright` or `playwright` (applies from the next connection). |
+| `SPOOF=<profile>` | `(SPOOF=default)` | Browser profile: `default`, `windows`, `macos`, `linux` or `android`. |
 | `URL=<URL>` | `(URL=https://www.amiga-news.de)` | Default homepage on startup. |
 | `STREAMMODE=<Mode>` | `(STREAMMODE=AUTO)` | Stream format: `AUTO`, `H264`, or `LZ4` / `DIRTYRECT`. |
 | `BITRATE=<kbps>` | `(BITRATE=8000)` | Video bitrate for H.264 in kbps (`1000` to `10000`). |
@@ -308,7 +332,9 @@ The server listens on all interfaces (`0.0.0.0`) by default. Without a token, an
 
 ### Cloudflare & Bot Protection (e.g. Ko-fi, Rumble)
 
-Sites behind a Cloudflare challenge detect the default headless mode. Two stealth options, each best combined with `VORTEX_HEADED=1` (Xvfb, real X11 mouse/keyboard input):
+Sites behind a Cloudflare challenge detect the default headless mode. **Easiest on the Amiga:** in the settings choose *Browser Core* = *Patchright (stealth, Cloudflare)*, *Browser Mode* = *headed* and *Browser Profile* = *Standard*, save and reconnect (step by step in [docs/GUIDE.md](docs/GUIDE.md#6-cloudflare-and-bot-protection)). If a site still hangs at "Just a moment…", a fresh browser profile on the server often helps.
+
+As a server default (used when the Amiga is set to *Automatic*), each best combined with `VORTEX_HEADED=1` (Xvfb, real X11 mouse/keyboard input):
 
 * **Patchright (Chromium):** `pip install patchright`, then `VORTEX_USE_PATCHRIGHT=1` and `VORTEX_HEADED=1`. In stealth mode the server skips its own JS/CDP fingerprint patches (User-Agent, plugins, `navigator.webdriver`) and injects no helper scripts into challenge pages (HTTP 403/503) or the Turnstile iframe.
 * **Camoufox (Firefox):** `pip install camoufox && python -m camoufox fetch` (about 1.3 GB), then `VORTEX_ENGINE=camoufox` and `VORTEX_HEADED=1`. The fingerprint is generated once and stored in `~/.config/vortexremotebrowser/camoufox_fingerprint.json` so the `cf_clearance` cookie in the profile stays valid (delete the file for a new identity). Optional: `VORTEX_CAMOUFOX_BIN=/path/to/camoufox-bin`. No Chromium tab-audio extension; audio goes through PulseAudio/PipeWire.

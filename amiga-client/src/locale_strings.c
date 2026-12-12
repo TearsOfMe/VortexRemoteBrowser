@@ -563,6 +563,12 @@ static const StringEntry s_builtins[] = {
     { MSG_PREFS_LBL_SPOOF,          "Browser Profile (Spoofing):" },
     { MSG_PREFS_HINT_SPOOF,         "Spoof OS, User-Agent, Client-Hints, timezone & touch (keeps Amiga window size)" },
     { MSG_STATUS_SPOOF_SET,         "Browser profile active: %s" },
+    { MSG_PREFS_LBL_CORE,          "Browser Core:" },
+    { MSG_CORE_AUTO,               "Automatic (server setting)" },
+    { MSG_CORE_RUSTWRIGHT,         "Rustwright (fast)" },
+    { MSG_CORE_PATCHRIGHT,         "Patchright (stealth, Cloudflare)" },
+    { MSG_CORE_PLAYWRIGHT,         "Playwright (compatible)" },
+    { MSG_PREFS_HINT_CORE,         "Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard" },
 };
 
 #define NUM_BUILTINS (sizeof(s_builtins) / sizeof(s_builtins[0]))

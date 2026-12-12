@@ -1384,3 +1384,27 @@ Simula OS, User-Agent, Client-Hints, fuso orario e touch (mantiene finestra Amig
 MSG_STATUS_SPOOF_SET
 Profilo browser attivo: %s
 ;
+MSG_PREFS_LBL_CORE
+Motore browser:
+; Browser Core:
+;
+MSG_CORE_AUTO
+Automatico (impostazione server)
+; Automatic (server setting)
+;
+MSG_CORE_RUSTWRIGHT
+Rustwright (veloce)
+; Rustwright (fast)
+;
+MSG_CORE_PATCHRIGHT
+Patchright (stealth, Cloudflare)
+; Patchright (stealth, Cloudflare)
+;
+MSG_CORE_PLAYWRIGHT
+Playwright (compatibile)
+; Playwright (compatible)
+;
+MSG_PREFS_HINT_CORE
+Motore di automazione sul server, attivo dalla prossima connessione. Contro Cloudflare: Patchright + modalità headed + profilo Standard
+; Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
+;
