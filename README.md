@@ -1,4 +1,4 @@
-# VortexRemoteBrowser 1.2.1 – High-Performance Headless Web Browser Streaming System
+# VortexRemoteBrowser 1.2.2 – High-Performance Headless Web Browser Streaming System
 **(Universeller Linux / Windows / macOS Server [AMD/Intel/NVIDIA/Apple Silicon/Raspberry Pi/Docker] $\rightarrow$ AmigaOS 4.1 PowerPC Client)**
 
 [English version below / Zur englischen Version wechseln](#english-version)
@@ -13,7 +13,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 ---
 
-### Neu in Version 1.2 / 1.2.1 (Dezember 2026)
+### Neu in Version 1.2 bis 1.2.2 (Dezember 2026)
 
 * **Browser-Kern am Amiga wählbar:** In den Einstellungen unter *Server & Streaming* lässt sich zwischen *Automatisch*, *Rustwright (schnell)*, *Patchright (Stealth, Cloudflare)* und *Playwright (kompatibel)* wählen (ToolType `CORE=`). Gilt ab der nächsten Verbindung.
 * **Cloudflare:** Patchright-Stealth ohne eigene Fingerprint-Patches und Camoufox als zusätzliche Engine. Seiten wie Ko-fi und Rumble laden mit Patchright + Headed-Modus + Profil *Standard*.
@@ -197,7 +197,7 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Client auf AmigaOS 4.1 starten
-1. Archiv `VortexRemoteBrowser-1.2.1-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2.1-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
+1. Archiv `VortexRemoteBrowser-1.2.2-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2.2-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
 2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-AltiVec` (für G4 / G5 / AmigaOne X1000).
 3. Server-IP eintragen (oder `Amiga+1` drücken) und auf **Verbinden** klicken.
 
@@ -209,11 +209,11 @@ docker compose -f docker-compose.macos.yml up -d
 
 📖 **Full user guide:** [docs/GUIDE.md](docs/GUIDE.md) · **Deutsche Anleitung:** [docs/ANLEITUNG.md](docs/ANLEITUNG.md)
 
-VortexRemoteBrowser 1.2.1 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
+VortexRemoteBrowser 1.2.2 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
 
 ---
 
-### New in Version 1.2 / 1.2.1 (December 2026)
+### New in Version 1.2 to 1.2.2 (December 2026)
 
 * **Browser core selectable on the Amiga:** in the settings under *Server & Streaming* choose *Automatic*, *Rustwright (fast)*, *Patchright (stealth, Cloudflare)* or *Playwright (compatible)* (ToolType `CORE=`). Applies from the next connection.
 * **Cloudflare:** Patchright stealth without the server's own fingerprint patches, and Camoufox as an additional engine. Sites such as Ko-fi and Rumble load with Patchright + headed mode + profile *Standard*.
@@ -396,6 +396,6 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Starting the Client on AmigaOS 4.1
-1. Unpack `VortexRemoteBrowser-1.2.1-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.1-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
+1. Unpack `VortexRemoteBrowser-1.2.2-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.2-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
 2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-AltiVec` (for G4 / G5 / AmigaOne X1000).
 3. Enter your Linux/Docker server IP (or press `Amiga+1`) and click **Connect**.
