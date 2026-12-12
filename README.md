@@ -22,17 +22,24 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 ---
 
+### ⚠️ Sicherheit
+
+Der Server hat **keine Anmeldung**. Wer Port 7788 oder 9757 erreicht, beendet die laufende Sitzung und erhält einen Browser mit deinem gespeicherten Profil (Cookies, Logins). Nur im vertrauenswürdigen LAN betreiben und diese Ports **niemals** per Router ins Internet weiterleiten.
+
+---
+
 ### Systemanforderungen
 
 #### AmigaOS 4.1 Client
 * **Betriebssystem:** **AmigaOS 4.1 Final Edition** (Update 1 oder Update 2 empfohlen)
 * **Prozessor & Binary-Variante:**
   * **`VortexRemoteBrowser` (Universal PowerPC):** Läuft auf **jedem** AmigaOS-4-System (AmigaOne X5000, A1222/A1222+ Tabor, Sam440ep/Flex, Sam460ex/cr, Pegasos II, AmigaOne XE/SE/µA1, Classic PPC sowie QEMU `pegasos2`/`sam460ex`), inklusive dynamischer AltiVec-Erkennung im Pixel-Renderer.
-  * **`VortexRemoteBrowser-AltiVec`:** Optimierte Recompile-Version für **PowerPC-CPUs mit AltiVec** (AmigaOne X1000, PowerMac G4/G5, AmigaOne XE G4).
+  * **`VortexRemoteBrowser-G4`:** AltiVec-Version für **PowerPC G4 (7450)** (Pegasos II G4, AmigaOne XE/SE G4).
+  * **`VortexRemoteBrowser-X1000`:** AltiVec-Version für den **AmigaOne X1000** (PA6T).
 * **Arbeitsspeicher:** Mindestens **256 MB RAM** (**512 MB+ RAM** für HD-Streams empfohlen).
 * **Grafik:** RTG-Grafikkarte (`Picasso96`) mit **24/32-Bit TrueColor** (`Radeon HD` oder `Radeon RX` empfohlen für GPU-Scaling via `CompositeTags()`).
 * **Hardware-Videodekodierung (optional):** **`va.library`** (aus *Enhancer Software*) für Hardware-H.264-Dekodierung auf Radeon HD/RX (`UVD`/`VCN`). Ohne `va.library` schaltet der Client automatisch auf den schnellen YUV420p/LZ4-Pfad um.
-* **Netzwerk:** Konfiguriertes **Roadshow TCP/IP** (`bsdsocket.library` v4+), LAN (100 Mbit/Gigabit empfohlen) mit Verbindung zum Server (TCP-Port **7788** für Video/Steuerung, **9757** für Audio).
+* **Netzwerk:** Konfiguriertes **Roadshow TCP/IP** (`bsdsocket.library` v4+), LAN (100 Mbit/Gigabit empfohlen) mit Verbindung zum Server (TCP-Port **7788** für Video, Audio und Steuerung; **9757** ist ein zweiter Port mit demselben Protokoll).
 * **Audio:** Konfiguriertes **AHI** (`ahi.device`, Unit 0) für synchrone 16-Bit-Stereo-Ausgabe.
 * **System-Bibliotheken:** Standard AmigaOS 4.1 ReAction-Klassen (`window.class`, `layout.gadget`, `clicktab.gadget`, `listbrowser.gadget`, `chooser.gadget`, `popupmenu.class`, `locale.library`, `icon.library`); optional `codesets.library` (v5/6) für erweiterte Zeichensatzkonvertierung. Alle Codecs (`libavcodec`, `liblz4`, `libjpeg`) sind statisch einkompiliert – keine externen `.so`-Bibliotheken nötig.
 
@@ -58,7 +65,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
    - **DirectCDP WebSocket Core:** Direkte WebSocket-Screencast-Anbindung ohne Treiber-Overhead.
 
 2. **Native AmigaOS 4 ReAction Benutzeroberfläche:**
-   - **Klassisches AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser` & `VortexRemoteBrowser-AltiVec`):** Nahtlose Integration mit Tabs (`clicktab.gadget`), Font-Zoom, Screen-Cloning und GPU-Composite-Skalierung.
+   - **Klassisches AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser`, `-G4` & `-X1000`):** Nahtlose Integration mit Tabs (`clicktab.gadget`), Font-Zoom, Screen-Cloning und GPU-Composite-Skalierung.
    - **Mehrsprachige Benutzeroberfläche (Locale):** Vollständige Lokalisierung über `locale.library` (entsprechend der AmigaOS-4-Systemeinstellung in `Prefs/Locale` inklusive automatischem Land-Fallback bei leerer Sprachenliste) mit nativen AmigaOS-Katalogen für Deutsch (`german`/`deutsch`), Englisch (`english`), Französisch (`french`/`francais`), Italienisch (`italian`/`italiano`) und Spanisch (`spanish`/`espanol`) in `catalogs/` (mit optionalem Fallback über `ENV:VortexRemoteBrowser/language`).
    - **Dynamische Breitenanpassung der Schnellwahl-Buttons:** Die Schnellwahl-Leiste nutzt automatisch die gesamte verfügbare Fensterbreite.
    - **Favoriten:** In den Einstellungen (`Amiga+E`) können Lesezeichen und Schnellwahl-Seiten gepflegt werden.
@@ -80,13 +87,13 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
    - **Twitch-Unterstützung:** Session-Token-Login (`twitch_token.txt`), um Bot-Schranken auf dem Amiga zu umgehen.
 
 6. **Audio-Streaming:**
-   - Synchroner 16-Bit Stereo-Audiostream über separaten Port 9757 direkt an AmigaOS 4 AHI (`ahi.device`).
+   - Synchroner 16-Bit Stereo-Audiostream (44,1 kHz) über die Hauptverbindung direkt an AmigaOS 4 AHI (`ahi.device`).
 
 ---
 
 ### Workbench Icon-ToolTypes & Konfiguration
 
-VortexRemoteBrowser unterstützt die vollständige Konfiguration über standardmäßige AmigaOS 4 **ToolTypes** in den `.info`-Dateien (`VortexRemoteBrowser.info`, `VortexRemoteBrowser-AltiVec.info`).
+VortexRemoteBrowser unterstützt die vollständige Konfiguration über standardmäßige AmigaOS 4 **ToolTypes** in den `.info`-Dateien (`VortexRemoteBrowser.info`, `VortexRemoteBrowser-G4.info`, `VortexRemoteBrowser-X1000.info`).
 
 Um die ToolTypes zu bearbeiten:
 1. Klicken Sie das Programm-Icon auf der Workbench an.
@@ -162,7 +169,7 @@ docker compose -f docker-compose.macos.yml up -d
 
 #### 5. Client auf AmigaOS 4.1 starten
 1. Archiv `VortexRemoteBrowser-1.1-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.1-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
-2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-AltiVec` (für G4 / G5 / AmigaOne X1000).
+2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-G4` (G4) oder `VortexRemoteBrowser-X1000` (AmigaOne X1000).
 3. Server-IP eintragen (oder `Amiga+1` drücken) und auf **Verbinden** klicken.
 
 ---
@@ -186,17 +193,24 @@ VortexRemoteBrowser 1.1 renders modern websites via headless Chromium (Playwrigh
 
 ---
 
+### ⚠️ Security
+
+The server has **no authentication**. Anyone who can reach port 7788 or 9757 ends the running session and gets a browser with your saved profile (cookies, logins). Run it on a trusted LAN only and **never** forward these ports to the internet.
+
+---
+
 ### System Requirements
 
 #### AmigaOS 4.1 Client
 * **Operating System:** **AmigaOS 4.1 Final Edition** (Update 1 or Update 2 recommended)
 * **CPU & Executable Selection:**
   * **`VortexRemoteBrowser` (Universal PowerPC):** Runs on **every** AmigaOS 4 system (AmigaOne X5000, A1222/A1222+ Tabor, Sam440ep/Flex, Sam460ex/cr, Pegasos II, AmigaOne XE/SE/µA1, Classic PPC, and QEMU `pegasos2`/`sam460ex`), with runtime AltiVec detection for the pixel renderer.
-  * **`VortexRemoteBrowser-AltiVec`:** Dedicated AltiVec build for **G4 / G5 / AmigaOne X1000** systems.
+  * **`VortexRemoteBrowser-G4`:** AltiVec build for **PowerPC G4 (7450)** (Pegasos II G4, AmigaOne XE/SE G4).
+  * **`VortexRemoteBrowser-X1000`:** AltiVec build for the **AmigaOne X1000** (PA6T).
 * **Memory:** Minimum **256 MB RAM** (**512 MB+ RAM** recommended for HD streams).
 * **Graphics:** RTG graphics card (`Picasso96`) with **24/32-bit TrueColor** (**Radeon HD** or **Radeon RX** recommended for hardware scaling via `CompositeTags()`).
 * **Hardware Video Decoding (optional):** **`va.library`** (*Enhancer Software*) for hardware H.264 decoding on Radeon HD/RX (`UVD`/`VCN`). Without `va.library`, the client automatically uses the fast YUV420p/LZ4 path.
-* **Network:** Configured **Roadshow TCP/IP** (`bsdsocket.library` v4+), Ethernet LAN recommended, reachable on TCP ports **7788** (Video/Control) and **9757** (Audio).
+* **Network:** Configured **Roadshow TCP/IP** (`bsdsocket.library` v4+), Ethernet LAN recommended, reachable on TCP port **7788** (video, audio and control); **9757** is a second port speaking the same protocol.
 * **Audio:** Configured **AHI** (`ahi.device`, Unit 0) for synchronized 16-bit stereo audio.
 * **System Libraries:** Standard AmigaOS 4.1 ReAction classes (`window.class`, `layout.gadget`, `clicktab.gadget`, `listbrowser.gadget`, `chooser.gadget`, `popupmenu.class`, `locale.library`, `icon.library`); optional `codesets.library` (v5/6) for extended charset conversion. All codecs (`libavcodec`, `liblz4`, `libjpeg`) are statically linked — no external `.so` files required.
 
@@ -222,7 +236,7 @@ VortexRemoteBrowser 1.1 renders modern websites via headless Chromium (Playwrigh
    - **DirectCDP WebSocket Core:** Low-overhead direct screencast connection.
 
 2. **Native AmigaOS 4 ReAction GUI:**
-   - **Classic AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser` & `VortexRemoteBrowser-AltiVec`):** ReAction tabs (`clicktab.gadget`), font zooming, screen cloning, and GPU composite scaling.
+   - **Classic AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser`, `-G4` & `-X1000`):** ReAction tabs (`clicktab.gadget`), font zooming, screen cloning, and GPU composite scaling.
    - **Multilingual Support (Locale):** Complete localization via `locale.library` (following the AmigaOS 4 `Prefs/Locale` system setting, including automatic country fallback when the preferred languages list is empty) with native AmigaOS catalogs for English (`english`), German (`german`/`deutsch`), French (`french`/`francais`), Italian (`italian`/`italiano`), and Spanish (`spanish`/`espanol`) in `catalogs/` (with optional fallback via `ENV:VortexRemoteBrowser/language`).
    - **Dynamic Quick Link Layout:** Toolbar buttons scale to use available window width.
    - **Bookmarks & Quick Links:** Managed in preferences (`Amiga+E`).
@@ -244,13 +258,13 @@ VortexRemoteBrowser 1.1 renders modern websites via headless Chromium (Playwrigh
    - **Twitch Support:** Login token import (`twitch_token.txt`) to bypass bot verification challenges.
 
 6. **Audio Streaming:**
-   - Low-latency 16-bit 44.1 kHz stereo audio streamed via dedicated port 9757 directly to AmigaOS 4 AHI (`ahi.device`).
+   - Low-latency 16-bit 44.1 kHz stereo audio streamed over the main connection directly to AmigaOS 4 AHI (`ahi.device`).
 
 ---
 
 ### Workbench Icon ToolTypes & Configuration
 
-VortexRemoteBrowser supports configuration via standard AmigaOS 4 **ToolTypes** in `.info` files (`VortexRemoteBrowser.info`, `VortexRemoteBrowser-AltiVec.info`):
+VortexRemoteBrowser supports configuration via standard AmigaOS 4 **ToolTypes** in `.info` files (`VortexRemoteBrowser.info`, `VortexRemoteBrowser-G4.info`, `VortexRemoteBrowser-X1000.info`):
 
 1. Click the application icon on Workbench.
 2. Select **Icons $\rightarrow$ Information...** from Workbench menu (or press **`Right Amiga + I`**).
@@ -325,5 +339,5 @@ docker compose -f docker-compose.macos.yml up -d
 
 #### 5. Starting the Client on AmigaOS 4.1
 1. Unpack `VortexRemoteBrowser-1.1-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.1-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
-2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-AltiVec` (for G4 / G5 / AmigaOne X1000).
+2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-G4` (G4) / `VortexRemoteBrowser-X1000` (AmigaOne X1000).
 3. Enter your Linux/Docker server IP (or press `Amiga+1`) and click **Connect**.

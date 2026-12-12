@@ -26,7 +26,7 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-$((CPU_CORES > 6 ? 6 : CPU_CORES))}"
 echo "============================================================================"
 echo " VortexRemoteBrowser macOS Companion Server (${ARCH})"
 echo " Video: Apple VideoToolbox (h264_videotoolbox) | SIMD: fast_pixconv.dylib"
-echo " Ports: 7788 (Stream) & 9757 (Audio)"
+echo " Ports: 7788 (Stream) & 9757 (second LAN port)"
 echo "============================================================================"
 
 if [ $# -eq 0 ]; then
