@@ -32,4 +32,9 @@ BOOL net_send_key(VortexApp *app, uint8_t event_type, uint16_t key_code, const c
 BOOL net_send_clipboard(VortexApp *app, const char *text);
 BOOL net_send_download_response(VortexApp *app, uint32_t download_id, uint8_t accepted);
 
+/* Tell the server to stop streaming while the main loop is blocked in a modal requester
+ * (otherwise its send buffer fills and it drops the session after ~10 s). Calls nest. */
+void net_pause_stream(VortexApp *app);
+void net_resume_stream(VortexApp *app);
+
 #endif /* VORTEXREMOTEBROWSER_NET_H */

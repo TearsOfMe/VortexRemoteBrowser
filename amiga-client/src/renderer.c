@@ -1129,11 +1129,18 @@ static BOOL renderer_decode_jpeg(
 
     struct jpeg_decompress_struct cinfo;
     struct vb_jpeg_error_mgr jerr;
+    /* volatile: modified after setjmp() and read in the longjmp() error path */
+    APTR volatile held_lock = NULL;
 
     cinfo.err = jpeg_std_error(&jerr.pub);
     jerr.pub.error_exit = vb_jpeg_error_exit;
 
     if (setjmp(jerr.setjmp_buffer)) {
+        /* A corrupt JPEG can abort mid-scanline: never leave the bitmap locked */
+        if (held_lock) {
+            IGraphics->UnlockBitMap(held_lock);
+            held_lock = NULL;
+        }
         jpeg_destroy_decompress(&cinfo);
         return FALSE;
     }
@@ -1173,6 +1180,7 @@ static BOOL renderer_decode_jpeg(
         LBM_BaseAddress, &base_addr,
         LBM_BytesPerRow, &dst_bpr,
         TAG_DONE);
+    held_lock = lock;
 
     JSAMPROW row_buf = NULL;
     uint32 row_stride = (uint32)out_w * 3U;
@@ -1184,7 +1192,8 @@ static BOOL renderer_decode_jpeg(
             r->conv_argb_cap = row_stride + 16;
         }
     }
-    row_buf = (JSAMPROW)r->conv_argb_buf;
+    /* Never decode into a buffer that is still too small (realloc failure) */
+    row_buf = (r->conv_argb_buf && r->conv_argb_cap >= row_stride) ? (JSAMPROW)r->conv_argb_buf : NULL;
 
     if (lock && base_addr && row_buf) {
         while (cinfo.output_scanline < cinfo.output_height) {
@@ -1221,12 +1230,15 @@ static BOOL renderer_decode_jpeg(
                 }
             }
         }
+        held_lock = NULL;
         IGraphics->UnlockBitMap(lock);
     } else {
+        held_lock = NULL;
         if (lock) IGraphics->UnlockBitMap(lock);
-        while (cinfo.output_scanline < cinfo.output_height) {
-            jpeg_read_scanlines(&cinfo, &row_buf, 1);
-        }
+        /* Nothing to draw into: abort instead of decoding scanlines into a NULL/short buffer */
+        jpeg_abort_decompress(&cinfo);
+        jpeg_destroy_decompress(&cinfo);
+        return FALSE;
     }
 
     jpeg_finish_decompress(&cinfo);

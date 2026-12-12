@@ -298,6 +298,8 @@ static BOOL load_from_file(VortexApp *app, const char *path)
         } else if (strcmp(key, "server_port") == 0) {
             int p = atoi(val);
             if (p > 0 && p <= 65535) app->prefs.server_port = (uint16_t)p;
+        } else if (strcmp(key, "auth_token") == 0) {
+            snprintf(app->prefs.auth_token, sizeof(app->prefs.auth_token), "%s", val);
         } else if (strcmp(key, "target_fps") == 0) {
             int f = atoi(val);
             if (f >= 1 && f <= 60) app->prefs.target_fps = (uint8_t)f;
@@ -465,6 +467,10 @@ BOOL prefs_load(VortexApp *app)
             int ep = atoi(env_port);
             if (ep > 0 && ep <= 65535) app->prefs.server_port = (uint16_t)ep;
         }
+        char env_tok[64];
+        if (IDOS->GetVar("VortexRemoteBrowser/auth_token", env_tok, sizeof(env_tok), GVF_GLOBAL_ONLY) > 0 && env_tok[0] != '\0') {
+            snprintf(app->prefs.auth_token, sizeof(app->prefs.auth_token), "%s", env_tok);
+        }
     }
 
     /* Always synchronize active app server with loaded preferences */
@@ -531,6 +537,11 @@ void prefs_load_tooltypes(VortexApp *app, int argc, char **argv)
                 app->prefs.server_port = (uint16_t)p;
                 app->server_port = (uint16_t)p;
             }
+        }
+
+        val = IIcon->FindToolType((STRPTR *)dobj->do_ToolTypes, "AUTHTOKEN");
+        if (val && val[0]) {
+            snprintf(app->prefs.auth_token, sizeof(app->prefs.auth_token), "%s", val);
         }
 
         val = IIcon->FindToolType((STRPTR *)dobj->do_ToolTypes, "URL");
@@ -724,6 +735,9 @@ static BOOL save_to_file(const VortexApp *app, const char *path)
                     (app->server_port ? app->server_port : DEFAULT_SERVER_PORT);
     fprintf(fp, "server_host=%s\n", sh);
     fprintf(fp, "server_port=%u\n", (unsigned)sp);
+    if (app->prefs.auth_token[0] != '\0') {
+        fprintf(fp, "auth_token=%s\n", app->prefs.auth_token);
+    }
     fprintf(fp, "target_fps=%u\n", (unsigned)(app->prefs.target_fps ? app->prefs.target_fps : 60));
     fprintf(fp, "jpeg_quality=%u\n", (unsigned)(app->prefs.jpeg_quality ? app->prefs.jpeg_quality : 100));
     fprintf(fp, "video_stream_mode=%u\n", (unsigned)app->prefs.video_stream_mode);

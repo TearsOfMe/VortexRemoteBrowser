@@ -297,8 +297,27 @@ static const char *s_default_internal_pass = "VortexRemoteBrowser-OS4-SecurePass
 #define VB_PW_PATH_LOCAL  "PROGDIR:passwords.enc"
 
 /* File header: "VBENC01\0" */
-#define VB_PW_MAGIC "VBENC01"
-#define VB_PW_ROUNDS 2048
+#define VB_PW_MAGIC_V1 "VBENC01"   /* legacy: one key for ChaCha20 and HMAC, read-only */
+#define VB_PW_MAGIC    "VBENC02"   /* current: separate encryption and MAC subkeys */
+#define VB_PW_ROUNDS   20000       /* PBKDF2 iterations for new saves (stored in header) */
+#define VB_PW_ROUNDS_MAX 1000000
+
+/* Derives independent encryption and MAC keys from the PBKDF2 master key (format v2). */
+static void derive_subkeys(const uint8 master[32], uint8 enc_key[32], uint8 mac_key[32])
+{
+    static const uint8 enc_label[] = "VortexRemoteBrowser vault enc";
+    static const uint8 mac_label[] = "VortexRemoteBrowser vault mac";
+    hmac_sha256(master, 32, enc_label, sizeof(enc_label) - 1, enc_key);
+    hmac_sha256(master, 32, mac_label, sizeof(mac_label) - 1, mac_key);
+}
+
+/* Constant-time comparison for MAC verification */
+static BOOL ct_equal(const uint8 *a, const uint8 *b, size_t n)
+{
+    uint8 diff = 0;
+    for (size_t i = 0; i < n; i++) diff |= (uint8)(a[i] ^ b[i]);
+    return (diff == 0) ? TRUE : FALSE;
+}
 
 typedef struct {
     char   magic[8];       /* "VBENC01\0" */
@@ -318,16 +337,58 @@ typedef struct {
     uint32 reserved;
 } DecryptedPayloadHeader;
 
-/* Random bytes generator */
-static void generate_random_bytes(uint8 *buf, size_t len)
+/* Random bytes generator.
+ * AmigaOS has no system CSPRNG, and the former LCG seeded with time() produced identical
+ * salt + nonce for two saves in the same second (ChaCha20 keystream reuse). Now every output
+ * block is SHA-256 over an entropy pool (time, clock, DateStamp ticks, task/stack/heap
+ * addresses, a running counter, the previous pool state) plus caller data such as the
+ * plaintext being encrypted: salt/nonce can then only repeat for an identical plaintext. */
+static void generate_random_bytes(uint8 *buf, size_t len, const uint8 *extra, size_t extra_len)
 {
-    static uint32 seed = 0;
-    if (seed == 0) {
-        seed = (uint32)time(NULL) ^ 0xA55A3C4D;
-    }
-    for (size_t i = 0; i < len; i++) {
-        seed = seed * 1664525 + 1013904223;
-        buf[i] = (uint8)(seed >> 16);
+    static uint8  s_pool[32];
+    static uint32 s_counter = 0;
+
+    while (len > 0) {
+        SHA256_CTX ctx;
+        sha256_init(&ctx);
+        sha256_update(&ctx, s_pool, sizeof(s_pool));
+
+        struct {
+            uint32 counter;
+            uint32 t;
+            uint32 c;
+            uint32 ds_days, ds_min, ds_tick;
+            uint32 task_ptr, stack_ptr, heap_ptr;
+        } mix;
+        struct DateStamp ds;
+        IDOS->DateStamp(&ds);
+        void *heap_probe = malloc(16);
+        uint8 stack_probe = 0;
+        mix.counter   = ++s_counter;
+        mix.t         = (uint32)time(NULL);
+        mix.c         = (uint32)clock();
+        mix.ds_days   = (uint32)ds.ds_Days;
+        mix.ds_min    = (uint32)ds.ds_Minute;
+        mix.ds_tick   = (uint32)ds.ds_Tick;
+        mix.task_ptr  = (uint32)(size_t)IExec->FindTask(NULL);
+        mix.stack_ptr = (uint32)(size_t)&stack_probe;
+        mix.heap_ptr  = (uint32)(size_t)heap_probe;
+        free(heap_probe);
+        sha256_update(&ctx, (const uint8 *)&mix, sizeof(mix));
+        if (extra && extra_len) {
+            sha256_update(&ctx, extra, extra_len);
+        }
+
+        uint8 block[32];
+        sha256_final(&ctx, block);
+        /* Feed back into the pool so later calls never repeat earlier outputs */
+        sha256_hash(block, sizeof(block), s_pool);
+
+        size_t take = (len < sizeof(block)) ? len : sizeof(block);
+        memcpy(buf, block, take);
+        buf += take;
+        len -= take;
+        memset(block, 0, sizeof(block));
     }
 }
 
@@ -419,7 +480,8 @@ BOOL passwords_unlock(VortexApp *app, const char *master_pw)
         return FALSE;
     }
 
-    if (memcmp(hdr.magic, VB_PW_MAGIC, 7) != 0) {
+    BOOL is_v2 = (memcmp(hdr.magic, VB_PW_MAGIC, 7) == 0) ? TRUE : FALSE;
+    if (!is_v2 && memcmp(hdr.magic, VB_PW_MAGIC_V1, 7) != 0) {
         DBG_LOG("[Passwords] Invalid file magic!\n");
         fclose(fp);
         return FALSE;
@@ -441,10 +503,21 @@ BOOL passwords_unlock(VortexApp *app, const char *master_pw)
 
     /* Derive key via PBKDF2 */
     uint32 rounds = load32_be((const uint8 *)&hdr.rounds);
-    if (rounds == 0 || rounds > 100000) rounds = VB_PW_ROUNDS;
+    if (rounds == 0 || rounds > VB_PW_ROUNDS_MAX) {
+        /* Corrupt header: never fall back to a guessed value */
+        free(cipher_buf);
+        return FALSE;
+    }
 
-    uint8 key[32];
-    pbkdf2_sha256(try_pw, strlen(try_pw), hdr.salt, 16, rounds, key);
+    uint8 master[32], key[32], mac_key[32];
+    pbkdf2_sha256(try_pw, strlen(try_pw), hdr.salt, 16, rounds, master);
+    if (is_v2) {
+        derive_subkeys(master, key, mac_key);
+    } else {
+        memcpy(key, master, 32);
+        memcpy(mac_key, master, 32);
+    }
+    memset(master, 0, sizeof(master));
 
     /* Verify HMAC-SHA256 */
     uint8 verify_hmac[32];
@@ -457,10 +530,12 @@ BOOL passwords_unlock(VortexApp *app, const char *master_pw)
     memcpy(hmac_data + 16, hdr.nonce, 12);
     memcpy(hmac_data + 28, cipher_buf, cipher_len);
 
-    hmac_sha256(key, 32, hmac_data, 16 + 12 + cipher_len, verify_hmac);
+    hmac_sha256(mac_key, 32, hmac_data, 16 + 12 + cipher_len, verify_hmac);
     free(hmac_data);
+    memset(mac_key, 0, sizeof(mac_key));
 
-    if (memcmp(verify_hmac, hdr.hmac, 32) != 0) {
+    if (!ct_equal(verify_hmac, hdr.hmac, 32)) {
+        memset(key, 0, sizeof(key));
         /* Wrong password or modified/corrupted file */
         free(cipher_buf);
         return FALSE;
@@ -468,6 +543,7 @@ BOOL passwords_unlock(VortexApp *app, const char *master_pw)
 
     /* Decrypt ciphertext with ChaCha20 */
     chacha20_crypt(key, hdr.nonce, 1, cipher_buf, cipher_len);
+    memset(key, 0, sizeof(key));
 
     /* Parse decrypted payload */
     if (cipher_len < sizeof(DecryptedPayloadHeader)) {
@@ -491,11 +567,22 @@ BOOL passwords_unlock(VortexApp *app, const char *master_pw)
     strncpy(app->password_store->master_password, try_pw, sizeof(app->password_store->master_password) - 1);
 
     const uint8 *entry_ptr = cipher_buf + sizeof(DecryptedPayloadHeader);
+    uint32 loaded = 0;
     for (uint32 i = 0; i < count; i++) {
         if ((size_t)(entry_ptr - cipher_buf + sizeof(PasswordEntry)) > cipher_len) break;
-        memcpy(&app->password_store->entries[i], entry_ptr, sizeof(PasswordEntry));
+        PasswordEntry *e = &app->password_store->entries[i];
+        memcpy(e, entry_ptr, sizeof(PasswordEntry));
+        /* Never trust stored strings to be terminated */
+        e->domain[VB_PW_MAX_DOMAIN - 1]  = '\0';
+        e->username[VB_PW_MAX_USER - 1]  = '\0';
+        e->password[VB_PW_MAX_PASS - 1]  = '\0';
+        e->notes[VB_PW_MAX_NOTES - 1]    = '\0';
         entry_ptr += sizeof(PasswordEntry);
+        loaded++;
     }
+    /* A truncated file must not leave stale entries counted */
+    app->password_store->count = (int)loaded;
+    memset(cipher_buf, 0, cipher_len);
 
     free(cipher_buf);
     DBG_LOG("[Passwords] Successfully unlocked %d encrypted website credentials.\n", app->password_store->count);
@@ -527,19 +614,22 @@ BOOL passwords_save(VortexApp *app)
     EncryptedFileHeader hdr;
     memset(&hdr, 0, sizeof(hdr));
     memcpy(hdr.magic, VB_PW_MAGIC, 8);
-    generate_random_bytes(hdr.salt, 16);
-    generate_random_bytes(hdr.nonce, 12);
+    generate_random_bytes(hdr.salt, 16, payload, payload_len);
+    generate_random_bytes(hdr.nonce, 12, payload, payload_len);
     store32_be((uint8 *)&hdr.rounds, VB_PW_ROUNDS);
 
     /* Derive encryption key */
     const char *pw = app->password_store->master_password;
     if (pw[0] == '\0') pw = s_default_internal_pass;
 
-    uint8 key[32];
-    pbkdf2_sha256(pw, strlen(pw), hdr.salt, 16, VB_PW_ROUNDS, key);
+    uint8 master[32], key[32], mac_key[32];
+    pbkdf2_sha256(pw, strlen(pw), hdr.salt, 16, VB_PW_ROUNDS, master);
+    derive_subkeys(master, key, mac_key);
+    memset(master, 0, sizeof(master));
 
     /* Encrypt payload using ChaCha20 */
     chacha20_crypt(key, hdr.nonce, 1, payload, payload_len);
+    memset(key, 0, sizeof(key));
 
     /* Calculate HMAC-SHA256 */
     uint8 *hmac_data = (uint8 *)malloc(16 + 12 + payload_len);
@@ -550,35 +640,51 @@ BOOL passwords_save(VortexApp *app)
     memcpy(hmac_data, hdr.salt, 16);
     memcpy(hmac_data + 16, hdr.nonce, 12);
     memcpy(hmac_data + 28, payload, payload_len);
-    hmac_sha256(key, 32, hmac_data, 16 + 12 + payload_len, hdr.hmac);
+    hmac_sha256(mac_key, 32, hmac_data, 16 + 12 + payload_len, hdr.hmac);
+    memset(mac_key, 0, sizeof(mac_key));
     free(hmac_data);
 
-    /* Write to disk (ENVARC: and ENV:) */
+    /* Write to disk (ENVARC: and ENV:) atomically: write a temp file, verify, then rename over
+     * the old vault, so a crash or full disk while saving never destroys existing passwords. */
     const char *paths[] = { VB_PW_PATH_ENVARC, VB_PW_PATH_ENV };
+    const char *dirs[]  = { "ENVARC:VortexRemoteBrowser", "ENV:VortexRemoteBrowser" };
     BOOL any_saved = FALSE;
 
     for (int p = 0; p < 2; p++) {
-        FILE *fp = fopen(paths[p], "wb");
+        char tmp_path[128];
+        snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", paths[p]);
+        FILE *fp = fopen(tmp_path, "wb");
         if (!fp) {
-            /* Try to create directory if ENVARC:VortexRemoteBrowser does not exist */
-            if (p == 0) {
-                IDOS->CreateDir("ENVARC:VortexRemoteBrowser");
-                fp = fopen(paths[p], "wb");
-            } else if (p == 1) {
-                IDOS->CreateDir("ENV:VortexRemoteBrowser");
-                fp = fopen(paths[p], "wb");
-            }
+            /* Create the drawer if VortexRemoteBrowser does not exist yet */
+            BPTR lock = IDOS->CreateDir(dirs[p]);
+            if (lock) IDOS->UnLock(lock);
+            fp = fopen(tmp_path, "wb");
         }
-        if (fp) {
-            fwrite(&hdr, 1, sizeof(hdr), fp);
-            fwrite(payload, 1, payload_len, fp);
-            fclose(fp);
+        if (!fp) continue;
+
+        BOOL ok = (fwrite(&hdr, 1, sizeof(hdr), fp) == sizeof(hdr)) &&
+                  (fwrite(payload, 1, payload_len, fp) == payload_len);
+        if (fclose(fp) != 0) ok = FALSE;
+        if (!ok) {
+            IDOS->Delete(tmp_path);
+            continue;
+        }
+        IDOS->Delete(paths[p]);
+        if (IDOS->Rename(tmp_path, paths[p])) {
             any_saved = TRUE;
+        } else {
+            DBG_LOG("[Passwords] Could not rename %s to %s\n", tmp_path, paths[p]);
         }
     }
 
     free(payload);
-    app->password_store->modified = FALSE;
+    if (any_saved) {
+        app->password_store->modified = FALSE;
+    }
+    if (!app->password_store->has_custom_master) {
+        /* Without a master password the vault is only obfuscated with a built-in key. */
+        DBG_LOG("[Passwords] WARNING: no master password set - passwords.enc is not really protected.\n");
+    }
     DBG_LOG("[Passwords] Saved %d encrypted passwords to storage.\n", app->password_store->count);
     return any_saved;
 }
@@ -646,48 +752,79 @@ BOOL passwords_remove(VortexApp *app, int index)
     return TRUE;
 }
 
-static const char *vb_strcasestr(const char *haystack, const char *needle)
+/* Extracts the lowercase host from a URL or bare domain ("https://user@www.Example.com:8080/x" ->
+ * "example.com"). A leading "www." is dropped so entries saved with or without it still match. */
+static void pw_extract_host(const char *in, char *out, size_t cap)
 {
-    if (!haystack || !needle) return NULL;
-    if (!*needle) return haystack;
-    size_t nlen = strlen(needle);
-    for (; *haystack; haystack++) {
-        if (strncasecmp(haystack, needle, nlen) == 0) {
-            return haystack;
-        }
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    if (!in) return;
+
+    const char *p = strstr(in, "://");
+    p = p ? p + 3 : in;
+
+    /* Skip optional userinfo ("user:pass@") that appears before the first path separator */
+    const char *sep = strpbrk(p, "/?#");
+    const char *last_at = NULL;
+    for (const char *q = p; *q && (!sep || q < sep); q++) {
+        if (*q == '@') last_at = q;
     }
-    return NULL;
+    if (last_at) p = last_at + 1;
+
+    if (strncasecmp(p, "www.", 4) == 0) p += 4;
+
+    size_t j = 0;
+    while (*p && *p != '/' && *p != '?' && *p != '#' && *p != ':' && j + 1 < cap) {
+        char c = *p++;
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        out[j++] = c;
+    }
+    /* Ignore a trailing dot of a fully-qualified host name */
+    if (j > 0 && out[j - 1] == '.') j--;
+    out[j] = '\0';
+}
+
+/* TRUE if page_host is saved_host itself or a subdomain of it ("login.example.com" matches a
+ * saved "example.com"). Plain substring matching is NOT used: it let "evil.test/?example.com"
+ * or "notexample.com" receive the credentials of "example.com". */
+static BOOL pw_host_matches(const char *page_host, const char *saved_host)
+{
+    size_t pl = strlen(page_host);
+    size_t sl = strlen(saved_host);
+    if (pl == 0 || sl == 0) return FALSE;
+    if (pl == sl) return (strcmp(page_host, saved_host) == 0) ? TRUE : FALSE;
+    if (pl > sl && page_host[pl - sl - 1] == '.' && strcmp(page_host + pl - sl, saved_host) == 0) {
+        return TRUE;
+    }
+    return FALSE;
 }
 
 const PasswordEntry *passwords_find_by_domain(VortexApp *app, const char *domain)
 {
     if (!app || !app->password_store || !domain || domain[0] == '\0') return NULL;
 
-    /* Extract clean host from URL (strip http://, https://, www., path, port) */
-    char clean_host[256];
-    const char *p = domain;
-    if (strncmp(p, "http://", 7) == 0) p += 7;
-    else if (strncmp(p, "https://", 8) == 0) p += 8;
-    if (strncmp(p, "www.", 4) == 0) p += 4;
-    strncpy(clean_host, p, sizeof(clean_host) - 1);
-    clean_host[sizeof(clean_host) - 1] = '\0';
-    char *slash = strchr(clean_host, '/');
-    if (slash) *slash = '\0';
-    char *colon = strchr(clean_host, ':');
-    if (colon) *colon = '\0';
+    char page_host[256];
+    pw_extract_host(domain, page_host, sizeof(page_host));
+    if (page_host[0] == '\0') return NULL;
 
+    /* Prefer an exact host match over a parent-domain match */
+    const PasswordEntry *parent_match = NULL;
     for (int i = 0; i < app->password_store->count; i++) {
         const char *entry_dom = app->password_store->entries[i].domain;
-        if (!entry_dom || entry_dom[0] == '\0') continue;
+        if (entry_dom[0] == '\0') continue;
 
-        if (vb_strcasestr(domain, entry_dom) != NULL ||
-            vb_strcasestr(entry_dom, domain) != NULL ||
-            (clean_host[0] != '\0' && (vb_strcasestr(clean_host, entry_dom) != NULL ||
-                                      vb_strcasestr(entry_dom, clean_host) != NULL))) {
+        char saved_host[VB_PW_MAX_DOMAIN];
+        pw_extract_host(entry_dom, saved_host, sizeof(saved_host));
+        if (saved_host[0] == '\0') continue;
+
+        if (strcmp(page_host, saved_host) == 0) {
             return &app->password_store->entries[i];
         }
+        if (!parent_match && pw_host_matches(page_host, saved_host)) {
+            parent_match = &app->password_store->entries[i];
+        }
     }
-    return NULL;
+    return parent_match;
 }
 
 BOOL passwords_add_or_update(VortexApp *app, const char *domain, const char *user, const char *pass, const char *notes)

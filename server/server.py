@@ -1487,6 +1487,25 @@ _ALLOW_FILE_URLS = os.environ.get("VORTEX_ALLOW_FILE_URLS", "").strip().lower() 
 _BLOCKED_CLIENT_URL_SCHEMES = ("file:", "chrome:", "chrome-extension:", "devtools:", "view-source:", "javascript:", "data:")
 
 
+def _chromium_security_flags(cdp_port: int) -> List[str]:
+    """DevTools origin allow-list and sandbox flags for the managed Chromium.
+
+    Previously --remote-allow-origins=* let any web origin talk to the DevTools port. Local
+    clients (Python websockets, Rustwright) send no Origin header and are unaffected. The
+    sandbox stays disabled by default (Docker/root and AppArmor-restricted user namespaces
+    cannot start it); VORTEX_CHROMIUM_SANDBOX=1 enables it on hosts that support it.
+    """
+    origins = os.environ.get("VORTEX_CDP_ALLOW_ORIGINS", "").strip() or (
+        f"http://127.0.0.1:{cdp_port},http://localhost:{cdp_port}"
+    )
+    flags = [f"--remote-allow-origins={origins}"]
+    want_sandbox = os.environ.get("VORTEX_CHROMIUM_SANDBOX", "").strip().lower() in ("1", "true", "yes")
+    is_root = hasattr(os, "getuid") and os.getuid() == 0
+    if not want_sandbox or is_root:
+        flags.append("--no-sandbox")
+    return flags
+
+
 def is_blocked_client_url(url: str) -> bool:
     """Returns True for URL schemes a (possibly unauthenticated) network client must not open.
 
@@ -2173,7 +2192,19 @@ try:
     elif _is_arm:
         _candidates = ["fast_pixconv_aarch64.so", "fast_pixconv.so"]
     else:
-        _candidates = ["fast_pixconv.so", "fast_pixconv_aarch64.so"]
+        _has_linux_avx2 = False
+        try:
+            with open("/proc/cpuinfo", "r", encoding="utf-8", errors="ignore") as _cf:
+                for _line in _cf:
+                    if _line.startswith("flags"):
+                        _flags = _line.split()
+                        _has_linux_avx2 = "avx2" in _flags and "fma" in _flags
+                        break
+        except Exception:
+            _has_linux_avx2 = False
+        # fast_pixconv_avx2.so is built next to the SSE4.1 baseline (e.g. in the Docker image);
+        # the AVX2 code paths are compile-time only, so the baseline build never uses them.
+        _candidates = (["fast_pixconv_avx2.so"] if _has_linux_avx2 else []) + ["fast_pixconv.so", "fast_pixconv_aarch64.so"]
     _loaded_path = None
     for _so_name in _candidates:
         _candidate_path = os.path.join(_base_dir, _so_name)
@@ -4880,7 +4911,8 @@ class AmigaClientSession:
         self._total_h264_frames: int = 0
 
         self.write_lock = asyncio.Lock()
-        self.client_paused: bool = False
+        self.client_paused: bool = False        # @PAUSE: modal dialog on the Amiga, no frames and no audio
+        self.client_video_paused: bool = False  # @PAUSE_VIDEO: window iconified, audio keeps playing
         self.running = True
         self.force_frame_event = asyncio.Event()
         self.force_full_frame = True
@@ -10211,7 +10243,7 @@ class AmigaClientSession:
             # The Amiga client is blocked in a modal requester (upload/download/password dialog) or
             # iconified and is not reading the socket. Keep streaming and the TCP buffer fills up,
             # drain() times out after 10 s and the whole session is dropped.
-            if self.client_paused or self.pending_uploads:
+            if self.client_paused or self.client_video_paused or self.pending_uploads:
                 await asyncio.sleep(0.05)
                 continue
 
@@ -12233,10 +12265,16 @@ class AmigaClientSession:
             logger.info("Client paused streaming (modal dialog / iconified)")
             return
 
-        if cmd.upper() == "@RESUME":
-            if self.client_paused:
+        if cmd.upper() == "@PAUSE_VIDEO":
+            self.client_video_paused = True
+            logger.info("Client paused video frames (iconified)")
+            return
+
+        if cmd.upper() in ("@RESUME", "@RESUME_VIDEO"):
+            if cmd.upper() == "@RESUME":
                 self.client_paused = False
-                logger.info("Client resumed streaming")
+            self.client_video_paused = False
+            logger.info("Client resumed streaming (%s)", cmd.upper())
             self.force_full_frame = True
             self._trigger_full_refresh(True)
             return
@@ -14758,8 +14796,7 @@ async def run_server(args: argparse.Namespace) -> None:
         launch_args = _merge_chromium_feature_flags(ozone_flags + [
             f"--lang={server_locale}",
             f"--remote-debugging-port={cdp_port}",
-            "--remote-allow-origins=*",
-            "--no-sandbox",
+            *_chromium_security_flags(cdp_port),
             "--disable-dev-shm-usage",
             "--disable-crash-reporter",
             "--disable-breakpad",
@@ -14985,8 +15022,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 fallback_args = _merge_chromium_feature_flags([
                     f"--lang={server_locale}",
                     f"--remote-debugging-port={cdp_port}",
-                    "--remote-allow-origins=*",
-                    "--no-sandbox",
+                    *_chromium_security_flags(cdp_port),
                     "--disable-dev-shm-usage",
                     "--disable-crash-reporter",
                     "--disable-breakpad",

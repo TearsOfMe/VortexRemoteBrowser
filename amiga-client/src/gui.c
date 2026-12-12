@@ -987,8 +987,8 @@ void gui_draw_dark_titlebar(VortexApp *app)
             while (tlen > 4 && IGraphics->TextLength(rp, title_buf, tlen) > avail_txt_w - 16) {
                 tlen--;
             }
-            title_buf[tlen] = '\0';
-            strcat(title_buf, "...");
+            if (tlen > sizeof(title_buf) - 4) tlen = sizeof(title_buf) - 4;
+            memcpy(title_buf + tlen, "...", 4); /* bounded: room for "..." + NUL is guaranteed */
         }
 
         IGraphics->SetDrMd(rp, JAM1);

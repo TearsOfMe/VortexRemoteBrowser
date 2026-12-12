@@ -98,7 +98,7 @@ docker compose -f docker-compose.macos.yml up -d
   * Nutzt automatisch **AVX2 / FMA / SSE4.1** auf x86_64 bzw. **ARM NEON** auf 64-Bit ARM
   * Extrem verlustarme 2D Dirty-Rect Erkennung mit Turbokompression (LZ4 & TurboJPEG)
 * **Audio-Streaming**:
-  * Kristallklares Stereo-Audio (44.1 kHz 16-Bit) über PipeWire / PulseAudio auf Port **9757**
+  * Kristallklares Stereo-Audio (44.1 kHz 16-Bit) über PipeWire / PulseAudio (über dieselbe Verbindung wie das Bild)
 * **Werbeblocker & Media-Optimierung**:
   * Integriertes uBlock Origin & h264ify Erweiterungen
   * DarkReader für automatischen Dark Mode
@@ -204,7 +204,7 @@ docker compose -f docker-compose.macos.yml up -d
   * Utilizes AVX2, SSE4.1, and ARMv8 NEON
   * 2D dirty-rectangle detection and fast LZ4 / TurboJPEG compression
 * **Low-Latency Audio Streaming**:
-  * 16-bit 44.1 kHz stereo audio via PulseAudio/PipeWire streamed on port **9757**
+  * 16-bit 44.1 kHz stereo audio via PulseAudio/PipeWire streamed over the main connection
 * **Integrated Ad-Blocking & Content Enhancements**:
   * Built-in uBlock Origin & h264ify extensions
   * DarkReader dark mode engine

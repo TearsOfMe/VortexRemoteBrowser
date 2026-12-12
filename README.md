@@ -32,7 +32,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 * **Arbeitsspeicher:** Mindestens **256 MB RAM** (**512 MB+ RAM** für HD-Streams empfohlen).
 * **Grafik:** RTG-Grafikkarte (`Picasso96`) mit **24/32-Bit TrueColor** (`Radeon HD` oder `Radeon RX` empfohlen für GPU-Scaling via `CompositeTags()`).
 * **Hardware-Videodekodierung (optional):** **`va.library`** (aus *Enhancer Software*) für Hardware-H.264-Dekodierung auf Radeon HD/RX (`UVD`/`VCN`). Ohne `va.library` schaltet der Client automatisch auf den schnellen YUV420p/LZ4-Pfad um.
-* **Netzwerk:** Konfiguriertes **Roadshow TCP/IP** (`bsdsocket.library` v4+), LAN (100 Mbit/Gigabit empfohlen) mit Verbindung zum Server (TCP-Port **7788** für Video/Steuerung, **9757** für Audio).
+* **Netzwerk:** Konfiguriertes **Roadshow TCP/IP** (`bsdsocket.library` v4+), LAN (100 Mbit/Gigabit empfohlen) mit Verbindung zum Server (TCP-Port **7788** für Video, Steuerung und Audio; **9757** ist ein optionaler zweiter Port für dasselbe Protokoll).
 * **Audio:** Konfiguriertes **AHI** (`ahi.device`, Unit 0) für synchrone 16-Bit-Stereo-Ausgabe.
 * **System-Bibliotheken:** Standard AmigaOS 4.1 ReAction-Klassen (`window.class`, `layout.gadget`, `clicktab.gadget`, `listbrowser.gadget`, `chooser.gadget`, `popupmenu.class`, `locale.library`, `icon.library`); optional `codesets.library` (v5/6) für erweiterte Zeichensatzkonvertierung. Alle Codecs (`libavcodec`, `liblz4`, `libjpeg`) sind statisch einkompiliert – keine externen `.so`-Bibliotheken nötig.
 
@@ -74,13 +74,15 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
    - Saubere Umlaut- und Zeichensatz-Behandlung für Dateinamen.
 
 5. **Passwort-Manager:**
-   - Integrierter Passwort-Tresor (`Amiga+K`) mit starker Blowfish-CBC- und SHA-256-Verschlüsselung.
+   - Integrierter Passwort-Tresor (`Amiga+K`), verschlüsselt mit ChaCha20 und HMAC-SHA256 (Schlüssel per PBKDF2-SHA256 aus dem Master-Passwort).
+   - **Wichtig:** Ohne eigenes Master-Passwort wird nur mit einem im Programm eingebauten Schlüssel verschlüsselt. Das ist lediglich eine Verschleierung; für echten Schutz ein Master-Passwort setzen.
+   - Zugangsdaten werden nur auf exakt derselben Domain bzw. deren Subdomains eingefüllt, und nur in Frames gleicher Herkunft (keine fremden Iframes).
    - Benutzername und Passwort per Knopfdruck ins Amiga-Clipboard kopieren.
    - Speicherort in `ENVARC:VortexRemoteBrowser/passwords.enc`.
    - **Twitch-Unterstützung:** Session-Token-Login (`twitch_token.txt`), um Bot-Schranken auf dem Amiga zu umgehen.
 
 6. **Audio-Streaming:**
-   - Synchroner 16-Bit Stereo-Audiostream über separaten Port 9757 direkt an AmigaOS 4 AHI (`ahi.device`).
+   - Synchroner 16-Bit Stereo-Audiostream (über dieselbe Verbindung) direkt an AmigaOS 4 AHI (`ahi.device`).
 
 ---
 
@@ -97,12 +99,24 @@ Um die ToolTypes zu bearbeiten:
 | :--- | :--- | :--- |
 | `SERVER=<IP/Host>` | `(SERVER=192.168.178.2)` | IP-Adresse oder Rechnername des Rendering-Servers. |
 | `PORT=<Port>` | `(PORT=7788)` | TCP-Port des Rendering-Servers (Standard: `7788`). |
+| `AUTHTOKEN=<Token>` | `(AUTHTOKEN=geheim)` | Gemeinsames Geheimnis, wenn der Server mit `--auth-token` / `VORTEX_AUTH_TOKEN` läuft (auch als `auth_token=` in der Prefs-Datei oder `ENV:VortexRemoteBrowser/auth_token`). |
 | `URL=<URL>` | `(URL=https://www.amiga-news.de)` | Startseite beim Starten über das Icon. |
 | `STREAMMODE=<Modus>` | `(STREAMMODE=AUTO)` | Streaming-System: `AUTO`, `H264` oder `LZ4` / `DIRTYRECT`. |
 | `BITRATE=<kbps>` | `(BITRATE=8000)` | Video-Bitrate für H.264 in kbps (`1000` bis `10000`). |
 | `FPS=<Zahl>` | `(FPS=25)` | Ziel-Bildwiederholrate (`15`, `25`, `30`, `50`, `60`). |
 | `DARKMODE=<0\|1>` | `(DARKMODE=0)` | Dunkles Erscheinungsbild beim Start erzwingen (`1`=Dark, `0`=Hell). |
 | `DOWNLOADDIR=<Pfad>` | `(DOWNLOADDIR=RAM:)` | Standard-Download-Verzeichnis. |
+
+---
+
+### Sicherheit im Netzwerk
+
+Der Server lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0`). Ohne Token kann jedes Gerät im LAN den Browser samt eingeloggter Sitzungen steuern. Empfohlen:
+
+* Server mit `--auth-token <geheim>` bzw. `VORTEX_AUTH_TOKEN=<geheim>` starten und denselben Wert im Amiga-Client als ToolType `AUTHTOKEN=` setzen. Ohne Token verhält sich alles wie bisher (alte Clients funktionieren weiter).
+* Die Ports 7788, 9757 und 7779 niemals per Portweiterleitung ins Internet freigeben; bei Bedarf mit `--host <LAN-IP>` an eine bestimmte Schnittstelle binden.
+* `file://`-URLs sind für Clients gesperrt (nur die eingebaute Startseite ist erlaubt). Für vertrauenswürdige Einzelplatz-Setups lässt sich das mit `VORTEX_ALLOW_FILE_URLS=1` wieder erlauben.
+* Chromium läuft standardmäßig ohne Sandbox (Docker/root). Auf Hosts mit funktionierender Sandbox als normaler Benutzer: `VORTEX_CHROMIUM_SANDBOX=1`.
 
 ---
 
@@ -196,7 +210,7 @@ VortexRemoteBrowser 1.1 renders modern websites via headless Chromium (Playwrigh
 * **Memory:** Minimum **256 MB RAM** (**512 MB+ RAM** recommended for HD streams).
 * **Graphics:** RTG graphics card (`Picasso96`) with **24/32-bit TrueColor** (**Radeon HD** or **Radeon RX** recommended for hardware scaling via `CompositeTags()`).
 * **Hardware Video Decoding (optional):** **`va.library`** (*Enhancer Software*) for hardware H.264 decoding on Radeon HD/RX (`UVD`/`VCN`). Without `va.library`, the client automatically uses the fast YUV420p/LZ4 path.
-* **Network:** Configured **Roadshow TCP/IP** (`bsdsocket.library` v4+), Ethernet LAN recommended, reachable on TCP ports **7788** (Video/Control) and **9757** (Audio).
+* **Network:** Configured **Roadshow TCP/IP** (`bsdsocket.library` v4+), Ethernet LAN recommended, reachable on TCP port **7788** (video, control and audio; **9757** is an optional second port for the same protocol).
 * **Audio:** Configured **AHI** (`ahi.device`, Unit 0) for synchronized 16-bit stereo audio.
 * **System Libraries:** Standard AmigaOS 4.1 ReAction classes (`window.class`, `layout.gadget`, `clicktab.gadget`, `listbrowser.gadget`, `chooser.gadget`, `popupmenu.class`, `locale.library`, `icon.library`); optional `codesets.library` (v5/6) for extended charset conversion. All codecs (`libavcodec`, `liblz4`, `libjpeg`) are statically linked — no external `.so` files required.
 
@@ -238,13 +252,15 @@ VortexRemoteBrowser 1.1 renders modern websites via headless Chromium (Playwrigh
    - Proper character set / umlaut conversion for filenames.
 
 5. **Password Manager:**
-   - Secure credential vault (`Amiga+K`) with Blowfish-CBC and SHA-256 encryption.
+   - Credential vault (`Amiga+K`) encrypted with ChaCha20 + HMAC-SHA256 (key derived via PBKDF2-SHA256 from the master password).
+   - **Important:** without a custom master password the vault only uses a key built into the program, which is obfuscation, not protection. Set a master password.
+   - Credentials are filled only on the exact saved domain or its subdomains, and only into same-origin frames.
    - Copy username and password to Amiga clipboard.
    - Saved securely in `ENVARC:VortexRemoteBrowser/passwords.enc`.
    - **Twitch Support:** Login token import (`twitch_token.txt`) to bypass bot verification challenges.
 
 6. **Audio Streaming:**
-   - Low-latency 16-bit 44.1 kHz stereo audio streamed via dedicated port 9757 directly to AmigaOS 4 AHI (`ahi.device`).
+   - Low-latency 16-bit 44.1 kHz stereo audio streamed over the same connection directly to AmigaOS 4 AHI (`ahi.device`).
 
 ---
 
@@ -260,12 +276,24 @@ VortexRemoteBrowser supports configuration via standard AmigaOS 4 **ToolTypes** 
 | :--- | :--- | :--- |
 | `SERVER=<IP/Host>` | `(SERVER=192.168.178.2)` | Server IP address or hostname. |
 | `PORT=<Port>` | `(PORT=7788)` | Server TCP port (default: `7788`). |
+| `AUTHTOKEN=<token>` | `(AUTHTOKEN=secret)` | Shared secret when the server runs with `--auth-token` / `VORTEX_AUTH_TOKEN` (also `auth_token=` in the prefs file or `ENV:VortexRemoteBrowser/auth_token`). |
 | `URL=<URL>` | `(URL=https://www.amiga-news.de)` | Default homepage on startup. |
 | `STREAMMODE=<Mode>` | `(STREAMMODE=AUTO)` | Stream format: `AUTO`, `H264`, or `LZ4` / `DIRTYRECT`. |
 | `BITRATE=<kbps>` | `(BITRATE=8000)` | Video bitrate for H.264 in kbps (`1000` to `10000`). |
 | `FPS=<Number>` | `(FPS=25)` | Target frame rate (`15`, `25`, `30`, `50`, `60`). |
 | `DARKMODE=<0\|1>` | `(DARKMODE=0)` | Force dark appearance (`1`=Dark, `0`=Light). |
 | `DOWNLOADDIR=<Path>` | `(DOWNLOADDIR=RAM:)` | Default download path. |
+
+---
+
+### Network Security
+
+The server listens on all interfaces (`0.0.0.0`) by default. Without a token, any device on the LAN can control the browser including its logged-in sessions. Recommended:
+
+* Start the server with `--auth-token <secret>` / `VORTEX_AUTH_TOKEN=<secret>` and set the same value as ToolType `AUTHTOKEN=` in the Amiga client. Without a token everything behaves as before (old clients keep working).
+* Never forward ports 7788, 9757 or 7779 to the internet; bind to one interface with `--host <LAN IP>` if needed.
+* `file://` URLs are blocked for clients (only the built-in start page is allowed). Re-enable for trusted single-user setups with `VORTEX_ALLOW_FILE_URLS=1`.
+* Chromium runs without its sandbox by default (Docker/root). On hosts where the sandbox works for a normal user, set `VORTEX_CHROMIUM_SANDBOX=1`.
 
 ---
 

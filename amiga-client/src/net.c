@@ -221,6 +221,16 @@ BOOL net_connect(VortexApp *app, const char *host, uint16_t port)
 
     app->sock_fd              = sock;
     app->connected            = TRUE;
+
+    /* Optional shared-secret handshake: must be the very first packet on the connection */
+    if (app->prefs.auth_token[0] != '\0') {
+        char auth_cmd[80];
+        snprintf(auth_cmd, sizeof(auth_cmd), "@AUTH:%s", app->prefs.auth_token);
+        if (!net_send_input(app, INPUT_GOTO_URL, 0, 0, 0, 0, auth_cmd)) {
+            app_set_status("Verbindung zu %s:%u fehlgeschlagen!", app->server_host, (unsigned)app->server_port);
+            return FALSE;
+        }
+    }
     app->renderer.reported_w  = 0;
     app->renderer.reported_h  = 0;
     app->renderer.format_sent = FALSE;
@@ -238,6 +248,8 @@ BOOL net_connect(VortexApp *app, const char *host, uint16_t port)
     return TRUE;
 }
 
+static int s_pause_depth;
+
 void net_disconnect(VortexApp *app)
 {
     if (app->sock_fd >= 0 && ISocket) {
@@ -247,6 +259,7 @@ void net_disconnect(VortexApp *app)
     app->connected = FALSE;
     s_rx_pos       = 0;
     s_rx_len       = 0;
+    s_pause_depth  = 0; /* a new connection starts unpaused on the server */
 }
 
 static const char *format_nav_url_title(const char *raw_url, const char *raw_title, char *clean_title, size_t clean_title_cap)
@@ -574,24 +587,34 @@ BOOL net_handle_incoming(VortexApp *app)
                 return FALSE;
             }
             uint32_t tlen = VB_BE32(clip_hdr.text_len);
-            if (tlen > 0 && tlen <= 1024 * 1024) { /* up to 1MB text */
+            if (tlen > 1024 * 1024) {
+                /* Payload cannot be skipped safely; continuing would desync the stream */
+                net_disconnect(app);
+                return FALSE;
+            }
+            if (tlen > 0) { /* up to 1MB text */
                 char *clip_buf = (char *)malloc(tlen + 1);
-                if (clip_buf) {
-                    if (recv_exact(app->sock_fd, clip_buf, tlen)) {
-                        clip_buf[tlen] = '\0';
-                        char *local_buf = (char *)malloc(tlen + 1);
-                        if (local_buf) {
-                            vb_utf8_to_local(clip_buf, local_buf, tlen + 1);
-                            clipboard_write_text(local_buf);
-                            app_set_status("Text in Zwischenablage kopiert (%u Zeichen)", (unsigned)strlen(local_buf));
-                            free(local_buf);
-                        } else {
-                            clipboard_write_text(clip_buf);
-                            app_set_status("Text in Zwischenablage kopiert (%u Zeichen)", (unsigned)tlen);
-                        }
-                    }
-                    free(clip_buf);
+                if (!clip_buf) {
+                    net_disconnect(app);
+                    return FALSE;
                 }
+                if (!recv_exact(app->sock_fd, clip_buf, tlen)) {
+                    free(clip_buf);
+                    net_disconnect(app);
+                    return FALSE;
+                }
+                clip_buf[tlen] = '\0';
+                char *local_buf = (char *)malloc(tlen + 1);
+                if (local_buf) {
+                    vb_utf8_to_local(clip_buf, local_buf, tlen + 1);
+                    clipboard_write_text(local_buf);
+                    app_set_status("Text in Zwischenablage kopiert (%u Zeichen)", (unsigned)strlen(local_buf));
+                    free(local_buf);
+                } else {
+                    clipboard_write_text(clip_buf);
+                    app_set_status("Text in Zwischenablage kopiert (%u Zeichen)", (unsigned)tlen);
+                }
+                free(clip_buf);
             }
             break;
         }
@@ -629,6 +652,7 @@ BOOL net_handle_incoming(VortexApp *app)
             BOOL chosen = FALSE;
 
             if (IAsl) {
+                net_pause_stream(app);
                 const char *init_drawer = (app->prefs.download_dir[0] != '\0') ? app->prefs.download_dir : "RAM:";
                 struct FileRequester *freq = (struct FileRequester *)IAsl->AllocAslRequestTags(
                     ASL_FileRequest,
@@ -653,6 +677,7 @@ BOOL net_handle_incoming(VortexApp *app)
                     }
                     IAsl->FreeAslRequest(freq);
                 }
+                net_resume_stream(app);
             }
 
             IIntuition->CurrentTime(&s_last_upload_secs, &s_last_upload_micros);
@@ -670,6 +695,15 @@ BOOL net_handle_incoming(VortexApp *app)
                 app_set_status("%s", GetVString(MSG_NET_UPLOAD_CANCELLED));
             } else {
                 BPTR fh = IDOS->Open(chosen_path, MODE_OLDFILE);
+                if (fh) {
+                    /* The protocol carries a 32-bit size: reject files it cannot describe */
+                    int64 fs_check = IDOS->GetFileSize(fh);
+                    if (fs_check < 0 || fs_check > (int64)0xFFFFFFFFLL) {
+                        DBG_LOG("[Upload] '%s' too large or size unknown\n", chosen_path);
+                        IDOS->Close(fh);
+                        fh = ZERO;
+                    }
+                }
                 if (!fh) {
                     DBG_LOG("[Upload] Could not open '%s' for reading!\n", chosen_path);
                     uint8_t resp_buf[1 + sizeof(MsgUploadResponse)];
@@ -770,7 +804,9 @@ BOOL net_handle_incoming(VortexApp *app)
                         (STRPTR)GetVString(MSG_NET_SAVE_PW_BTNS)
                     };
                     struct Window *target_win = app->win;
+                    net_pause_stream(app);
                     LONG res = IIntuition->EasyRequest(target_win, &es, NULL, pw_save.url, pw_save.username);
+                    net_resume_stream(app);
                     if (res == 1) {
                         if (passwords_add_or_update(app, pw_save.url, pw_save.username, pw_save.password, NULL)) {
                             app_set_status(GetVString(MSG_NET_PW_SAVED), pw_save.username);
@@ -782,8 +818,12 @@ BOOL net_handle_incoming(VortexApp *app)
         }
 
         default:
-            DBG_LOG("[Net] Unknown msg_type=0x%02x\n", (unsigned)msg_type);
-            break;
+            /* No generic length field: an unknown message cannot be skipped, so the rest of the
+             * stream would be parsed from the wrong offset. Drop the connection instead. */
+            DBG_LOG("[Net] Unknown msg_type=0x%02x - disconnecting\n", (unsigned)msg_type);
+            net_disconnect(app);
+            app_set_status("Verbindung getrennt (unbekanntes Paket 0x%02x).", (unsigned)msg_type);
+            return FALSE;
     }
 
     return TRUE;
@@ -981,4 +1021,21 @@ BOOL net_send_download_response(VortexApp *app, uint32_t download_id, uint8_t ac
     resp->accepted    = accepted;
 
     return send_all(app->sock_fd, buf, sizeof(buf));
+}
+
+
+void net_pause_stream(VortexApp *app)
+{
+    if (!app) return;
+    if (s_pause_depth++ == 0 && app->connected && app->sock_fd >= 0) {
+        net_send_input(app, INPUT_GOTO_URL, 0, 0, 0, 0, "@PAUSE");
+    }
+}
+
+void net_resume_stream(VortexApp *app)
+{
+    if (!app || s_pause_depth == 0) return;
+    if (--s_pause_depth == 0 && app->connected && app->sock_fd >= 0) {
+        net_send_input(app, INPUT_GOTO_URL, 0, 0, 0, 0, "@RESUME");
+    }
 }
