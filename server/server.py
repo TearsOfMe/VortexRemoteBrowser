@@ -4098,6 +4098,8 @@ def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
                 _YTDLP_HAS_JS_RUNTIMES = False
         if _YTDLP_HAS_JS_RUNTIMES:
             extra_flags = ["--js-runtimes", js_runtime_spec]
+            if "--remote-components" in (res.stdout or "") if "res" in locals() else False:
+                extra_flags.extend(["--remote-components", "ejs:github"])
     return ytdlp_cmd, extra_flags, env
 
 
@@ -4295,56 +4297,67 @@ class _ExtCachedStream:
 
             ytdlp_cmd, js_flags, env = _resolve_ytdlp_cmd_and_env()
             cookie_args = ["--cookies", self.cookie_path] if (self.has_cookies and os.path.isfile(self.cookie_path)) else []
+            is_youtube = ("youtube.com" in url_low or "youtu.be" in url_low)
+            yt_fallback_client_args = ["--extractor-args", "youtube:player_client=android_vr,tv_embedded,ios,web"] if is_youtube else []
 
             # Stage 1: Single-connection progressive MP4 via yt-dlp (respects YouTube JS challenges,
             # mandatory site sleep, cookies, and `&range=` chunking — zero 403/429 errors!)
             if ".m3u8" not in url_low:
-                mp4_cmd = [
-                    *ytdlp_cmd,
-                    "--no-playlist",
-                    "--no-part",
-                    "--no-continue",
-                    "--newline",
-                    *js_flags,
-                    *cookie_args,
-                    "-f", "best[ext=mp4][height<=720][vcodec^=avc1][acodec!=none]/18/best[ext=mp4][acodec!=none]/best[height<=720][acodec!=none]/best",
-                    "-o", self.file_path,
-                    self.source_url,
-                ]
-                proc = await asyncio.create_subprocess_exec(
-                    *mp4_cmd,
-                    env=env,
-                    stdin=asyncio.subprocess.DEVNULL,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.PIPE,
-                    creationflags=_SUBPROC_NO_WINDOW,
-                )
-                self._procs.append(proc)
-                stderr_bytes = b""
-                while proc.returncode is None and not self._closed:
-                    if self.total_size is None and self.current_disk_bytes() >= 64:
-                        tot, mdat_off = _parse_mp4_faststart_info(self.file_path)
-                        if tot is not None and tot > 0:
-                            self.total_size = tot
-                            self.mdat_offset = mdat_off
-                    try:
-                        await asyncio.wait_for(proc.wait(), timeout=0.1)
-                    except asyncio.TimeoutError:
-                        pass
-                if proc.stderr is not None:
-                    try:
-                        stderr_bytes = await proc.stderr.read()
-                    except Exception:
-                        pass
-                if not self._closed and proc.returncode == 0 and self.current_disk_bytes() > 0:
-                    self.total_size = self.current_disk_bytes()
-                    self.done = True
-                    logger.info("External video cache [%s] completed progressive MP4 (%d bytes)", self.sid, self.total_size)
-                    return
-                err_txt = stderr_bytes.decode("utf-8", errors="replace").strip()
-                if err_txt:
-                    logger.info("yt-dlp progressive MP4 stage notice [%s]: %s", self.sid, err_txt.splitlines()[-1][:200])
-                    self.error_msg = err_txt.splitlines()[-1][:200]
+                stage1_attempts = [(cookie_args, [])]
+                if is_youtube:
+                    # YouTube 2026 often hides all formats from cookie-authenticated 'web' client
+                    # without a PO token; retrying cookieless with android_vr/tv_embedded resolves it.
+                    stage1_attempts.append(([], yt_fallback_client_args))
+                for att_cookies, att_extra in stage1_attempts:
+                    if self._closed:
+                        return
+                    mp4_cmd = [
+                        *ytdlp_cmd,
+                        "--no-playlist",
+                        "--no-part",
+                        "--no-continue",
+                        "--newline",
+                        *js_flags,
+                        *att_cookies,
+                        *att_extra,
+                        "-f", "best[ext=mp4][height<=720][vcodec^=avc1][acodec!=none]/18/best[ext=mp4][acodec!=none]/best[height<=720][acodec!=none]/best",
+                        "-o", self.file_path,
+                        self.source_url,
+                    ]
+                    proc = await asyncio.create_subprocess_exec(
+                        *mp4_cmd,
+                        env=env,
+                        stdin=asyncio.subprocess.DEVNULL,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.PIPE,
+                        creationflags=_SUBPROC_NO_WINDOW,
+                    )
+                    self._procs.append(proc)
+                    stderr_bytes = b""
+                    while proc.returncode is None and not self._closed:
+                        if self.total_size is None and self.current_disk_bytes() >= 64:
+                            tot, mdat_off = _parse_mp4_faststart_info(self.file_path)
+                            if tot is not None and tot > 0:
+                                self.total_size = tot
+                                self.mdat_offset = mdat_off
+                        try:
+                            await asyncio.wait_for(proc.wait(), timeout=0.1)
+                        except asyncio.TimeoutError:
+                            pass
+                    if proc.stderr is not None:
+                        try:
+                            stderr_bytes = await proc.stderr.read()
+                        except Exception:
+                            pass
+                    if not self._closed and proc.returncode == 0 and self.current_disk_bytes() > 0:
+                        self.total_size = self.current_disk_bytes()
+                        self.done = True
+                        logger.info("External video cache [%s] completed progressive MP4 (%d bytes)", self.sid, self.total_size)
+                        return
+                    err_txt = stderr_bytes.decode("utf-8", errors="replace").strip()
+                    if err_txt:
+                        logger.info("yt-dlp progressive MP4 stage notice [%s]: %s", self.sid, err_txt.splitlines()[-1][:200])
+                        self.error_msg = err_txt.splitlines()[-1][:200]
 
             if self._closed:
                 return
@@ -4353,54 +4366,61 @@ class _ExtCachedStream:
             # Merge bestvideo+bestaudio directly into local MP4 using ffmpeg (yt-dlp cannot pipe merged DASH to stdout).
             ffmpeg_bin = shutil.which("ffmpeg")
             if ".m3u8" not in url_low and ffmpeg_bin:
-                try:
-                    if os.path.exists(self.file_path):
-                        os.remove(self.file_path)
-                except Exception:
-                    pass
-                self.ext = "mp4"
-                self.content_type = "video/mp4"
-                self.total_size = None
-                self.file_path = os.path.join(self.cache_dir, "stream.mp4")
-                dash_cmd = [
-                    *ytdlp_cmd,
-                    "--no-playlist",
-                    "--no-part",
-                    "--no-continue",
-                    "--newline",
-                    "--merge-output-format", "mp4",
-                    "--postprocessor-args", "Merger+ffmpeg_o:-movflags +faststart",
-                    *js_flags,
-                    *cookie_args,
-                    "-f", "bestvideo[height<=720][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=720][vcodec^=avc1]+bestaudio/bestvideo[height<=720]+bestaudio/bestvideo+bestaudio/best",
-                    "-o", self.file_path,
-                    self.source_url,
-                ]
-                d_proc = await asyncio.create_subprocess_exec(
-                    *dash_cmd,
-                    env=env,
-                    stdin=asyncio.subprocess.DEVNULL,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.PIPE,
-                    creationflags=_SUBPROC_NO_WINDOW,
-                )
-                self._procs.append(d_proc)
-                d_err = b""
-                if d_proc.stderr is not None:
+                stage1b_attempts = [([], yt_fallback_client_args)] if is_youtube else [(cookie_args, [])]
+                if is_youtube and cookie_args:
+                    stage1b_attempts.append((cookie_args, []))
+                for att_cookies, att_extra in stage1b_attempts:
+                    if self._closed:
+                        return
                     try:
-                        d_err = await d_proc.stderr.read()
+                        if os.path.exists(self.file_path):
+                            os.remove(self.file_path)
                     except Exception:
                         pass
-                await d_proc.wait()
-                if not self._closed and d_proc.returncode == 0 and self.current_disk_bytes() > 0:
-                    self.total_size = self.current_disk_bytes()
-                    self.done = True
-                    logger.info("External video cache [%s] completed DASH-merged MP4 (%d bytes)", self.sid, self.total_size)
-                    return
-                d_err_txt = d_err.decode("utf-8", errors="replace").strip()
-                if d_err_txt:
-                    logger.info("yt-dlp DASH MP4 stage notice [%s]: %s", self.sid, d_err_txt.splitlines()[-1][:200])
-                    self.error_msg = d_err_txt.splitlines()[-1][:200]
+                    self.ext = "mp4"
+                    self.content_type = "video/mp4"
+                    self.total_size = None
+                    self.file_path = os.path.join(self.cache_dir, "stream.mp4")
+                    dash_cmd = [
+                        *ytdlp_cmd,
+                        "--no-playlist",
+                        "--no-part",
+                        "--no-continue",
+                        "--newline",
+                        "--merge-output-format", "mp4",
+                        "--postprocessor-args", "Merger+ffmpeg_o:-movflags +faststart",
+                        *js_flags,
+                        *att_cookies,
+                        *att_extra,
+                        "-f", "bestvideo[height<=720][vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[height<=720][vcodec^=avc1]+bestaudio/bestvideo[height<=720]+bestaudio/bestvideo+bestaudio/best",
+                        "-o", self.file_path,
+                        self.source_url,
+                    ]
+                    d_proc = await asyncio.create_subprocess_exec(
+                        *dash_cmd,
+                        env=env,
+                        stdin=asyncio.subprocess.DEVNULL,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.PIPE,
+                        creationflags=_SUBPROC_NO_WINDOW,
+                    )
+                    self._procs.append(d_proc)
+                    d_err = b""
+                    if d_proc.stderr is not None:
+                        try:
+                            d_err = await d_proc.stderr.read()
+                        except Exception:
+                            pass
+                    await d_proc.wait()
+                    if not self._closed and d_proc.returncode == 0 and self.current_disk_bytes() > 0:
+                        self.total_size = self.current_disk_bytes()
+                        self.done = True
+                        logger.info("External video cache [%s] completed DASH-merged MP4 (%d bytes)", self.sid, self.total_size)
+                        return
+                    d_err_txt = d_err.decode("utf-8", errors="replace").strip()
+                    if d_err_txt:
+                        logger.info("yt-dlp DASH MP4 stage notice [%s]: %s", self.sid, d_err_txt.splitlines()[-1][:200])
+                        self.error_msg = d_err_txt.splitlines()[-1][:200]
 
             if self._closed:
                 return
