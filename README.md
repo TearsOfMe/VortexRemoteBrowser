@@ -1,4 +1,4 @@
-# VortexRemoteBrowser 1.1 – High-Performance Headless Web Browser Streaming System
+# VortexRemoteBrowser 1.2 – High-Performance Headless Web Browser Streaming System
 **(Universeller Linux / Windows / macOS Server [AMD/Intel/NVIDIA/Apple Silicon/Raspberry Pi/Docker] $\rightarrow$ AmigaOS 4.1 PowerPC Client)**
 
 [English version below / Zur englischen Version wechseln](#english-version)
@@ -128,7 +128,7 @@ Der Server lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0`).
   # oder direkt: python server.py --no-rustwright
   ```
 * **GPU-Treiber-Freeze unter Linux:** Sollte der Browser bei bestimmten Grafiktreibern einfrieren, hilft ein Start mit `--disable-gpu`.
-* **Schwere Webseiten (z. B. `cnn.com`) / Docker-SHM:** Im Server 1.1 ist das V8-Heap-Limit auf 1536 MB (512 MB auf Low-Power/Pi) angehoben und eine automatische Tab-Crash-Wiederherstellung aktiv. Bei manuellem `docker run` immer `--shm-size=2g` übergeben.
+* **Schwere Webseiten (z. B. `cnn.com`) / Docker-SHM:** Im Server 1.2 ist das V8-Heap-Limit auf 1536 MB (512 MB auf Low-Power/Pi) angehoben und eine automatische Tab-Crash-Wiederherstellung aktiv. Bei manuellem `docker run` immer `--shm-size=2g` übergeben.
 
 ---
 
@@ -175,7 +175,7 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Client auf AmigaOS 4.1 starten
-1. Archiv `VortexRemoteBrowser-1.1-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.1-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
+1. Archiv `VortexRemoteBrowser-1.2-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
 2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-AltiVec` (für G4 / G5 / AmigaOne X1000).
 3. Server-IP eintragen (oder `Amiga+1` drücken) und auf **Verbinden** klicken.
 
@@ -185,7 +185,7 @@ docker compose -f docker-compose.macos.yml up -d
 <a name="english-version"></a>
 ## English Version
 
-VortexRemoteBrowser 1.1 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
+VortexRemoteBrowser 1.2 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
 
 ---
 
@@ -305,7 +305,7 @@ The server listens on all interfaces (`0.0.0.0`) by default. Without a token, an
   # or directly: python server.py --no-rustwright
   ```
 * **Linux GPU Driver Freeze:** If Chromium freezes on certain GPU drivers, try launching with `--disable-gpu`.
-* **Heavy Websites (e.g. `cnn.com`) / Docker SHM:** Server 1.1 raises the V8 JS heap limit to 1536 MB (512 MB on low-power/Pi) and automatically recovers crashed tabs without dropping the Amiga session. When using `docker run` manually, always pass `--shm-size=2g`.
+* **Heavy Websites (e.g. `cnn.com`) / Docker SHM:** Since 1.1 the server raises the V8 JS heap limit to 1536 MB (512 MB on low-power/Pi) and automatically recovers crashed tabs without dropping the Amiga session. When using `docker run` manually, always pass `--shm-size=2g`.
 
 ---
 
@@ -352,6 +352,6 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Starting the Client on AmigaOS 4.1
-1. Unpack `VortexRemoteBrowser-1.1-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.1-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
+1. Unpack `VortexRemoteBrowser-1.2-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
 2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-AltiVec` (for G4 / G5 / AmigaOne X1000).
 3. Enter your Linux/Docker server IP (or press `Amiga+1`) and click **Connect**.

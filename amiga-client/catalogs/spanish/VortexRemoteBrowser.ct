@@ -561,7 +561,7 @@ MSG_ABOUT_ALTIVEC_NO
 Base escalar (Seguro para X5000/A1222+/Sam460/G3)
 ;
 MSG_ABOUT_SEC_SERVER
-VortexRemoteBrowser para AmigaOS 4\nVersión 1.1\n\n=== INFORMACIÓN DEL SERVIDOR ===\nDirección del servidor: %s:%u\nEstado de conexión: %s\nMotor del servidor: %s\n\n
+VortexRemoteBrowser para AmigaOS 4\nVersión 1.2\n\n=== INFORMACIÓN DEL SERVIDOR ===\nDirección del servidor: %s:%u\nEstado de conexión: %s\nMotor del servidor: %s\n\n
 ;
 MSG_ABOUT_SEC_GRAPHICS
 === RESOLUCIÓN Y GRÁFICOS ===\nPantalla: %ux%u (%u bits, %s)\nVentana: %ux%u (Pos: %d,%d)\nÁrea web: %ux%u px (Auto-Sync 1:1)\nFlujo del servidor: %ux%u (%s)\nFotogramas decodificados: %u\nIdioma activo: %s\n\n
