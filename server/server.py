@@ -4104,6 +4104,75 @@ async def deduplicate_context_cookies(context: BrowserContext) -> None:
                 pass
 
 
+_CF_CLEARANCE_COOKIES = ("cf_clearance", "__cf_bm")
+
+
+async def drop_cloudflare_clearance_cookies(context: BrowserContext) -> int:
+    """Deletes Cloudflare clearance cookies from the profile.
+
+    cf_clearance is bound to the browser fingerprint it was earned with. After switching the
+    automation core, headed mode or spoof profile, a stale cookie makes Cloudflare loop on its
+    challenge page, so it is dropped and earned again with the new fingerprint.
+    """
+    if not context:
+        return 0
+    try:
+        cookies = await context.cookies()
+    except Exception:
+        return 0
+    stale = [c for c in cookies if str(c.get("name", "")) in _CF_CLEARANCE_COOKIES]
+    if not stale:
+        return 0
+    # Playwright >= 1.43 / Patchright: filtered clear_cookies (also works for Firefox engines)
+    try:
+        for name in _CF_CLEARANCE_COOKIES:
+            await context.clear_cookies(name=name)
+        return len(stale)
+    except Exception:
+        pass
+    page = None
+    created_temp = False
+    cdp = None
+    try:
+        existing_pages = list(getattr(context, "pages", []) or [])
+        page = existing_pages[0] if existing_pages else await context.new_page()
+        created_temp = len(existing_pages) == 0
+        cdp = await context.new_cdp_session(page)
+        for c in stale:
+            await cdp.send("Network.deleteCookies", {
+                "name": str(c.get("name", "")),
+                "domain": str(c.get("domain", "")),
+                "path": str(c.get("path", "/") or "/"),
+            })
+        return len(stale)
+    except Exception as exc:
+        logger.debug("drop_cloudflare_clearance_cookies warning: %s", exc)
+        return 0
+    finally:
+        await _safe_detach_cdp_session(cdp)
+        if created_temp and page is not None:
+            try:
+                await page.close()
+            except Exception:
+                pass
+
+
+def _load_last_fingerprint_key() -> str:
+    try:
+        with open(os.path.join(get_vortex_config_dir(), "last_fingerprint.txt"), "r", encoding="utf-8") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+def _save_last_fingerprint_key(key: str) -> None:
+    try:
+        with open(os.path.join(get_vortex_config_dir(), "last_fingerprint.txt"), "w", encoding="utf-8") as f:
+            f.write(key + "\n")
+    except Exception:
+        pass
+
+
 def _detect_chromium_ua(executable_path: Optional[str]) -> Optional[str]:
     """Detects installed Chromium major version for a consistent Desktop User-Agent."""
     if not executable_path:
@@ -15272,6 +15341,20 @@ async def run_server(args: argparse.Namespace) -> None:
             if local_needs_recovery:
                 await recover_profile_storage_state(br, state_file)
             await deduplicate_context_cookies(br)
+
+            # Cloudflare clearance is tied to the fingerprint: drop it when core/headed/spoof changed
+            core_name = "patchright" if use_patchright else ("rustwright" if use_rustwright else "playwright")
+            fp_key = f"{engine}|{core_name}|{'headed' if cur_headed else 'headless'}|{saved_spoof_id}"
+            last_fp_key = _load_last_fingerprint_key()
+            if last_fp_key and last_fp_key != fp_key:
+                dropped = await drop_cloudflare_clearance_cookies(br)
+                if dropped:
+                    logger.warning(
+                        "Browser fingerprint changed (%s -> %s): dropped %d Cloudflare clearance cookie(s)",
+                        last_fp_key, fp_key, dropped,
+                    )
+            if last_fp_key != fp_key:
+                _save_last_fingerprint_key(fp_key)
 
             ctx_state: Dict[str, Any] = {
                 "scripts_initialized": False,

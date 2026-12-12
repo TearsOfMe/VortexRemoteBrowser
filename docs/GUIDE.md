@@ -142,6 +142,7 @@ Important:
 * The client sends the core, headed mode and browser profile to the server on every connection. The Amiga's choice wins over the server's setting. Only **Automatic** uses the server's setting.
 * Patchright has to be installed on the server (`pip install patchright`, in the server's venv). If it is missing, the server falls back to Rustwright or Playwright and logs a warning.
 * As a ToolType or in the prefs file: `CORE=auto|rustwright|patchright|playwright`.
+* Ideally stick with one core. The Cloudflare cookie `cf_clearance` only matches the browser it was earned with. When you switch core, headed mode or browser profile, the server drops that cookie automatically, so Cloudflare sites run their check once more.
 
 ---
 
@@ -229,7 +230,7 @@ All settings can also be set as ToolTypes in the program icon (select the icon, 
 | `VORTEX_CHROMIUM_SANDBOX=1` | Use the Chromium sandbox (only as a normal user, not as root) |
 | `VORTEX_CDP_ALLOW_ORIGINS` | Allowed origins for the DevTools interface (default: localhost only) |
 
-The server stores the Amiga's choices in `~/.config/vortexremotebrowser/` (`core_mode.txt`, `headed_mode.txt`, `spoof_profile.txt`).
+The server stores the Amiga's choices in `~/.config/vortexremotebrowser/` (`core_mode.txt`, `headed_mode.txt`, `spoof_profile.txt`). `last_fingerprint.txt` remembers the last combination so Cloudflare cookies can be dropped after a switch.
 
 ---
 
