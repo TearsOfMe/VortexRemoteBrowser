@@ -67,7 +67,7 @@ sync
 3. On the **very first boot**, wait about **60–90 seconds** while the filesystem expands automatically and `vortexremotebrowser.service` starts.
 4. In **VortexRemoteBrowser** on **AmigaOS 4.1**:
    * Enter the Pi's hostname (`vortexremotebrowser.local`, `vortexremotebrowser-rpi3.local`, or `vortexremotebrowser-rpi5.local`) or its IP address from your router.
-   * Default ports: **7788** (Video / Control) and **9757** (Audio).
+   * Default ports: **7788** (Video / Audio / Control) and **9757** (second port, same protocol).
    * Click **Connect** — done!
 
 ---
@@ -215,7 +215,7 @@ sync
 3. Beim **allerersten Start** ca. **60–90 Sekunden** warten (einmalige Dateisystem-Erweiterung auf die volle SD-Kartengröße + Start von `vortexremotebrowser.service`).
 4. Auf dem **AmigaOS 4.1**-System in **VortexRemoteBrowser**:
    * Als Server-Adresse entweder den Hostnamen (`vortexremotebrowser.local`, `vortexremotebrowser-rpi3.local` oder `vortexremotebrowser-rpi5.local`) oder die IP-Adresse des Pi aus dem Router eintragen.
-   * Standard-Ports: **7788** (Video/Steuerung) und **9757** (Audio).
+   * Standard-Ports: **7788** (Video/Audio/Steuerung) und **9757** (zweiter Port, gleiches Protokoll).
    * Auf **Verbinden** klicken – fertig!
 
 ---

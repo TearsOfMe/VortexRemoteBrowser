@@ -250,7 +250,7 @@ VortexRemoteBrowser enthaelt einen sicheren, integrierten Passwort-Manager:
 
 - @{b}Lokale, starke Verschluesselung:@{ub}
   Alle Anmeldedaten werden verschluesselt mit @{b}Blowfish-CBC@{ub} und einem ueber
-  @{b}SHA-256@{ub} abgeleiteten Master-Key in @{b}PROGDIR:passwords.dat@{ub} gespeichert.
+  @{b}SHA-256@{ub} abgeleiteten Master-Key in @{b}ENVARC:VortexRemoteBrowser/passwords.enc@{ub} gespeichert.
   Es werden keinerlei Passwoerter im Klartext abgelegt!
 - @{b}Passwort-Tresor oeffnen:@{ub}
   Druecken Sie @{b}Amiga+K@{ub} oder waehlen Sie im Menue @{b}Projekt -> Passwort-Manager...@{ub}.
@@ -491,7 +491,7 @@ automatisch erkennt und konfiguriert:
 
 @{b}Ports im Netzwerk:@{ub}
 - Port @{b}7788@{ub}: Haupt-Streaming-Port (MJPEG/LZ4, Steuerung, 2D Dirty-Rect)
-- Port @{b}9757@{ub}: 16-Bit Stereo Audio-Streaming (AHI)
+- Port @{b}9757@{ub}: Zweiter LAN-Port (gleiches Protokoll wie 7788, inkl. Audio)
 
 @endnode
 
@@ -529,7 +529,7 @@ Deaktivieren Sie Rustwright beim Server-Start (Fallback auf Standard-Playwright)
 @{b}VortexRemoteBrowser 1.1@{ub} is a remote web rendering browser client for AmigaOS 4.1.
 It renders modern web pages (HTML5, CSS3, ES2024 JavaScript, WebGL, YouTube, etc.)
 on a companion Linux PC, AMD Ryzen, Intel Core/Atom or Raspberry Pi 4/5 server, streaming ultra-smooth visuals
-and 16-bit 48kHz audio directly to AmigaOS with native Reaction GUI controls.
+and 16-bit 44.1 kHz audio directly to AmigaOS with native Reaction GUI controls.
 
 @{b}AmigaOS 4.1 Client Requirements:@{ub}
 - AmigaOS 4.1 Final Edition (Update 1 or Update 2 recommended).
@@ -560,7 +560,7 @@ and 16-bit 48kHz audio directly to AmigaOS with native Reaction GUI controls.
 - Encrypted Password Vault (Amiga+K).
 - Complete Dark Mode toggle (Amiga+U) with DarkReader and dark Reaction GUI.
 - Hardware-accelerated scaling via CompositeTags (select 720p or 540p stream for low CPU).
-- 16-bit stereo 48kHz synchronized audio via AHI.
+- 16-bit stereo 44.1 kHz synchronized audio via AHI.
 
 @endnode
 """
@@ -652,11 +652,10 @@ Supported ToolTypes in VortexRemoteBrowser.info (remove parentheses to activate)
   SERVER=<IP-or-Hostname>  Companion server address (e.g. SERVER=192.168.178.2)
   PORT=<Number>            Control/video TCP port (default: 7788)
   FPS=<Number>             Target frame rate (15, 25, 30, 50, 60; default: 25)
-  QUALITY=<1-100>          JPEG/Stream quality (default: 100)
-  CUSTOMSCREEN             Open on a dedicated custom RTG screen
-  WIDTH=<px> / HEIGHT=<px> Custom screen or window dimensions
-  DEPTH=<16|24>            RTG screen depth (default: 24)
-  DARK                     Start with Dark Mode enabled
+  STREAMMODE=<Mode>        AUTO, H264 or LZ4 / DIRTYRECT (default: AUTO)
+  BITRATE=<kbps>           H.264 video bitrate (1000 to 10000; default: 8000)
+  DARKMODE=<0|1>           Start with Dark Mode enabled (1=On)
+  DOWNLOADDIR=<Path>       Default download drawer (default: RAM:)
   URL=<URL>                Initial page (default: @HOME built-in startpage)
 
 Configuration files are stored in ENVARC:VortexRemoteBrowser/vortexremotebrowser.prefs.
@@ -671,7 +670,7 @@ Configuration files are stored in ENVARC:VortexRemoteBrowser/vortexremotebrowser
   Amiga+W        Close current tab
   Amiga+R        Reload page
   Amiga+H        Go to Startpage (@HOME)
-  Amiga+B / +N   Back / Forward
+  Amiga+B / +F   Back / Forward
   Amiga+E        Settings (Server, Quick Dial, Bookmarks, Display)
   Amiga+D        Download Manager
   Amiga+K        Password Manager (Blowfish-CBC + SHA-256)
@@ -711,9 +710,6 @@ Configuration files are stored in ENVARC:VortexRemoteBrowser/vortexremotebrowser
 
 with open(os.path.join(AMIGA_DRAWER, f"{APP_NAME}_EN.guide"), "w", encoding="iso-8859-1") as f:
     f.write(GUIDE_EN_CONTENT)
-en_guide_info = os.path.join(AMIGA_DRAWER, f"{APP_NAME}.guide.info")
-if os.path.exists(en_guide_info):
-    shutil.copy2(en_guide_info, os.path.join(AMIGA_DRAWER, f"{APP_NAME}_EN.guide.info"))
 
 # -------------------------------------------------------------
 # German Quickstart Readme: LIESMICH.txt
@@ -784,7 +780,7 @@ SCHRITT 2: {APP_NAME} auf dem Amiga starten
 * Passwort-Manager:
   - Passwort-Manager oeffnen: Amiga+K
   - Passwoerter verschluesselt speichern und per Klick ins Clipboard kopieren
-  - Sichere Blowfish-Verschluesselung in PROGDIR:passwords.dat!
+  - Sichere Blowfish-Verschluesselung in ENVARC:VortexRemoteBrowser/passwords.enc!
 
 * TIPP ZUR CPU-ENTLASTUNG (fuer SAM440, SAM460, G4):
   - Menue "Ansicht -> Stream: 720p HD" oder "Stream: 540p qHD" waehlen.
@@ -938,6 +934,7 @@ if os.path.exists(KYVOS_README_INFO):
     shutil.copy2(KYVOS_README_INFO, os.path.join(AMIGA_DRAWER, "README.txt.info"))
 if os.path.exists(KYVOS_GUIDE_INFO):
     shutil.copy2(KYVOS_GUIDE_INFO, os.path.join(AMIGA_DRAWER, f"{APP_NAME}.guide.info"))
+    shutil.copy2(KYVOS_GUIDE_INFO, os.path.join(AMIGA_DRAWER, f"{APP_NAME}_EN.guide.info"))
 
 # Copy Alternative Circular Icons (3D Titanium Glossy Orb) into Alternative-Icons/ drawer
 ALT_ICONS_SRC = "amiga-client/alt-icons"
@@ -1105,8 +1102,6 @@ shutil.copy2("server/server.py", os.path.join(SERVER_LINUX_DRAWER, "server.py"))
 if os.path.exists("server/startpage.html"):
     shutil.copy2("server/startpage.html", os.path.join(SERVER_LINUX_DRAWER, "startpage.html"))
 shutil.copy2("server/fast_pixconv.c", os.path.join(SERVER_LINUX_DRAWER, "fast_pixconv.c"))
-if os.path.exists("server/fast_pixconv.so"):
-    shutil.copy2("server/fast_pixconv.so", os.path.join(SERVER_LINUX_DRAWER, "fast_pixconv.so"))
 SENSITIVE_PATH_PATTERNS = (
     ".venv",
     "venv",
@@ -1221,6 +1216,9 @@ shutil.copy2("server/install_server.sh", os.path.join(SERVER_LINUX_DRAWER, "inst
 os.chmod(os.path.join(SERVER_LINUX_DRAWER, "install_server.sh"), 0o755)
 shutil.copy2("server/run_server.sh", os.path.join(SERVER_LINUX_DRAWER, "run_server.sh"))
 os.chmod(os.path.join(SERVER_LINUX_DRAWER, "run_server.sh"), 0o755)
+for _sh in ("install_macos.sh", "run_macos.sh"):
+    shutil.copy2(os.path.join("server", _sh), os.path.join(SERVER_LINUX_DRAWER, _sh))
+    os.chmod(os.path.join(SERVER_LINUX_DRAWER, _sh), 0o755)
 if os.path.exists("server/README.md"):
     shutil.copy2("server/README.md", os.path.join(SERVER_LINUX_DRAWER, "README.txt"))
 

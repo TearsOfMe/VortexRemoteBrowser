@@ -96,35 +96,41 @@ if [ -n "$AMIGA_FTP_AUTH" ] && [ -n "$AMIGA_FTP_HOST" ]; then
     FTP_BASE_DIR="${AMIGA_FTP_DIR:-/Work2/VortexRemoteBrowser}"
     FTP_URL="ftp://${FTP_HOST}${FTP_BASE_DIR}"
 
-    if curl -s --connect-timeout 10 --max-time 20 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd "ftp://${FTP_HOST}/Work2/" >/dev/null 2>&1; then
+    if curl -sS --connect-timeout 10 --max-time 20 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd "ftp://${FTP_HOST}/" >/dev/null; then
         echo "=== Auto-Uploading to Amiga FTP (${FTP_URL}) ==="
-        curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.stripped" "${FTP_URL}/VortexRemoteBrowser" >/dev/null 2>&1 || true
-        curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.stripped" "${FTP_URL}/VortexRemoteBrowser-G4" >/dev/null 2>&1 || true
-        curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.stripped" "${FTP_URL}/VortexRemoteBrowser-X1000" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${FTP_URL}/VortexRemoteBrowser.info" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" "${FTP_URL}/VortexRemoteBrowser-G4.info" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" "${FTP_URL}/VortexRemoteBrowser-X1000.info" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" "${FTP_URL}.info" >/dev/null 2>&1 || true
-        if [ -d "${SCRIPT_DIR}/amiga-client/alt-icons" ]; then
-            [ -f "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" "${FTP_URL}/Alternative-Icons.info" >/dev/null 2>&1 || true
-            for af in "${SCRIPT_DIR}/amiga-client/alt-icons/"*.info; do
-                [ -f "$af" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd --ftp-create-dirs -T "$af" "${FTP_URL}/Alternative-Icons/$(basename "$af")" >/dev/null 2>&1 || true
-            done
-        fi
-        if [ -d "${SCRIPT_DIR}/amiga-client/catalogs" ]; then
-            for cfile in "${SCRIPT_DIR}/amiga-client/catalogs"/*/*.catalog; do
-                if [ -f "$cfile" ]; then
-                    rel_path=$(echo "$cfile" | sed "s|${SCRIPT_DIR}/amiga-client/||")
-                    curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd --ftp-create-dirs -T "$cfile" "${FTP_URL}/${rel_path}" >/dev/null 2>&1 || true
-                fi
-            done
-        fi
+        FTP_FAILED=0
+        # ftp_put <local file> <target URL> [max seconds]; missing files are skipped
+        ftp_put() {
+            [ -f "$1" ] || return 0
+            if ! curl -sS --connect-timeout 10 --max-time "${3:-10}" --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd --ftp-create-dirs -T "$1" "$2" >/dev/null; then
+                echo "[!] Upload failed: $1" >&2
+                FTP_FAILED=$((FTP_FAILED + 1))
+            fi
+        }
+        AC="${SCRIPT_DIR}/amiga-client"
+        for bin in VortexRemoteBrowser VortexRemoteBrowser-G4 VortexRemoteBrowser-X1000; do
+            ftp_put "${AC}/${bin}.stripped" "${FTP_URL}/${bin}" 60
+            ftp_put "${AC}/${bin}.info" "${FTP_URL}/${bin}.info"
+        done
+        ftp_put "${AC}/VortexRemoteBrowser_drawer.info" "${FTP_URL}.info"
+        ftp_put "${AC}/alt-icons/VortexRemoteBrowser_drawer.info" "${FTP_URL}/Alternative-Icons.info"
+        for af in "${AC}/alt-icons/"*.info; do
+            ftp_put "$af" "${FTP_URL}/Alternative-Icons/$(basename "$af")"
+        done
+        for cfile in "${AC}/catalogs"/*/*.catalog; do
+            ftp_put "$cfile" "${FTP_URL}/${cfile#"${AC}/"}" 60
+        done
         LHA_FILE=$(ls -t "${SCRIPT_DIR}/dist/VortexRemoteBrowser-"*"-AmigaOS4.lha" 2>/dev/null | head -n1 || true)
         if [ -n "$LHA_FILE" ]; then
-            LHA_NAME=$(basename "$LHA_FILE")
-            curl -s --max-time 30 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${LHA_FILE}" "${FTP_URL}/${LHA_NAME}" >/dev/null 2>&1 || true
+            ftp_put "$LHA_FILE" "${FTP_URL}/$(basename "$LHA_FILE")" 30
         fi
-        echo "[+] Amiga FTP updated successfully!"
+        if [ "$FTP_FAILED" -eq 0 ]; then
+            echo "[+] Amiga FTP updated successfully!"
+        else
+            echo "[!] Amiga FTP upload incomplete: ${FTP_FAILED} file(s) failed." >&2
+        fi
+    else
+        echo "[!] Amiga FTP not reachable (${FTP_HOST}), upload skipped." >&2
     fi
 fi
 

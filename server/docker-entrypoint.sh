@@ -101,7 +101,7 @@ export OMP_NUM_THREADS="${OMP_NUM_THREADS:-$DEFAULT_OMP}"
 echo "============================================================================"
 echo " VortexRemoteBrowser Universal Docker Server (${ARCH})"
 echo " Resolution: ${WIDTH}x${HEIGHT} @ ${FPS} FPS | Bitrate: ${VIDEO_BITRATE} kbps"
-echo " Engine: ${ENGINE} | Ports: ${PORT} (Stream), 9757 (Audio), 7779 (ExtPlayer)"
+echo " Engine: ${ENGINE} | Ports: ${PORT} (Stream), 9757 (LAN), 7779 (ExtPlayer)"
 echo "============================================================================"
 
 if [ $# -eq 0 ]; then
