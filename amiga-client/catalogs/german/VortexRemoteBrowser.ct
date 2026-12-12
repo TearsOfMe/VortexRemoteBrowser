@@ -1384,3 +1384,27 @@ Spooft OS, User-Agent, Client-Hints, Zeitzone & Touch (behält Amiga-Fenstergröße
 MSG_STATUS_SPOOF_SET
 Browser-Profil aktiv: %s
 ;
+MSG_PREFS_LBL_CORE
+Browser-Kern:
+; Browser Core:
+;
+MSG_CORE_AUTO
+Automatisch (Server-Einstellung)
+; Automatic (server setting)
+;
+MSG_CORE_RUSTWRIGHT
+Rustwright (schnell)
+; Rustwright (fast)
+;
+MSG_CORE_PATCHRIGHT
+Patchright (Stealth, Cloudflare)
+; Patchright (stealth, Cloudflare)
+;
+MSG_CORE_PLAYWRIGHT
+Playwright (kompatibel)
+; Playwright (compatible)
+;
+MSG_PREFS_HINT_CORE
+Automatisierungs-Kern auf dem Server, gilt ab der nächsten Verbindung. Gegen Cloudflare: Patchright + Headed-Modus + Profil Standard
+; Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
+;

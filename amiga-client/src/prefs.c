@@ -52,6 +52,31 @@ const char *prefs_get_spoof_id(uint8_t spoof_idx)
     }
 }
 
+const char *prefs_get_core_id(uint8_t core_idx)
+{
+    switch (core_idx) {
+        case VB_CORE_RUSTWRIGHT: return "rustwright";
+        case VB_CORE_PATCHRIGHT: return "patchright";
+        case VB_CORE_PLAYWRIGHT: return "playwright";
+        default:                 return "auto";
+    }
+}
+
+static uint8_t parse_browser_core_str(const char *val)
+{
+    if (!val || !val[0]) return VB_CORE_AUTO;
+    if (strcasecmp(val, "1") == 0 || strcasecmp(val, "rustwright") == 0 || strcasecmp(val, "fast") == 0) {
+        return VB_CORE_RUSTWRIGHT;
+    }
+    if (strcasecmp(val, "2") == 0 || strcasecmp(val, "patchright") == 0 || strcasecmp(val, "stealth") == 0) {
+        return VB_CORE_PATCHRIGHT;
+    }
+    if (strcasecmp(val, "3") == 0 || strcasecmp(val, "playwright") == 0) {
+        return VB_CORE_PLAYWRIGHT;
+    }
+    return VB_CORE_AUTO;
+}
+
 static uint8_t parse_spoof_profile_str(const char *val)
 {
     if (!val || !val[0]) return VB_SPOOF_DEFAULT;
@@ -134,6 +159,7 @@ void prefs_init(VortexApp *app)
     app->prefs.save_server_on_exit          = TRUE;
     app->prefs.server_headed                = FALSE;
     app->prefs.spoof_profile                = VB_SPOOF_DEFAULT;
+    app->prefs.browser_core                 = VB_CORE_AUTO;
     strncpy(app->prefs.download_dir, "RAM:", sizeof(app->prefs.download_dir) - 1);
     app->prefs.download_dir[sizeof(app->prefs.download_dir) - 1] = '\0';
     app->prefs.always_ask_download          = TRUE;
@@ -339,6 +365,8 @@ static BOOL load_from_file(VortexApp *app, const char *path)
             app->prefs.server_headed = (atoi(val) != 0);
         } else if (strcmp(key, "spoof_profile") == 0) {
             app->prefs.spoof_profile = parse_spoof_profile_str(val);
+        } else if (strcmp(key, "browser_core") == 0) {
+            app->prefs.browser_core = parse_browser_core_str(val);
         } else if (strcmp(key, "has_dl_win_pos") == 0) {
             app->prefs.has_dl_win_pos = (atoi(val) != 0);
         } else if (strcmp(key, "dl_win_x") == 0) {
@@ -603,6 +631,11 @@ void prefs_load_tooltypes(VortexApp *app, int argc, char **argv)
             app->prefs.spoof_profile = parse_spoof_profile_str(val);
         }
 
+        val = IIcon->FindToolType((STRPTR *)dobj->do_ToolTypes, "CORE");
+        if (val && val[0]) {
+            app->prefs.browser_core = parse_browser_core_str(val);
+        }
+
         IIcon->FreeDiskObject(dobj);
     }
 
@@ -745,7 +778,8 @@ static BOOL save_to_file(const VortexApp *app, const char *path)
     fprintf(fp, "dynamic_video_quality=%d\n", app->prefs.dynamic_video_quality ? 1 : 0);
     fprintf(fp, "save_server_on_exit=%d\n", app->prefs.save_server_on_exit ? 1 : 0);
     fprintf(fp, "server_headed=%d\n", app->prefs.server_headed ? 1 : 0);
-    fprintf(fp, "spoof_profile=%u\n\n", (unsigned)app->prefs.spoof_profile);
+    fprintf(fp, "spoof_profile=%u\n", (unsigned)app->prefs.spoof_profile);
+    fprintf(fp, "browser_core=%s\n\n", prefs_get_core_id(app->prefs.browser_core));
 
     /* Download Manager */
     fprintf(fp, "# Download Manager Configuration\n");
@@ -1015,6 +1049,11 @@ void prefs_apply(VortexApp *app)
         char hdcmd[32];
         snprintf(hdcmd, sizeof(hdcmd), "@HEADED:%d", app->prefs.server_headed ? 1 : 0);
         net_send_url(app, hdcmd);
+
+        /* Browser automation core (Rustwright / Patchright / Playwright, applies on next connect) */
+        char corecmd[32];
+        snprintf(corecmd, sizeof(corecmd), "@CORE:%s", prefs_get_core_id(app->prefs.browser_core));
+        net_send_url(app, corecmd);
 
         /* Browser OS / Device Spoofing Profile (Windows, macOS, Linux, Android, Standard) */
         char spcmd[48];

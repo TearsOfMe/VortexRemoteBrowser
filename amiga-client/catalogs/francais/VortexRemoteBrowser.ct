@@ -1384,3 +1384,27 @@ Simule l'OS, User-Agent, Client-Hints, fuseau horaire et tactile (garde la fenêt
 MSG_STATUS_SPOOF_SET
 Profil navigateur actif : %s
 ;
+MSG_PREFS_LBL_CORE
+Moteur navigateur :
+; Browser Core:
+;
+MSG_CORE_AUTO
+Automatique (réglage serveur)
+; Automatic (server setting)
+;
+MSG_CORE_RUSTWRIGHT
+Rustwright (rapide)
+; Rustwright (fast)
+;
+MSG_CORE_PATCHRIGHT
+Patchright (furtif, Cloudflare)
+; Patchright (stealth, Cloudflare)
+;
+MSG_CORE_PLAYWRIGHT
+Playwright (compatible)
+; Playwright (compatible)
+;
+MSG_PREFS_HINT_CORE
+Moteur d'automatisation du serveur, appliqué à la prochaine connexion. Contre Cloudflare : Patchright + mode headed + profil Standard
+; Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
+;

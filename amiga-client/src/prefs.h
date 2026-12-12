@@ -94,6 +94,15 @@ enum {
     NUM_SPOOF_PROFILES = 5
 };
 
+/* Browser automation core on the server (Chromium), applies on next connect */
+enum {
+    VB_CORE_AUTO       = 0,  /* Server setting (VORTEX_USE_PATCHRIGHT etc.) */
+    VB_CORE_RUSTWRIGHT = 1,  /* Rustwright + DirectCDP: fastest */
+    VB_CORE_PATCHRIGHT = 2,  /* Patchright: stealth, best against Cloudflare (with headed) */
+    VB_CORE_PLAYWRIGHT = 3,  /* Plain Playwright: most compatible */
+    NUM_BROWSER_CORES  = 4
+};
+
 #ifndef VB_MAX_TABS
 #define VB_MAX_TABS 16
 #endif
@@ -125,6 +134,7 @@ typedef struct VortexPrefs {
     BOOL             save_server_on_exit;   /* TRUE = Aktuellen Server beim Beenden merken (Default: TRUE) */
     BOOL             server_headed;         /* TRUE = Headed-Browser (X11/Xvfb) auf dem Server (Default: FALSE) */
     uint8_t          spoof_profile;         /* VB_SPOOF_DEFAULT (0), WINDOWS (1), MACOS (2), LINUX (3), ANDROID (4) */
+    uint8_t          browser_core;          /* VB_CORE_AUTO (0), RUSTWRIGHT (1), PATCHRIGHT (2), PLAYWRIGHT (3) */
     char             download_dir[256];     /* Standard Download-Ordner (Default: "RAM:") */
     BOOL             always_ask_download;  /* TRUE = Immer nach Zielordner fragen (ASL-Requester) */
     BOOL             auto_close_download;  /* TRUE = Download-Fenster nach Abschluss automatisch schliessen */
@@ -161,5 +171,6 @@ BOOL prefs_quicklink_add(struct VortexApp *app, const char *label, const char *u
 BOOL prefs_quicklink_remove(struct VortexApp *app, int index);
 void prefs_set_resolution(struct VortexApp *app, uint16_t preset_idx, uint16_t custom_w, uint16_t custom_h);
 const char *prefs_get_spoof_id(uint8_t spoof_idx);
+const char *prefs_get_core_id(uint8_t core_idx);
 
 #endif /* VORTEXREMOTEBROWSER_PREFS_H */

@@ -100,7 +100,8 @@ enum {
     GID_P_DL_AUTO_CLOSE,
     GID_P_EXT_PLAYER,
     GID_P_EXT_AUTO_YT,
-    GID_P_DL_OPEN_MGR
+    GID_P_DL_OPEN_MGR,
+    GID_P_BROWSER_CORE
 };
 
 static const char *s_tab_labels[7];
@@ -128,6 +129,7 @@ static const uint16 s_web_zoom_values[] = { 100, 110, 125, 150, 175, 200, 90, 75
 static const char *s_web_family_labels[4];
 static const char *s_search_engine_prefs_labels[10];
 static const char *s_spoof_profile_labels[NUM_SPOOF_PROFILES + 1];
+static const char *s_browser_core_labels[NUM_BROWSER_CORES + 1];
 
 static void init_prefs_localized_arrays(void)
 {
@@ -241,6 +243,12 @@ static void init_prefs_localized_arrays(void)
     s_spoof_profile_labels[3] = (const char *)GetVString(MSG_SPOOF_LINUX);
     s_spoof_profile_labels[4] = (const char *)GetVString(MSG_SPOOF_ANDROID);
     s_spoof_profile_labels[5] = NULL;
+
+    s_browser_core_labels[0] = (const char *)GetVString(MSG_CORE_AUTO);
+    s_browser_core_labels[1] = (const char *)GetVString(MSG_CORE_RUSTWRIGHT);
+    s_browser_core_labels[2] = (const char *)GetVString(MSG_CORE_PATCHRIGHT);
+    s_browser_core_labels[3] = (const char *)GetVString(MSG_CORE_PLAYWRIGHT);
+    s_browser_core_labels[4] = NULL;
 }
 
 static void get_string_text(Object *gad_obj, char *out_buf, size_t out_cap)
@@ -588,6 +596,16 @@ void gui_prefs_open(VortexApp *app)
         CHECKBOX_Checked, app->prefs.server_headed,
         TAG_DONE);
 
+    uint16 init_core = app->prefs.browser_core;
+    if (init_core >= NUM_BROWSER_CORES) init_core = VB_CORE_AUTO;
+    Object *gad_browser_core = IIntuition->NewObject(NULL, "chooser.gadget",
+        GA_ID,              GID_P_BROWSER_CORE,
+        GA_RelVerify,       TRUE,
+        GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_CORE),
+        CHOOSER_LabelArray, s_browser_core_labels,
+        CHOOSER_Selected,   init_core,
+        TAG_DONE);
+
     Object *server_vlayout = IIntuition->NewObject(NULL, "layout.gadget",
         LAYOUT_Orientation,   LAYOUT_ORIENT_VERT,
         LAYOUT_BevelStyle,    BVS_GROUP,
@@ -719,6 +737,18 @@ void gui_prefs_open(VortexApp *app)
                                                             TAG_DONE),
                                   CHILD_WeightedWidth,  28,
                                   LAYOUT_AddChild,      gad_srv_headed,
+                                  CHILD_WeightedWidth,  72,
+                                  TAG_DONE),
+        CHILD_WeightedHeight, 0,
+        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
+                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
+                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
+                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_CORE),
+                                                            GA_ReadOnly,          TRUE,
+                                                            BUTTON_Justification, BCJ_RIGHT,
+                                                            TAG_DONE),
+                                  CHILD_WeightedWidth,  28,
+                                  LAYOUT_AddChild,      gad_browser_core,
                                   CHILD_WeightedWidth,  72,
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
@@ -2141,6 +2171,10 @@ void gui_prefs_open(VortexApp *app)
         uint32 srv_headed_val = 0;
         IIntuition->GetAttr(CHECKBOX_Checked, gad_srv_headed, &srv_headed_val);
         app->prefs.server_headed = (srv_headed_val != 0);
+        uint32 core_sel = VB_CORE_AUTO;
+        IIntuition->GetAttr(CHOOSER_Selected, gad_browser_core, &core_sel);
+        if (core_sel >= NUM_BROWSER_CORES) core_sel = VB_CORE_AUTO;
+        app->prefs.browser_core = (uint8_t)core_sel;
         if (app->connected) {
             char epcmd[32];
             snprintf(epcmd, sizeof(epcmd), "@EXTPLAY_AUTO:%d", app->prefs.auto_ext_youtube ? 1 : 0);
@@ -2148,6 +2182,9 @@ void gui_prefs_open(VortexApp *app)
             char hdcmd[32];
             snprintf(hdcmd, sizeof(hdcmd), "@HEADED:%d", app->prefs.server_headed ? 1 : 0);
             net_send_url(app, hdcmd);
+            char corecmd[32];
+            snprintf(corecmd, sizeof(corecmd), "@CORE:%s", prefs_get_core_id(app->prefs.browser_core));
+            net_send_url(app, corecmd);
         }
 
         /* If user explicitly picked a fixed window resolution preset, resize window now */
