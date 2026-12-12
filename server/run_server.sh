@@ -96,6 +96,8 @@ echo " Starting VortexRemoteBrowser Universal Server"
 echo " Resolution: ${WIDTH}x${HEIGHT} @ ${FPS} FPS | Format: YUV420P + 2D Dirty-Rect"
 if [ "$DISPLAY_ENGINE" = "firefox" ]; then
     echo " Engine: firefox | Browser: Playwright Firefox"
+elif [ "$DISPLAY_ENGINE" = "camoufox" ]; then
+    echo " Engine: camoufox | Browser: Camoufox (Stealth Firefox)"
 elif [ "$DISPLAY_ENGINE" = "webkit" ]; then
     echo " Engine: webkit | Browser: Playwright WebKit"
 elif [ "$DISPLAY_ENGINE" = "brave" ]; then
