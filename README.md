@@ -120,6 +120,15 @@ Der Server lauscht standardmäßig auf allen Netzwerkschnittstellen (`0.0.0.0`).
 
 ---
 
+### Cloudflare & Bot-Schutz (z. B. Ko-fi, Rumble)
+
+Seiten mit Cloudflare-Challenge erkennen den Standard-Headless-Modus. Zwei Stealth-Wege, am besten jeweils mit `VORTEX_HEADED=1` (Xvfb, echte X11-Maus/Tastatur):
+
+* **Patchright (Chromium):** `pip install patchright`, dann `VORTEX_USE_PATCHRIGHT=1` und `VORTEX_HEADED=1`. Im Stealth-Modus verzichtet der Server auf eigene JS-/CDP-Fingerprint-Patches (User-Agent, Plugins, `navigator.webdriver`) und injiziert auf Challenge-Seiten (HTTP 403/503) sowie im Turnstile-iframe keine Hilfsskripte.
+* **Camoufox (Firefox):** `pip install camoufox && python -m camoufox fetch` (ca. 1,3 GB Download), dann `VORTEX_ENGINE=camoufox` und `VORTEX_HEADED=1`. Der Fingerprint wird einmalig erzeugt und in `~/.config/vortexremotebrowser/camoufox_fingerprint.json` gespeichert, damit das `cf_clearance`-Cookie im Profil gültig bleibt (Datei löschen = neue Identität). Optional: `VORTEX_CAMOUFOX_BIN=/pfad/zu/camoufox-bin`. Kein Tab-Audio über die Chromium-Erweiterung; Audio läuft über PulseAudio/PipeWire.
+
+Eine erscheinende Turnstile-Checkbox einfach am Amiga anklicken; das Cookie bleibt danach im persistenten Profil.
+
 ### Hinweis / Troubleshooting
 
 * **Rustwright-CDP-Timeout (`RUSTWRIGHT TIMEOUT DIAGNOSTIC`):** Falls beim Klicken oder Navigieren ein Hänger auftritt, lässt sich Rustwright ohne Code-Änderung deaktivieren und auf Standard-Playwright umschalten:
@@ -296,6 +305,15 @@ The server listens on all interfaces (`0.0.0.0`) by default. Without a token, an
 * Chromium runs without its sandbox by default (Docker/root). On hosts where the sandbox works for a normal user, set `VORTEX_CHROMIUM_SANDBOX=1`.
 
 ---
+
+### Cloudflare & Bot Protection (e.g. Ko-fi, Rumble)
+
+Sites behind a Cloudflare challenge detect the default headless mode. Two stealth options, each best combined with `VORTEX_HEADED=1` (Xvfb, real X11 mouse/keyboard input):
+
+* **Patchright (Chromium):** `pip install patchright`, then `VORTEX_USE_PATCHRIGHT=1` and `VORTEX_HEADED=1`. In stealth mode the server skips its own JS/CDP fingerprint patches (User-Agent, plugins, `navigator.webdriver`) and injects no helper scripts into challenge pages (HTTP 403/503) or the Turnstile iframe.
+* **Camoufox (Firefox):** `pip install camoufox && python -m camoufox fetch` (about 1.3 GB), then `VORTEX_ENGINE=camoufox` and `VORTEX_HEADED=1`. The fingerprint is generated once and stored in `~/.config/vortexremotebrowser/camoufox_fingerprint.json` so the `cf_clearance` cookie in the profile stays valid (delete the file for a new identity). Optional: `VORTEX_CAMOUFOX_BIN=/path/to/camoufox-bin`. No Chromium tab-audio extension; audio goes through PulseAudio/PipeWire.
+
+If a Turnstile checkbox appears, just click it on the Amiga; the cookie then stays in the persistent profile.
 
 ### Troubleshooting
 

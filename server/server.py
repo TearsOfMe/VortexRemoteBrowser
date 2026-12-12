@@ -101,6 +101,16 @@ except ImportError:
 
 _PERSISTENT_CONTEXT_TYPES = tuple(_PERSISTENT_CONTEXT_TYPES_LIST)
 
+try:
+    # Camoufox: Firefox build with C++-level fingerprint spoofing (pip install camoufox[geoip]; python -m camoufox fetch)
+    from camoufox.async_api import AsyncNewBrowser as _camoufox_new_browser
+    from camoufox.fingerprints import generate_fingerprint as _camoufox_generate_fingerprint
+    _HAS_CAMOUFOX = True
+except Exception:
+    _camoufox_new_browser = None
+    _camoufox_generate_fingerprint = None
+    _HAS_CAMOUFOX = False
+
 # ============================================================================
 # Protocol Constants (matching common/protocol.h with #pragma pack(push, 2))
 # ============================================================================
@@ -582,6 +592,10 @@ _VORTEX_AUDIO_EXT_PUBKEY_B64 = (
 
 def _is_chromium_engine(engine: str) -> bool:
     return (engine or "").strip().lower() in ("chromium", "brave")
+
+
+def _is_firefox_engine(engine: str) -> bool:
+    return (engine or "").strip().lower() in ("firefox", "camoufox")
 
 
 def _should_use_tabcapture_audio(engine: str, audio_device: str = "", no_audio: bool = False) -> bool:
@@ -1124,6 +1138,7 @@ def unmute_all_browser_sink_inputs() -> None:
         "chrome",
         "brave",
         "firefox",
+        "camoufox",
         "webkit",
         "playwright",
         "vortex",
@@ -3031,6 +3046,8 @@ def get_vortex_profile_dir(engine: str) -> str:
     eng = (engine or "chromium").lower()
     if eng == "firefox":
         subdir = "firefox_profile"
+    elif eng == "camoufox":
+        subdir = "camoufox_profile"
     elif eng == "webkit":
         subdir = "webkit_profile"
     elif eng == "brave":
@@ -3042,6 +3059,45 @@ def get_vortex_profile_dir(engine: str) -> str:
 
 def get_vortex_storage_state_path(engine: str) -> str:
     return os.path.join(get_vortex_config_dir(), f"{engine}_storage_state.json")
+
+
+def _load_or_create_camoufox_fingerprint(width: int, height: int) -> Optional[Dict[str, Any]]:
+    """Returns a stable Camoufox fingerprint stored in the config dir.
+
+    Cloudflare binds cf_clearance cookies to the browser identity, so the persistent profile must
+    keep presenting the same fingerprint across restarts instead of a new random one per launch.
+    Delete camoufox_fingerprint.json to roll a new identity.
+    """
+    if _camoufox_generate_fingerprint is None:
+        return None
+    fp_path = os.path.join(get_vortex_config_dir(), "camoufox_fingerprint.json")
+    try:
+        if os.path.isfile(fp_path):
+            with open(fp_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data:
+                return data
+    except Exception as exc:
+        logger.warning("Could not read %s (%s); generating a new Camoufox fingerprint", fp_path, exc)
+    host_os = "windows" if _IS_WINDOWS else ("macos" if platform.system() == "Darwin" else "linux")
+    try:
+        fp = _camoufox_generate_fingerprint(os=host_os, window=(int(width), int(height)))
+    except Exception as exc:
+        logger.warning("Camoufox fingerprint generation failed (%s); using a per-launch identity", exc)
+        return None
+    try:
+        tmp_path = fp_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(fp, f)
+        os.replace(tmp_path, fp_path)
+        try:
+            os.chmod(fp_path, 0o600)
+        except Exception:
+            pass
+        logger.info("Generated persistent Camoufox fingerprint (%s) at %s", host_os, fp_path)
+    except Exception as exc:
+        logger.warning("Could not save Camoufox fingerprint to %s: %s", fp_path, exc)
+    return fp
 
 
 def _load_saved_headed_override() -> Optional[bool]:
@@ -3569,7 +3625,7 @@ def check_profile_needs_recovery(profile_dir: str, state_file: str, engine: str,
         return True
     try:
         state_mtime = os.path.getmtime(state_file)
-        if engine == "firefox":
+        if _is_firefox_engine(engine):
             cookies_db = os.path.join(profile_dir, "cookies.sqlite")
             if not os.path.isfile(cookies_db) or os.path.getsize(cookies_db) < 4096:
                 return True
@@ -4885,6 +4941,9 @@ class AmigaClientSession:
         self.locale_explicit: bool = bool(locale_explicit)
         self.use_rustwright: bool = bool(use_rustwright)
         self.use_patchright: bool = bool(use_patchright)
+        # Stealth mode (Patchright or Camoufox): skip our own JS/CDP fingerprint patches,
+        # which anti-bot systems such as Cloudflare Turnstile detect as non-native overrides.
+        self.stealth_mode: bool = self.use_patchright or self.engine == "camoufox"
         self.audio_device: str = audio_device
         self.tab_audio_bridge: Optional[SilentTabAudioBridge] = tab_audio_bridge
         self.width = width
@@ -5194,7 +5253,7 @@ class AmigaClientSession:
             locale=self.browser_locale,
             default_ua=self._default_user_agent,
         )
-        if self.engine == "firefox":
+        if _is_firefox_engine(self.engine):
             spec = dict(spec)
             spec["user_agent"] = spec["firefox_ua"]
         elif self.engine == "webkit":
@@ -5221,6 +5280,10 @@ class AmigaClientSession:
         if cdp_sess is None or not self.is_chromium_engine:
             return
         spec = self._current_spoof_spec()
+        if getattr(self, "stealth_mode", False) and spec.get("id") == "default":
+            # Patchright stealth with the default profile: keep the browser's own, consistent
+            # User-Agent/Client-Hints/timezone instead of CDP Emulation overrides.
+            return
         accept_lang = build_accept_language(self.browser_locale)
         spoof_js = self._build_spoof_js_snippet(spec)
         try:
@@ -6717,10 +6780,10 @@ class AmigaClientSession:
 
             # Anti-Bot & Anti-Detection Stealth + YouTube/Twitch Dirty-Rect Turbo Script
             nav_langs_json = json.dumps(build_navigator_languages(self.browser_locale))
-            self._init_turbo_js = """(() => {
-                if (window.__vortexTurboInjected) return;
-                window.__vortexTurboInjected = true;
-                try {
+            # In stealth mode (Patchright/Camoufox) the browser itself hides automation traces;
+            # our JS getter overrides would only add detectable non-native functions.
+            legacy_stealth_js = "" if self.stealth_mode else (
+"""                try {
                     delete Object.getPrototypeOf(navigator).webdriver;
                 } catch (e) {
                     try {
@@ -6748,6 +6811,29 @@ class AmigaClientSession:
                     Object.defineProperty(navigator, 'languages', { get: () => window.__vortex_languages || _defaultLangs });
                     Object.defineProperty(navigator, 'language', { get: () => (window.__vortex_languages || _defaultLangs)[0] });
                 } catch (e) {}
+"""
+            )
+            # Cloudflare challenge pages (403/503 "Just a moment...") and the Turnstile iframe must see an
+            # untouched browser; in stealth mode skip the whole helper script there.
+            cf_guard_js = (
+                """
+                try {
+                    const _nav = performance.getEntriesByType('navigation')[0];
+                    const _st = _nav && _nav.responseStatus;
+                    if (_st === 403 || _st === 503 || _st === 429) return;
+                } catch (e) {}
+                """ if self.stealth_mode else ""
+            )
+            self._init_turbo_js = """(() => {
+                if (location.hostname === 'challenges.cloudflare.com') return;
+                """ + cf_guard_js + """
+                if (window.__vortexTurboInjected) return;
+                try {
+                    Object.defineProperty(window, '__vortexTurboInjected', { value: true, enumerable: false, configurable: false });
+                } catch (e) {
+                    window.__vortexTurboInjected = true;
+                }
+                """ + legacy_stealth_js + """
                 window.__vortexApplySpoof = function(cfg) {
                     if (!cfg) return;
                     window.__vortex_spoof = cfg;
@@ -8341,6 +8427,8 @@ class AmigaClientSession:
                     eng_label = f"{self.engine.capitalize()} (X11 Desktop / Xvfb)"
                 elif self._win32_desktop:
                     eng_label = f"{self.engine.capitalize()} (Win32 Desktop)"
+                elif self.engine == "camoufox":
+                    eng_label = "Camoufox (Stealth Firefox)"
                 elif self.engine == "firefox":
                     eng_label = "Firefox (Playwright)"
                 elif self.engine == "webkit":
@@ -14338,7 +14426,7 @@ def _cleanup_browser_processes_and_locks(profile_dir: str, engine: str = "chromi
             matched = False
             if any(a in user_data_flags for a in argv):
                 matched = True
-            elif engine in ("firefox", "webkit") and (profile_dir in argv or real_profile in argv):
+            elif engine in ("firefox", "camoufox", "webkit") and (profile_dir in argv or real_profile in argv):
                 matched = True
             if not matched:
                 return False
@@ -14371,7 +14459,7 @@ def _cleanup_browser_processes_and_locks(profile_dir: str, engine: str = "chromi
                 if gchild not in stray_pids:
                     stray_pids.append(gchild)
 
-        helper_names = ("chromium", "chrome", "firefox", "ffmpeg", "parec", "node", "chrome_crashpad_handler")
+        helper_names = ("chromium", "chrome", "firefox", "camoufox", "ffmpeg", "parec", "node", "chrome_crashpad_handler")
         for cpid in _get_direct_child_pids(os.getpid()):
             if cpid in stray_pids:
                 continue
@@ -14922,7 +15010,47 @@ async def run_server(args: argparse.Namespace) -> None:
         detected_ua: Optional[str] = None
         chrome_major = "134"
         try:
-            if engine == "firefox":
+            if engine == "camoufox" and _HAS_CAMOUFOX and _camoufox_new_browser is not None:
+                logger.info("Launching Camoufox persistent context at %s (headed=%s)...", profile_dir, cur_headed)
+                if not cur_headed:
+                    logger.warning("Camoufox runs best headed (VORTEX_HEADED=1 → Xvfb + real X11 input); headless is easier for Cloudflare to detect.")
+                cfx_kwargs: Dict[str, Any] = {
+                    "persistent_context": True,
+                    "user_data_dir": profile_dir,
+                    "headless": not cur_headed,
+                    "env": cur_env,
+                    "locale": server_locale,
+                    "window": (int(args.width), int(args.height)),
+                    "ignore_default_args": ["--mute-audio"],
+                    "accept_downloads": True,
+                    "firefox_user_prefs": {
+                        "browser.startup.page": 0,
+                        "browser.sessionstore.resume_from_crash": False,
+                        "browser.sessionstore.max_tabs_undo": 0,
+                        "browser.sessionstore.max_resumed_crashes": 0,
+                        "browser.tabs.warnOnClose": False,
+                        "media.autoplay.default": 0,
+                        "media.autoplay.blocking_policy": 0,
+                        "media.ffmpeg.vaapi.enabled": True,
+                    },
+                }
+                if use_full_desktop:
+                    cfx_kwargs["no_viewport"] = True
+                else:
+                    cfx_kwargs["viewport"] = {"width": args.width, "height": args.height}
+                cfx_bin = os.environ.get("VORTEX_CAMOUFOX_BIN", "").strip()
+                if cfx_bin:
+                    cfx_kwargs["executable_path"] = cfx_bin
+                cfx_fp = await loop.run_in_executor(None, _load_or_create_camoufox_fingerprint, args.width, args.height)
+                if cfx_fp:
+                    cfx_kwargs["fingerprint"] = cfx_fp
+                    cfx_kwargs["i_know_what_im_doing"] = True
+                else:
+                    cfx_kwargs["os"] = "windows" if _IS_WINDOWS else ("macos" if platform.system() == "Darwin" else "linux")
+                br = await _camoufox_new_browser(pw, **cfx_kwargs)
+            elif _is_firefox_engine(engine):
+                if engine == "camoufox":
+                    logger.warning("VORTEX_ENGINE=camoufox requested, but the 'camoufox' package is not installed (pip install camoufox && python -m camoufox fetch). Falling back to Playwright Firefox.")
                 logger.info("Launching Playwright Firefox persistent context at %s (spoof=%s)...", profile_dir, saved_spoof_id)
                 init_spoof = build_spoof_profile_spec(saved_spoof_id, chrome_major="134", locale=server_locale)
                 firefox_user_agent = init_spoof["firefox_ua"]
@@ -14998,15 +15126,19 @@ async def run_server(args: argparse.Namespace) -> None:
                     launch_kwargs["no_viewport"] = True
                 else:
                     launch_kwargs["viewport"] = {"width": args.width, "height": args.height}
+                stealth_native = bool(use_patchright and saved_spoof_id == "default")
                 if use_rustwright:
                     # Avoid Rustwright calling Emulation.setLocaleOverride per popup (--process-per-site shares renderers)
                     launch_kwargs["extra_http_headers"] = {"Accept-Language": build_accept_language(server_locale)}
+                elif stealth_native:
+                    # Patchright stealth: no UA/timezone emulation, it would drop the native Sec-CH-UA brands
+                    launch_kwargs["locale"] = server_locale
                 else:
                     launch_kwargs["locale"] = server_locale
                     launch_kwargs["timezone_id"] = init_spoof["timezone_id"]
                     launch_kwargs["has_touch"] = bool(init_spoof["has_touch"])
                     launch_kwargs["is_mobile"] = bool(init_spoof["is_mobile"])
-                if init_spoof["user_agent"]:
+                if init_spoof["user_agent"] and not stealth_native:
                     launch_kwargs["user_agent"] = init_spoof["user_agent"]
                 br = await pw.chromium.launch_persistent_context(**launch_kwargs)
             else:
@@ -15065,14 +15197,17 @@ async def run_server(args: argparse.Namespace) -> None:
                     fallback_kwargs["no_viewport"] = True
                 else:
                     fallback_kwargs["viewport"] = {"width": args.width, "height": args.height}
+                stealth_native = bool(use_patchright and saved_spoof_id == "default" and cur_headed)
                 if use_rustwright:
                     fallback_kwargs["extra_http_headers"] = {"Accept-Language": build_accept_language(server_locale)}
+                elif stealth_native:
+                    fallback_kwargs["locale"] = server_locale
                 else:
                     fallback_kwargs["locale"] = server_locale
                     fallback_kwargs["timezone_id"] = init_spoof["timezone_id"]
                     fallback_kwargs["has_touch"] = bool(init_spoof["has_touch"])
                     fallback_kwargs["is_mobile"] = bool(init_spoof["is_mobile"])
-                if init_spoof["user_agent"]:
+                if init_spoof["user_agent"] and not stealth_native:
                     fallback_kwargs["user_agent"] = init_spoof["user_agent"]
                 br = await pw.chromium.launch_persistent_context(**fallback_kwargs)
 
@@ -15450,9 +15585,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--engine",
-        choices=["chromium", "brave", "firefox", "webkit"],
+        choices=["chromium", "brave", "firefox", "camoufox", "webkit"],
         default=os.environ.get("VORTEX_ENGINE", "chromium"),
-        help="Browser engine: 'chromium' (default, CDP-accelerated), 'brave' (Brave CDP-accelerated), 'firefox' (Playwright Firefox), or 'webkit' (Playwright WebKit) [env: VORTEX_ENGINE]",
+        help="Browser engine: 'chromium' (default, CDP-accelerated), 'brave' (Brave CDP-accelerated), 'firefox' (Playwright Firefox), 'camoufox' (anti-detection Firefox, pip install camoufox), or 'webkit' (Playwright WebKit) [env: VORTEX_ENGINE]",
     )
     parser.add_argument(
         "--headed",
