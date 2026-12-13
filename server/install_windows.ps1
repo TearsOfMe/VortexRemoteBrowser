@@ -1,6 +1,6 @@
 ﻿# ==============================================================================
 # VortexRemoteBrowser Native Windows 10/11 (x64) Companion Server Installer
-# - Installs/verifies Python 3.10+ venv, Rustwright, Playwright, PyAudioWPatch
+# - Installs/verifies Python 3.11+ venv (yt-dlp 2026.x needs 3.11), Rustwright, Playwright, PyAudioWPatch
 # - Checks/installs FFmpeg (NVENC / AMF / QSV / Media Foundation / libx264)
 # - Detects Chromium/Chrome/Edge or installs Playwright Chromium
 # - Verifies prebuilt native fast_pixconv.dll / fast_pixconv_avx2.dll
@@ -26,6 +26,7 @@ Write-Host ""
 
 function Find-Python {
     foreach ($cand in @(
+        @{ cmd = "py"; args = @("-3.13") },
         @{ cmd = "py"; args = @("-3.12") },
         @{ cmd = "py"; args = @("-3.11") },
         @{ cmd = "py"; args = @("-3") },
@@ -40,7 +41,7 @@ function Find-Python {
                 $parts = ($out | Select-Object -First 1).Trim().Split("|")
                 if ($parts.Length -eq 2) {
                     $ver = [Version]$parts[0]
-                    if ($ver -ge [Version]"3.10" -and (Test-Path $parts[1])) {
+                    if ($ver -ge [Version]"3.11" -and (Test-Path $parts[1])) {
                         return $parts[1]
                     }
                 }
@@ -50,18 +51,18 @@ function Find-Python {
     return $null
 }
 
-# 1. Python 3.10+
-Write-Host "[1/6] Checking Python 3.10+..." -ForegroundColor Yellow
+# 1. Python 3.11+ (current yt-dlp requires Python >= 3.11)
+Write-Host "[1/6] Checking Python 3.11+..." -ForegroundColor Yellow
 $PythonExe = Find-Python
 if (-not $PythonExe) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-        Write-Host "  Python 3.10+ not found. Installing Python 3.12 via winget..." -ForegroundColor Cyan
+        Write-Host "  Python 3.11+ not found. Installing Python 3.12 via winget..." -ForegroundColor Cyan
         winget install -e --id Python.Python.3.12 --accept-package-agreements --accept-source-agreements
         $env:Path = [System.Environment]::GetEnvironmentVariable("Path", "Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path", "User")
         $PythonExe = Find-Python
     }
     if (-not $PythonExe) {
-        Write-Host "ERROR: Python 3.10+ is required. Install from https://www.python.org/downloads/ (check 'Add python.exe to PATH') and re-run." -ForegroundColor Red
+        Write-Host "ERROR: Python 3.11+ is required. Install from https://www.python.org/downloads/ (check 'Add python.exe to PATH') and re-run." -ForegroundColor Red
         exit 1
     }
 }
@@ -71,6 +72,14 @@ Write-Host "  Using Python: $PythonExe" -ForegroundColor Green
 Write-Host "[2/6] Creating virtual environment (.venv) and installing Python dependencies..." -ForegroundColor Yellow
 $VenvDir = Join-Path $ScriptDir ".venv"
 $VenvPy  = Join-Path $VenvDir "Scripts\python.exe"
+# Recreate an old .venv built with Python < 3.11: yt-dlp (YouTube) no longer installs there
+if (Test-Path $VenvPy) {
+    $venvVer = & $VenvPy -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>$null
+    if (-not $venvVer -or ([Version]($venvVer | Select-Object -First 1).Trim() -lt [Version]"3.11")) {
+        Write-Host "  Existing .venv uses Python $venvVer (< 3.11). Recreating it with $PythonExe ..." -ForegroundColor Cyan
+        Remove-Item -Recurse -Force $VenvDir
+    }
+}
 if (-not (Test-Path $VenvPy)) {
     & $PythonExe -m venv $VenvDir
 }
