@@ -1,4 +1,5 @@
 playwright>=1.40.0
+patchright>=1.50.0
 rustwright>=0.3.0
 websockets>=12.0
 lz4>=4.3.0
