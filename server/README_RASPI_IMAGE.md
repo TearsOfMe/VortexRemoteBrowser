@@ -27,7 +27,7 @@ With these prebuilt Raspberry Pi images, **no manual setup is required**: flash 
 * **Alternative Browser Engine:** **Playwright Firefox** + **`firefox-esr 153.7.0esr`** pre-installed
 * **Automation Core:** **Rustwright** (`VORTEX_USE_RUSTWRIGHT=1`) for fast zero-overhead DirectCDP streaming
 * **VortexRemoteBrowser Server (`/home/pi/vortexremotebrowser/server`):**
-  * Python `.venv` with all dependencies (`rustwright`, `playwright`, `websockets`, `lz4`, `Pillow`, `PyTurboJPEG`)
+  * Python `.venv` with all dependencies (`rustwright`, `playwright`, `patchright`, `websockets`, `lz4`, `Pillow`, `PyTurboJPEG`, `yt-dlp` with `deno` for YouTube in the external player)
   * Target-optimized native ARM64 `fast_pixconv.so` (TurboJPEG + LZ4 + OpenMP)
   * `pulseaudio` / `pulseaudio-utils` for AHI audio streaming to AmigaOS 4
   * Enabled systemd services: `vortexremotebrowser.service`, `ssh.service`, `avahi-daemon.service`
@@ -67,7 +67,7 @@ sync
 3. On the **very first boot**, wait about **60–90 seconds** while the filesystem expands automatically and `vortexremotebrowser.service` starts.
 4. In **VortexRemoteBrowser** on **AmigaOS 4.1**:
    * Enter the Pi's hostname (`vortexremotebrowser.local`, `vortexremotebrowser-rpi3.local`, or `vortexremotebrowser-rpi5.local`) or its IP address from your router.
-   * Default ports: **7788** (Video / Control) and **9757** (Audio).
+   * Default ports: **7788** (Video / Control) and **9757** (same protocol as 7788).
    * Click **Connect** — done!
 
 ---
@@ -97,6 +97,14 @@ sudo vortex-engine firefox
 # Switch back to Ungoogled-Chromium:
 sudo vortex-engine chromium
 ```
+
+#### Browser Core & Cloudflare-Protected Sites
+The browser core can be chosen in the Amiga client's settings, like on any other server:
+* **Automatic** (default) keeps the image's setting: **Rustwright**, the fastest path.
+* **Patchright** is a stealth Chromium core that gets past Cloudflare checks (for example ko-fi.com or rumble.com). It works best together with **Browser mode: headed** (the browser then runs in an invisible Xvfb display, which costs some extra CPU and RAM; on a Pi 3 it can feel slow).
+* **Playwright** is the plain standard core.
+
+The Amiga sends its choice on every connect, so nothing needs to be changed on the Pi. Details: [docs/GUIDE.md, section 5](../docs/GUIDE.md#5-browser-core-and-headed-mode).
 
 #### Adjust Resolution, FPS & Bitrate
 All server defaults live in `/etc/default/vortexremotebrowser`:
@@ -150,6 +158,23 @@ cd server
 
 ---
 
+### 9. Download & Updating an Already Flashed Pi
+
+The current images are attached to the [GitHub releases](https://github.com/TearsOfMe/VortexRemoteBrowser/releases) as `vortexremotebrowser-rpi3/rpi4/rpi5-arm64.img.xz` with a `.sha256` file each.
+
+A Pi that is already running does not need to be reflashed. Update the server over SSH (`ssh pi@vortexremotebrowser.local`, password `vortex` unless you changed it):
+```bash
+cd /home/pi/vortexremotebrowser/server
+for f in server.py requirements.txt startpage.html darkreader.js; do
+    curl -fsSL -o "$f" "https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/$f"
+done
+.venv/bin/pip install -U -r requirements.txt   # current yt-dlp + Deno, Patchright
+sudo systemctl restart vortexremotebrowser.service
+```
+This brings the newest server, including the YouTube fix for the external player and the Patchright core. Your settings in `/etc/default/vortexremotebrowser` stay as they are.
+
+---
+
 ## Deutsch
 
 Mit den fertigen Raspberry-Pi-Images benötigt dein Raspberry Pi **keine manuelle Installation** mehr: Image auf eine microSD-Karte schreiben, Karte einlegen, Raspberry Pi einschalten – der **VortexRemoteBrowser Server** startet automatisch und ist sofort für den AmigaOS-4-Client erreichbar.
@@ -175,7 +200,7 @@ Mit den fertigen Raspberry-Pi-Images benötigt dein Raspberry Pi **keine manuell
 * **Alternative Browser-Engine:** **Playwright Firefox** + **`firefox-esr 153.7.0esr`** komplett vorinstalliert
 * **Automation-Core:** **Rustwright** (`VORTEX_USE_RUSTWRIGHT=1`) für schnelles DirectCDP-Streaming
 * **VortexRemoteBrowser Server (`/home/pi/vortexremotebrowser/server`):**
-  * Python-`.venv` mit allen Abhängigkeiten (`rustwright`, `playwright`, `websockets`, `lz4`, `Pillow`, `PyTurboJPEG`)
+  * Python-`.venv` mit allen Abhängigkeiten (`rustwright`, `playwright`, `patchright`, `websockets`, `lz4`, `Pillow`, `PyTurboJPEG`, `yt-dlp` mit `deno` für YouTube im externen Player)
   * Nativ für das jeweilige Pi-Modell kompiliertes `fast_pixconv.so` (TurboJPEG + LZ4 + OpenMP)
   * `pulseaudio` / `pulseaudio-utils` für AHI-Audiostreaming an den Amiga
   * Aktivierte Systemdienste: `vortexremotebrowser.service`, `ssh.service`, `avahi-daemon.service`
@@ -215,7 +240,7 @@ sync
 3. Beim **allerersten Start** ca. **60–90 Sekunden** warten (einmalige Dateisystem-Erweiterung auf die volle SD-Kartengröße + Start von `vortexremotebrowser.service`).
 4. Auf dem **AmigaOS 4.1**-System in **VortexRemoteBrowser**:
    * Als Server-Adresse entweder den Hostnamen (`vortexremotebrowser.local`, `vortexremotebrowser-rpi3.local` oder `vortexremotebrowser-rpi5.local`) oder die IP-Adresse des Pi aus dem Router eintragen.
-   * Standard-Ports: **7788** (Video/Steuerung) und **9757** (Audio).
+   * Standard-Ports: **7788** (Video/Steuerung) und **9757** (gleiches Protokoll wie 7788).
    * Auf **Verbinden** klicken – fertig!
 
 ---
@@ -245,6 +270,14 @@ sudo vortex-engine firefox
 # Wieder zurück auf Ungoogled-Chromium:
 sudo vortex-engine chromium
 ```
+
+#### Browser-Kern & Seiten mit Cloudflare-Schutz
+Den Browser-Kern wählst du wie bei jedem anderen Server in den Einstellungen des Amiga-Clients:
+* **Automatisch** (Standard) behält die Einstellung des Images: **Rustwright**, der schnellste Weg.
+* **Patchright** ist ein getarnter Chromium-Kern, der an Cloudflare-Prüfungen vorbeikommt (z. B. ko-fi.com oder rumble.com). Am besten zusammen mit **Browser-Modus: headed** (der Browser läuft dann in einem unsichtbaren Xvfb-Bildschirm, das kostet etwas mehr CPU und RAM; auf einem Pi 3 kann es träge wirken).
+* **Playwright** ist der einfache Standard-Kern.
+
+Der Amiga schickt seine Wahl bei jeder Verbindung mit, auf dem Pi musst du nichts ändern. Details: [docs/ANLEITUNG.md, Abschnitt 5](../docs/ANLEITUNG.md#5-browser-kern-und-headed-modus).
 
 #### Auflösung, FPS & Bitrate anpassen
 Alle Startparameter stehen in `/etc/default/vortexremotebrowser`:
@@ -295,3 +328,21 @@ cd server
 ./build_rpi_image.sh rpi4
 ./build_rpi_image.sh rpi5
 ```
+
+
+---
+
+### 9. Download & Aktualisieren eines schon geflashten Pi
+
+Die aktuellen Images hängen an den [GitHub-Releases](https://github.com/TearsOfMe/VortexRemoteBrowser/releases) als `vortexremotebrowser-rpi3/rpi4/rpi5-arm64.img.xz`, jeweils mit `.sha256`-Datei.
+
+Ein Pi, der schon läuft, muss nicht neu geflasht werden. Aktualisiere den Server per SSH (`ssh pi@vortexremotebrowser.local`, Passwort `vortex`, falls du es nicht geändert hast):
+```bash
+cd /home/pi/vortexremotebrowser/server
+for f in server.py requirements.txt startpage.html darkreader.js; do
+    curl -fsSL -o "$f" "https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/$f"
+done
+.venv/bin/pip install -U -r requirements.txt   # aktuelles yt-dlp + Deno, Patchright
+sudo systemctl restart vortexremotebrowser.service
+```
+Damit bekommst du den neuesten Server, inklusive YouTube-Fix für den externen Player und Patchright-Kern. Deine Einstellungen in `/etc/default/vortexremotebrowser` bleiben erhalten.
