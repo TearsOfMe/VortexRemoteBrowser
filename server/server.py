@@ -5568,7 +5568,19 @@ class AmigaClientSession:
                         },
                     )
                 else:
-                    await cdp_sess.send("Emulation.clearDeviceMetricsOverride")
+                    # Pin the desktop viewport to the Amiga window instead of clearing the
+                    # override: a clear here also wiped Playwright's viewport emulation, so the
+                    # page rendered at the real window size and the Amiga client had to scale
+                    # (blurry) until the user resized the window.
+                    await cdp_sess.send(
+                        "Emulation.setDeviceMetricsOverride",
+                        {
+                            "width": int(self.width),
+                            "height": int(self.height),
+                            "deviceScaleFactor": 1,
+                            "mobile": False,
+                        },
+                    )
             except Exception:
                 pass
         try:
@@ -9092,6 +9104,77 @@ class AmigaClientSession:
         except Exception:
             self._pending_ack_tasks = max(0, self._pending_ack_tasks - 1)
 
+    def _check_screencast_frame_size(self, params: dict) -> None:
+        """Self-heal when screencast frames stop matching the Amiga window.
+
+        After some navigations Chromium can drop the viewport emulation; frames then
+        arrive at another size and the client scales them (blurry) until the user
+        resizes the window. Detect that from the frame metadata and re-pin the viewport.
+        """
+        try:
+            md = params.get("metadata") or {}
+            dw = int(round(float(md.get("deviceWidth") or 0)))
+            dh = int(round(float(md.get("deviceHeight") or 0)))
+        except Exception:
+            return
+        if dw <= 0 or dh <= 0 or getattr(self, "_full_desktop_mode", False) or self._switching_tab:
+            return
+        if abs(dw - self.width) <= 2 and abs(dh - self.height) <= 2:
+            return
+        now = time.monotonic()
+        if getattr(self, "_viewport_resync_task", None) is not None:
+            return
+        if now - getattr(self, "_last_viewport_resync", 0.0) < 2.0:
+            return
+        self._last_viewport_resync = now
+        logger.info(
+            "Screencast frame %dx%d does not match Amiga window %dx%d -> re-pinning viewport",
+            dw, dh, self.width, self.height,
+        )
+        try:
+            t = asyncio.get_running_loop().create_task(self._resync_viewport())
+        except RuntimeError:
+            return
+        self._viewport_resync_task = t
+        self.background_tasks.add(t)
+
+        def _done(task: asyncio.Task) -> None:
+            self.background_tasks.discard(task)
+            self._viewport_resync_task = None
+
+        t.add_done_callback(_done)
+
+    async def _resync_viewport(self) -> None:
+        page = self.page
+        gen = self._tab_generation
+        if page is None or not self.running:
+            return
+        try:
+            await page.set_viewport_size({"width": self.width, "height": self.height})
+        except Exception:
+            pass
+        if self.cdp is not None and self._tab_generation == gen and self.page is page:
+            try:
+                mobile = bool(self._current_spoof_spec().get("is_mobile"))
+                metrics = {
+                    "width": int(self.width),
+                    "height": int(self.height),
+                    "deviceScaleFactor": 1,
+                    "mobile": mobile,
+                }
+                if mobile:
+                    metrics["screenWidth"] = int(self.width)
+                    metrics["screenHeight"] = int(self.height)
+                await asyncio.wait_for(self.cdp.send("Emulation.setDeviceMetricsOverride", metrics), timeout=2.0)
+            except Exception:
+                pass
+        if self.is_chromium_engine and self._tab_generation == gen and self.page is page and self.running:
+            await self._stop_screencast()
+            await self._start_screencast()
+        self.last_frame_hash = None
+        self._trigger_full_refresh(True)
+        self._schedule_delayed_frames()
+
     async def _start_screencast(self) -> bool:
         """Start CDP Page.screencast — push-based frame delivery with 2-frame backpressure."""
         if not self.cdp or not self.page or self.screencast_active:
@@ -9102,6 +9185,7 @@ class AmigaClientSession:
 
             def _screencast_handler(params: dict) -> None:
                 self.last_screencast_frame_time = time.monotonic()
+                self._check_screencast_frame_size(params)
                 q = self.screencast_queue
                 if q is not None:
                     was_full = q.full()
