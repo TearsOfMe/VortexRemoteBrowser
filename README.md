@@ -47,7 +47,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 #### Rendering-Server (Backend)
 * **Hardware:** Beliebiger x86_64/ARM64 Linux-PC, **Windows 10/11 PC (x64)**, Mac (Apple Silicon / Intel) oder **Raspberry Pi 3 / 4 / 5** (min. **1 GB RAM** mit ZRAM auf Pi 3; **2–8 GB RAM** auf Pi 4/5 oder Desktop optimal).
-* **Software:** Linux/Windows/macOS mit Python 3.10+, **Rustwright** + Playwright, **Ungoogled-Chromium** / Chrome / Edge (Standard) oder **Firefox**, `pulseaudio`/`pipewire-pulse` (Linux) bzw. `PyAudioWPatch`/VB-Cable (Windows) – oder fertig geflashtes [Raspberry-Pi-SD-Image](server/README_RASPI_IMAGE.md).
+* **Software:** Linux/Windows/macOS mit Python 3.11+, **Rustwright** + Playwright, **Ungoogled-Chromium** / Chrome / Edge (Standard) oder **Firefox**, `pulseaudio`/`pipewire-pulse` (Linux) bzw. `PyAudioWPatch`/VB-Cable (Windows) – oder fertig geflashtes [Raspberry-Pi-SD-Image](server/README_RASPI_IMAGE.md).
 
 ---
 
@@ -247,7 +247,7 @@ VortexRemoteBrowser 1.2.3 renders modern websites via headless Chromium (Playwri
 
 #### Rendering Server (Backend)
 * **Hardware:** Any x86_64/ARM64 Linux PC, **Windows 10/11 PC (x64)**, Mac (Apple Silicon / Intel), or **Raspberry Pi 3 / 4 / 5** (1 GB RAM minimum with ZRAM on Pi 3; 2–8 GB RAM optimal).
-* **Software:** Linux/Windows/macOS with Python 3.10+, **Rustwright** + Playwright, **Ungoogled-Chromium** / Chrome / Edge (default) or **Firefox**, `pulseaudio`/`pipewire-pulse` (Linux) or `PyAudioWPatch`/VB-Cable (Windows) — or ready-to-flash [Raspberry Pi SD images](server/README_RASPI_IMAGE.md).
+* **Software:** Linux/Windows/macOS with Python 3.11+, **Rustwright** + Playwright, **Ungoogled-Chromium** / Chrome / Edge (default) or **Firefox**, `pulseaudio`/`pipewire-pulse` (Linux) or `PyAudioWPatch`/VB-Cable (Windows) — or ready-to-flash [Raspberry Pi SD images](server/README_RASPI_IMAGE.md).
 
 ---
 

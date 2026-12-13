@@ -30,7 +30,7 @@ Native Windows 10/11 server for **VortexRemoteBrowser (AmigaOS 4.1)** — no VM,
    powershell -ExecutionPolicy Bypass -File .\install_windows.ps1 -InstallAutostart
    ```
    Das Skript richtet automatisch ein:
-   - Python 3.10+ (bei Bedarf per `winget`) und `.venv` mit `rustwright`, `playwright`, `websockets`, `lz4`, `Pillow`, `PyAudioWPatch`
+   - Python 3.11+ (bei Bedarf per `winget`) und `.venv` mit `rustwright`, `playwright`, `websockets`, `lz4`, `Pillow`, `PyAudioWPatch`
    - `ffmpeg` (bei Bedarf per `winget`)
    - **Playwright Chromium** (*Chrome for Testing*, garantiert volle Extension-Unterstützung für stummes Windows-Audio & uBlock Origin)
    - Prüfung der nativen `fast_pixconv*.dll`
