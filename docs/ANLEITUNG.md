@@ -248,5 +248,6 @@ Die Auswahl vom Amiga speichert der Server in `~/.config/vortexremotebrowser/` (
 * **Hänger beim Klicken oder Navigieren**: Browser-Kern auf **Playwright** stellen und neu verbinden.
 * **Grafiktreiber friert ein (Linux)**: Server mit `--disable-gpu` starten.
 * **Schwere Seiten stürzen ab (Docker)**: Container mit `--shm-size=2g` starten.
+* **Externer Player startet nicht, „Requested format is not available“**: yt-dlp braucht eine JavaScript-Laufzeit (Deno ab 2.3, Bun ab 1.2.11 oder Node.js ab 22). Auf dem Server `python -m pip install -U -r requirements.txt` ausführen, das installiert auch Deno. Das Server-Log nennt die verwendete Laufzeit.
 * **Kein Ton**: Prüfen, ob auf dem Server PulseAudio oder PipeWire läuft.
 * **Server-Log ansehen**: `journalctl -u vortexremotebrowser.service -f`.
