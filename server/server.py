@@ -22,6 +22,7 @@ except ImportError:
     fcntl = None  # type: ignore
 import gc
 import hmac
+import importlib.util
 import getpass
 import glob
 import hashlib
@@ -4283,62 +4284,138 @@ _EXT_STREAM_COUNTER: int = 0
 _YTDLP_HAS_JS_RUNTIMES: Optional[bool] = None
 
 
-def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
-    """Returns (ytdlp_cmd, extra_js_flags, subproc_env) with a JS runtime (deno/bun/node/qjs) on PATH."""
-    global _YTDLP_HAS_JS_RUNTIMES
+# Minimum runtime versions yt-dlp's EJS challenge solver accepts (yt_dlp/utils/_jsruntime.py)
+_YTDLP_JS_MIN_VERSIONS: Dict[str, Tuple[int, ...]] = {"deno": (2, 3, 0), "bun": (1, 2, 11), "node": (22, 0, 0)}
+_JS_RUNTIME_VERSION_CACHE: Dict[str, Optional[Tuple[int, ...]]] = {}
+_JS_RUNTIME_WARNED: Set[str] = set()
+
+
+def _js_runtime_version(path: str) -> Optional[Tuple[int, ...]]:
+    """Returns the version tuple of a JS runtime binary (`<bin> --version`), cached per path."""
+    if path in _JS_RUNTIME_VERSION_CACHE:
+        return _JS_RUNTIME_VERSION_CACHE[path]
+    ver: Optional[Tuple[int, ...]] = None
+    try:
+        res = subprocess.run(
+            [path, "--version"], capture_output=True, text=True, timeout=15.0,
+            creationflags=_SUBPROC_NO_WINDOW,
+        )
+        m = re.search(r"(\d+)\.(\d+)\.(\d+)", (res.stdout or "") + " " + (res.stderr or ""))
+        if m:
+            ver = tuple(int(x) for x in m.groups())
+    except Exception as exc:
+        logger.debug("JS runtime version check failed for %s: %s", path, exc)
+    _JS_RUNTIME_VERSION_CACHE[path] = ver
+    return ver
+
+
+def _python_scripts_dirs() -> List[str]:
+    dirs: List[str] = []
+    try:
+        import sysconfig as _sysconfig
+        sp = _sysconfig.get_path("scripts")
+        if sp:
+            dirs.append(sp)
+    except Exception:
+        pass
     py_dir = os.path.dirname(sys.executable)
-    venv_ytdlp_win = os.path.join(py_dir, "yt-dlp.exe")
-    venv_ytdlp_unix = os.path.join(py_dir, "yt-dlp")
-    if os.path.isfile(venv_ytdlp_win):
-        ytdlp_cmd = [venv_ytdlp_win]
-    elif os.path.isfile(venv_ytdlp_unix):
-        ytdlp_cmd = [venv_ytdlp_unix]
+    dirs.append(py_dir)
+    dirs.append(os.path.join(py_dir, "Scripts"))
+    out: List[str] = []
+    for d in dirs:
+        if d and d not in out and os.path.isdir(d):
+            out.append(d)
+    return out
+
+
+def _find_in_dirs(dirs: List[str], name: str) -> Optional[str]:
+    for d in dirs:
+        for cand in ((name + ".exe", name) if _IS_WINDOWS else (name,)):
+            path = os.path.join(d, cand)
+            if os.path.isfile(path):
+                return path
+    return None
+
+
+def _resolve_ytdlp_cmd_and_env() -> Tuple[List[str], List[str], Dict[str, str]]:
+    """Returns (ytdlp_cmd, extra_js_flags, subproc_env) with a supported JS runtime for YouTube.
+
+    Prefers yt-dlp from the server's own Python (python -m yt_dlp), so the yt-dlp-ejs solver and the
+    pip 'deno' package from requirements.txt match. Runtimes are only used when yt-dlp supports their
+    version (Node.js < 22 fails YouTube's n/signature challenge).
+    """
+    scripts_dirs = _python_scripts_dirs()
+    ytdlp_cmd: List[str]
+    if importlib.util.find_spec("yt_dlp") is not None:
+        ytdlp_cmd = [sys.executable, "-m", "yt_dlp"]
     else:
-        sys_ytdlp = shutil.which("yt-dlp")
+        local = _find_in_dirs(scripts_dirs, "yt-dlp")
+        sys_ytdlp = local or shutil.which("yt-dlp")
         ytdlp_cmd = [sys_ytdlp] if sys_ytdlp else [sys.executable, "-m", "yt_dlp"]
+        if "ytdlp-missing" not in _JS_RUNTIME_WARNED:
+            _JS_RUNTIME_WARNED.add("ytdlp-missing")
+            logger.warning(
+                "yt-dlp is not installed in the server's Python (%s); using %s. Run "
+                "'%s -m pip install -r requirements.txt' so yt-dlp, its EJS solver and Deno match.",
+                sys.executable, ytdlp_cmd[0], sys.executable,
+            )
 
     env = dict(os.environ)
     js_runtime_spec = ""
 
-    # 1. Prefer system/user Deno, Bun, Node.js, or QuickJS for yt-dlp EJS challenges
-    runtime_candidates: List[Tuple[str, Optional[str]]] = [
-        ("deno", shutil.which("deno") or os.path.expanduser("~/.deno/bin/deno.exe" if _IS_WINDOWS else "~/.deno/bin/deno")),
-        ("bun", shutil.which("bun") or os.path.expanduser("~/.bun/bin/bun.exe" if _IS_WINDOWS else "~/.bun/bin/bun")),
-        ("node", shutil.which("node") or shutil.which("nodejs")),
-        ("quickjs", shutil.which("qjs")),
-    ]
-    for rt_name, rt_path in runtime_candidates:
-        if rt_path and os.path.isfile(rt_path):
-            js_runtime_spec = f"{rt_name}:{rt_path}"
-            rt_dir = os.path.dirname(rt_path)
-            if rt_dir and rt_dir not in env.get("PATH", ""):
-                env["PATH"] = rt_dir + os.pathsep + env.get("PATH", "")
-            break
+    candidates: List[Tuple[str, Optional[str]]] = []
+    # 1. Deno: pip package 'deno' (requirements.txt), then PATH and ~/.deno
+    candidates.append(("deno", _find_in_dirs(scripts_dirs, "deno")))
+    candidates.append(("deno", shutil.which("deno")))
+    candidates.append(("deno", os.path.expanduser("~/.deno/bin/deno.exe" if _IS_WINDOWS else "~/.deno/bin/deno")))
+    # 2. Bun
+    candidates.append(("bun", shutil.which("bun")))
+    candidates.append(("bun", os.path.expanduser("~/.bun/bin/bun.exe" if _IS_WINDOWS else "~/.bun/bin/bun")))
+    # 3. Node.js: system node, then Playwright's bundled node
+    candidates.append(("node", shutil.which("node") or shutil.which("nodejs")))
+    try:
+        import playwright as _pw_mod
+        pw_driver_dir = os.path.join(os.path.dirname(_pw_mod.__file__), "driver")
+        candidates.append(("node", os.path.join(pw_driver_dir, "node.exe" if _IS_WINDOWS else "node")))
+    except Exception:
+        pass
+    # 4. QuickJS (slow, last resort)
+    candidates.append(("quickjs", shutil.which("qjs")))
 
-    # 2. Fallback to Playwright's bundled node if no system JS runtime was found
-    if not js_runtime_spec:
-        try:
-            import playwright as _pw_mod
-            pw_driver_dir = os.path.join(os.path.dirname(_pw_mod.__file__), "driver")
-            cand = os.path.join(pw_driver_dir, "node.exe" if _IS_WINDOWS else "node")
-            if os.path.isfile(cand):
-                js_runtime_spec = f"node:{cand}"
-                env["PATH"] = pw_driver_dir + os.pathsep + env.get("PATH", "")
-        except Exception:
-            pass
+    rejected: List[str] = []
+    for rt_name, rt_path in candidates:
+        if not rt_path or not os.path.isfile(rt_path):
+            continue
+        min_ver = _YTDLP_JS_MIN_VERSIONS.get(rt_name)
+        if min_ver is not None:
+            ver = _js_runtime_version(rt_path)
+            if ver is None or ver < min_ver:
+                rejected.append(f"{rt_name} {'.'.join(map(str, ver)) if ver else '?'} ({rt_path})")
+                continue
+        js_runtime_spec = f"{rt_name}:{rt_path}"
+        rt_dir = os.path.dirname(rt_path)
+        if rt_dir and rt_dir not in env.get("PATH", ""):
+            env["PATH"] = rt_dir + os.pathsep + env.get("PATH", "")
+        break
 
     extra_flags: List[str] = []
     if js_runtime_spec:
         caps = _ytdlp_option_caps(ytdlp_cmd)
         if caps.get("--js-runtimes", True):
             extra_flags = ["--js-runtimes", js_runtime_spec]
-            if caps.get("--remote-components", False):
+            if caps.get("--remote-components", True):
                 extra_flags.extend(["--remote-components", "ejs:github"])
-    else:
+        if rejected and "rejected" not in _JS_RUNTIME_WARNED:
+            _JS_RUNTIME_WARNED.add("rejected")
+            logger.info("yt-dlp JS runtime: using %s (skipped unsupported: %s)", js_runtime_spec, "; ".join(rejected))
+    elif "no-runtime" not in _JS_RUNTIME_WARNED:
+        _JS_RUNTIME_WARNED.add("no-runtime")
         logger.warning(
-            "No JavaScript runtime (Deno/Node/Bun/QuickJS) found for yt-dlp: YouTube will report "
-            "'Requested format is not available' and the external player cannot start. Install Deno "
-            "(Windows: winget install DenoLand.Deno) or keep Playwright installed (bundled node)."
+            "No supported JavaScript runtime for yt-dlp (needs Deno >= 2.3, Bun >= 1.2.11 or Node.js >= 22)%s: "
+            "YouTube will report 'Requested format is not available' and the external player cannot start. "
+            "Fix: '%s -m pip install deno' (or winget install DenoLand.Deno on Windows).",
+            (" - skipped: " + "; ".join(rejected)) if rejected else "",
+            sys.executable,
         )
     return ytdlp_cmd, extra_flags, env
 
@@ -4368,44 +4445,33 @@ def _log_ytdlp_stderr(stage: str, sid: str, err_txt: str) -> None:
 
 
 def _ytdlp_option_caps(ytdlp_cmd: List[str]) -> Dict[str, bool]:
-    """Detects whether yt-dlp supports --js-runtimes / --remote-components.
+    """Detects whether yt-dlp supports --js-runtimes / --remote-components (both since 2025.11).
 
-    Uses the in-process yt_dlp option parser when available (instant, no subprocess), otherwise
-    `yt-dlp --help` with a generous timeout. Only a successful detection is cached: a slow first
-    start on Windows (virus scanner, cold venv) must not permanently disable the JS runtime,
-    because without it YouTube offers no formats at all ("Requested format is not available").
+    Reads the installed version via importlib.metadata (no subprocess: `yt-dlp --help` took 30 s on
+    some Windows PCs and delayed every external-player launch). Unknown versions are assumed current,
+    because requirements.txt pins a newer yt-dlp. The result is cached for the server's lifetime.
     """
     global _YTDLP_OPTION_CAPS, _YTDLP_HAS_JS_RUNTIMES
     if _YTDLP_OPTION_CAPS is not None:
         return _YTDLP_OPTION_CAPS
-    wanted = ("--js-runtimes", "--remote-components")
+    supported = True
     try:
-        from yt_dlp.options import create_parser as _ytdlp_create_parser  # type: ignore
-        parser = _ytdlp_create_parser()
-        caps = {opt: bool(parser.has_option(opt)) for opt in wanted}
-        _YTDLP_OPTION_CAPS = caps
-        _YTDLP_HAS_JS_RUNTIMES = caps["--js-runtimes"]
-        return caps
+        from importlib import metadata as _ilm
+        ver_txt = _ilm.version("yt-dlp")
+        m = re.match(r"(\d{4})\.(\d{1,2})\.(\d{1,2})", ver_txt or "")
+        if m:
+            supported = tuple(int(x) for x in m.groups()) >= (2025, 11, 12)
+            if not supported:
+                logger.warning(
+                    "yt-dlp %s is too old for YouTube (needs >= 2025.11.12 with --js-runtimes). Run: %s -m pip install -U \"yt-dlp[default,deno]\"",
+                    ver_txt, sys.executable,
+                )
     except Exception:
         pass
-    try:
-        res = subprocess.run(
-            [*ytdlp_cmd, "--help"],
-            capture_output=True,
-            text=True,
-            timeout=30.0,
-            creationflags=_SUBPROC_NO_WINDOW,
-        )
-        help_txt = res.stdout or ""
-        if res.returncode == 0 and help_txt:
-            caps = {opt: (opt in help_txt) for opt in wanted}
-            _YTDLP_OPTION_CAPS = caps
-            _YTDLP_HAS_JS_RUNTIMES = caps["--js-runtimes"]
-            return caps
-    except Exception as exc:
-        logger.info("yt-dlp capability check failed (%s); assuming a current yt-dlp with --js-runtimes", exc)
-    # Unknown (not cached): requirements.txt pins yt-dlp >= 2026.11, which supports --js-runtimes.
-    return {"--js-runtimes": True, "--remote-components": False}
+    caps = {"--js-runtimes": supported, "--remote-components": supported}
+    _YTDLP_OPTION_CAPS = caps
+    _YTDLP_HAS_JS_RUNTIMES = supported
+    return caps
 
 
 def _write_netscape_cookies_file(cookies: List[Dict[str, Any]], dest_path: str) -> bool:

@@ -248,5 +248,6 @@ The server stores the Amiga's choices in `~/.config/vortexremotebrowser/` (`core
 * **Hangs when clicking or navigating**: set the browser core to **Playwright** and reconnect.
 * **Graphics driver freezes (Linux)**: start the server with `--disable-gpu`.
 * **Heavy pages crash (Docker)**: start the container with `--shm-size=2g`.
+* **External player does not start, "Requested format is not available"**: yt-dlp needs a JavaScript runtime (Deno 2.3+, Bun 1.2.11+ or Node.js 22+). Run `python -m pip install -U -r requirements.txt` on the server; it installs Deno as well. The server log names the runtime in use.
 * **No sound**: check that PulseAudio or PipeWire is running on the server.
 * **Show the server log**: `journalctl -u vortexremotebrowser.service -f`.
