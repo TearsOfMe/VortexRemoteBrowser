@@ -5568,19 +5568,10 @@ class AmigaClientSession:
                         },
                     )
                 else:
-                    # Pin the desktop viewport to the Amiga window instead of clearing the
-                    # override: a clear here also wiped Playwright's viewport emulation, so the
-                    # page rendered at the real window size and the Amiga client had to scale
-                    # (blurry) until the user resized the window.
-                    await cdp_sess.send(
-                        "Emulation.setDeviceMetricsOverride",
-                        {
-                            "width": int(self.width),
-                            "height": int(self.height),
-                            "deviceScaleFactor": 1,
-                            "mobile": False,
-                        },
-                    )
+                    # Desktop: leave the viewport to Playwright's own emulation. Setting a second
+                    # override on this CDP session kept a stale size after a later @RESIZE, and the
+                    # page was then laid out narrower than the frame (content left, empty right).
+                    await cdp_sess.send("Emulation.clearDeviceMetricsOverride")
             except Exception:
                 pass
         try:
@@ -6766,6 +6757,7 @@ class AmigaClientSession:
             return
 
         now = time.monotonic()
+        self._viewport_resync_count = 0
         self.force_full_frame = True
         self.active_until = now + 2.0
         self.force_frame_event.set()
@@ -9120,12 +9112,28 @@ class AmigaClientSession:
         if dw <= 0 or dh <= 0 or getattr(self, "_full_desktop_mode", False) or self._switching_tab:
             return
         if abs(dw - self.width) <= 2 and abs(dh - self.height) <= 2:
+            self._viewport_mismatch_since = 0.0
             return
         now = time.monotonic()
         if getattr(self, "_viewport_resync_task", None) is not None:
             return
-        if now - getattr(self, "_last_viewport_resync", 0.0) < 2.0:
+        # Frames still in flight right after a client @RESIZE have the old size: only act
+        # when the mismatch persists, and give up after a few tries instead of re-pinning
+        # forever (which made the window content shrink and grow over and over).
+        if now - getattr(self, "_last_client_resize", 0.0) < 3.0:
             return
+        since = getattr(self, "_viewport_mismatch_since", 0.0)
+        if not since:
+            self._viewport_mismatch_since = now
+            return
+        if now - since < 1.0:
+            return
+        if now - getattr(self, "_last_viewport_resync", 0.0) < 5.0:
+            return
+        if getattr(self, "_viewport_resync_count", 0) >= 3:
+            return
+        self._viewport_resync_count = getattr(self, "_viewport_resync_count", 0) + 1
+        self._viewport_mismatch_since = 0.0
         self._last_viewport_resync = now
         logger.info(
             "Screencast frame %dx%d does not match Amiga window %dx%d -> re-pinning viewport",
@@ -9153,19 +9161,14 @@ class AmigaClientSession:
             await page.set_viewport_size({"width": self.width, "height": self.height})
         except Exception:
             pass
-        if self.cdp is not None and self._tab_generation == gen and self.page is page:
+        if (
+            self.cdp is not None
+            and self._tab_generation == gen
+            and self.page is page
+            and self._current_spoof_spec().get("is_mobile")
+        ):
             try:
-                mobile = bool(self._current_spoof_spec().get("is_mobile"))
-                metrics = {
-                    "width": int(self.width),
-                    "height": int(self.height),
-                    "deviceScaleFactor": 1,
-                    "mobile": mobile,
-                }
-                if mobile:
-                    metrics["screenWidth"] = int(self.width)
-                    metrics["screenHeight"] = int(self.height)
-                await asyncio.wait_for(self.cdp.send("Emulation.setDeviceMetricsOverride", metrics), timeout=2.0)
+                await self._apply_spoof_cdp_to_session(self.cdp, target_page=page)
             except Exception:
                 pass
         if self.is_chromium_engine and self._tab_generation == gen and self.page is page and self.running:
@@ -12863,6 +12866,8 @@ class AmigaClientSession:
                 dims = cmd.split(":", 1)[1].lower().split("x")
                 new_w = max(320, min(1920, int(dims[0]) & ~1))
                 new_h = max(200, min(1080, int(dims[1]) & ~1))
+                self._last_client_resize = time.monotonic()
+                self._viewport_resync_count = 0
                 if (new_w, new_h) != (self.width, self.height):
                     logger.info("Syncing browser viewport 1:1 to Amiga window: %dx%d", new_w, new_h)
                     self.width = new_w
@@ -15697,6 +15702,38 @@ async def run_server(args: argparse.Namespace) -> None:
                 await asyncio.sleep(0.05)
             return True
 
+        async def _prime_launch_settings_from_client(reader: asyncio.StreamReader) -> None:
+            """Apply the client's @HEADED / @CORE choice before the browser is launched.
+
+            The client sends its settings right after connecting, but the browser used to be
+            launched before they were read, so a change only took effect one connect later
+            (headless stayed headless, Patchright was not used). Peek at the bytes already
+            received, without consuming them; the session still handles the commands normally.
+            """
+            global _server_headed_override, _server_core_override
+            deadline = time.monotonic() + 1.0
+            buf = b""
+            while time.monotonic() < deadline and not reader.at_eof():
+                buf = bytes(getattr(reader, "_buffer", b"") or b"")
+                if b"@SPOOF:" in buf or b"@PROFILE:" in buf:
+                    break
+                await asyncio.sleep(0.05)
+            m = re.search(rb"@HEADED:([A-Za-z0-9]+)", buf)
+            if m:
+                val = m.group(1).decode("ascii", "ignore").lower()
+                headed = val not in ("0", "false", "off", "no")
+                if headed != _server_headed_override:
+                    _server_headed_override = headed
+                    _save_headed_override(headed)
+                    logger.info("Client handshake: headed browser mode = %s (applied to this launch)", headed)
+            m = re.search(rb"@CORE:([A-Za-z]+)", buf)
+            if m:
+                val = m.group(1).decode("ascii", "ignore").lower()
+                if val in _VALID_CORES and val != _server_core_override:
+                    _server_core_override = val
+                    _save_core_override(val)
+                    logger.info("Client handshake: automation core = %s (applied to this launch)", val)
+
         async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             nonlocal active_session
             if not await _admit_client(reader, writer):
@@ -15727,6 +15764,11 @@ async def run_server(args: argparse.Namespace) -> None:
                         except Exception:
                             pass
                         return
+
+                    try:
+                        await _prime_launch_settings_from_client(reader)
+                    except Exception as exc:
+                        logger.debug("Could not read client launch settings early: %s", exc)
 
                     # Send immediate status hint to Amiga while browser starts on-demand
                     try:
