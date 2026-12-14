@@ -5477,6 +5477,7 @@ class AmigaClientSession:
                                 pass
                         # Apply active OS/Device Spoofing profile on this page's DirectCDP session
                         await self._apply_spoof_cdp_to_session(self.cdp, target_page=target_page)
+                        await self._verify_mobile_metrics(target_page)
                         # Listen for Page.fileChooserOpened, Input.dragIntercepted, Page.windowOpen & unexpected close on DirectCDP
                         if (
                             self.cdp is direct
@@ -5501,6 +5502,7 @@ class AmigaClientSession:
             self.cdp = base_cdp
             if self.cdp is not None:
                 await self._apply_spoof_cdp_to_session(self.cdp, target_page=target_page)
+                await self._verify_mobile_metrics(target_page)
 
     def _current_spoof_spec(self) -> Dict[str, Any]:
         spec = build_spoof_profile_spec(
@@ -5585,6 +5587,19 @@ class AmigaClientSession:
         if not getattr(self, "_full_desktop_mode", False):
             try:
                 if spec["is_mobile"]:
+                    # Playwright keeps its own mobile viewport override (from the launch size,
+                    # 1920x1080) and it can win over ours: the page was then laid out at the old
+                    # size and squeezed into the Amiga-sized frame (blurry, squashed text). Bring
+                    # Playwright's viewport to the window size first, then set ours.
+                    if target_page is not None:
+                        try:
+                            vs = target_page.viewport_size or {}
+                            if (vs.get("width"), vs.get("height")) != (int(self.width), int(self.height)):
+                                await target_page.set_viewport_size(
+                                    {"width": int(self.width), "height": int(self.height)}
+                                )
+                        except Exception:
+                            pass
                     await cdp_sess.send(
                         "Emulation.setDeviceMetricsOverride",
                         {
@@ -5612,6 +5627,44 @@ class AmigaClientSession:
         except Exception:
             pass
 
+    async def _verify_mobile_metrics(self, page: Optional[Page] = None) -> None:
+        """Mobile profile: check that the page really got the Amiga window size.
+
+        The screencast frame always has the window size, so a stale emulation (page laid
+        out at 1920x1080 and scaled into the frame) can't be seen from the frame. The page's
+        own screen size can: with our override it equals the window. Re-pin once if not.
+        """
+        page = page or self.page
+        if (
+            page is None
+            or self.cdp is None
+            or not self.is_chromium_engine
+            or getattr(self, "_full_desktop_mode", False)
+            or not self._current_spoof_spec().get("is_mobile")
+        ):
+            return
+        for attempt in range(2):
+            try:
+                sw, sh = await asyncio.wait_for(page.evaluate("[screen.width, screen.height]"), timeout=1.5)
+            except Exception:
+                return
+            if abs(int(sw) - self.width) <= 2 and abs(int(sh) - self.height) <= 2:
+                return
+            if attempt:
+                logger.warning("Mobile emulation still %sx%s instead of %dx%d", sw, sh, self.width, self.height)
+                return
+            logger.info("Mobile emulation is %sx%s, window %dx%d -> re-pinning", sw, sh, self.width, self.height)
+            try:
+                await page.set_viewport_size({"width": self.width, "height": self.height})
+            except Exception:
+                pass
+            await self._apply_spoof_cdp_to_session(self.cdp, target_page=page)
+            if self.page is page and self.running:
+                await self._stop_screencast()
+                await self._start_screencast()
+                self.last_frame_hash = None
+                self._trigger_full_refresh(True)
+
     async def _apply_spoof_profile(self, raw_profile: str, reload_active: bool = False) -> None:
         new_id = normalize_spoof_profile(raw_profile)
         changed = (new_id != self.spoof_profile)
@@ -5637,6 +5690,7 @@ class AmigaClientSession:
         # Apply to active tab CDP immediately
         if self.cdp is not None and self.is_chromium_engine:
             await self._apply_spoof_cdp_to_session(self.cdp, target_page=self.page)
+            await self._verify_mobile_metrics(self.page)
 
         # Apply to any background tabs as well
         for tab in list(self.tabs):
@@ -9211,6 +9265,7 @@ class AmigaClientSession:
         if self.is_chromium_engine and self._tab_generation == gen and self.page is page and self.running:
             await self._stop_screencast()
             await self._start_screencast()
+            await self._verify_mobile_metrics(page)
         self.last_frame_hash = None
         self._trigger_full_refresh(True)
         self._schedule_delayed_frames()
@@ -12926,6 +12981,7 @@ class AmigaClientSession:
                                 await self._apply_spoof_cdp_to_session(self.cdp, target_page=self.page)
                             await self._stop_screencast()
                             await self._start_screencast()
+                            await self._verify_mobile_metrics(self.page)
                     self._trigger_full_refresh(True)
                 else:
                     self._trigger_full_refresh(True)
