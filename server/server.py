@@ -2318,6 +2318,35 @@ except Exception as _tj_init_err:
 
 
 
+def _jpeg_size_from_b64(data: Any) -> Optional[Tuple[int, int]]:
+    """Width and height of a base64 JPEG, read from its SOF header only (no decode)."""
+    if not data or not isinstance(data, str):
+        return None
+    try:
+        head = base64.b64decode(data[:4096])
+    except Exception:
+        return None
+    i, n = 2, len(head)
+    if n < 4 or head[0] != 0xFF or head[1] != 0xD8:
+        return None
+    while i + 9 < n:
+        if head[i] != 0xFF:
+            return None
+        marker = head[i + 1]
+        if marker == 0xFF:
+            i += 1
+            continue
+        seg_len = (head[i + 2] << 8) | head[i + 3]
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+            h = (head[i + 5] << 8) | head[i + 6]
+            w = (head[i + 7] << 8) | head[i + 8]
+            return (w, h) if w and h else None
+        if marker == 0xDA:  # start of scan: no frame header before it
+            return None
+        i += 2 + seg_len
+    return None
+
+
 def image_to_big_endian_pixels(
     img: Image.Image,
     width: int,
@@ -8654,27 +8683,30 @@ class AmigaClientSession:
             self._win32_desktop: Optional[_Win32DesktopBridge] = self._context_state.get("win32_desktop") if _IS_WINDOWS else None
             self._full_desktop_mode: bool = bool(self._x11_display_bytes or self._win32_desktop)
             try:
-                if self._x11_display_bytes:
-                    eng_label = f"{self.engine.capitalize()} (X11 Desktop / Xvfb)"
-                elif self._win32_desktop:
-                    eng_label = f"{self.engine.capitalize()} (Win32 Desktop)"
-                elif self.engine == "camoufox":
-                    eng_label = "Camoufox (Stealth Firefox)"
-                elif self.engine == "firefox":
-                    eng_label = "Firefox (Playwright)"
-                elif self.engine == "webkit":
-                    eng_label = "WebKit (Playwright)"
-                elif self.engine == "brave":
-                    eng_label = (
-                        "Brave (Patchright Stealth)" if self.use_patchright else
-                        ("Brave (Rustwright DirectCDP)" if self.use_rustwright else "Brave (Playwright)")
-                    )
-                elif self.use_patchright:
-                    eng_label = "Chromium (Patchright Stealth)"
+                # Always name the automation core and whether the browser runs headed, so the
+                # Amiga shows what its @CORE / @HEADED choice actually gave (also in X11/Win32 mode).
+                if self.use_patchright:
+                    core_label = "Patchright Stealth"
                 elif self.use_rustwright:
-                    eng_label = "Chromium (Rustwright DirectCDP)"
+                    core_label = "Rustwright DirectCDP"
                 else:
-                    eng_label = "Chromium (Playwright)"
+                    core_label = "Playwright"
+                if self._x11_display_bytes:
+                    mode_label = "Headed X11/Xvfb"
+                elif self._win32_desktop:
+                    mode_label = "Win32 Desktop"
+                elif self._context_state.get("headed"):
+                    mode_label = "Headed"
+                else:
+                    mode_label = "Headless"
+                if self.engine == "camoufox":
+                    eng_label = f"Camoufox (Stealth Firefox, {mode_label})"
+                elif self.engine == "firefox":
+                    eng_label = f"Firefox (Playwright, {mode_label})"
+                elif self.engine == "webkit":
+                    eng_label = f"WebKit (Playwright, {mode_label})"
+                else:
+                    eng_label = f"{self.engine.capitalize()} ({core_label}, {mode_label})"
                 eng_bytes = eng_label.encode("utf-8", errors="replace")[:63].ljust(64, b"\x00")
                 await self.send_packet(STRUCT_MSG_SERVER_INFO.pack(MSG_SERVER_INFO, eng_bytes))
             except Exception as _se:
@@ -9100,26 +9132,31 @@ class AmigaClientSession:
         """Self-heal when screencast frames stop matching the Amiga window.
 
         After some navigations Chromium can drop the viewport emulation; frames then
-        arrive at another size and the client scales them (blurry) until the user
-        resizes the window. Detect that from the frame metadata and re-pin the viewport.
+        arrive at another size, get rescaled to the Amiga window (blurry) until the
+        user resizes the window. Detect that from the size of the JPEG frame itself
+        and re-pin the viewport.
+
+        The frame metadata (deviceWidth/deviceHeight) is not used: it reports the
+        browser window or the page scale (mobile emulation) rather than the picture,
+        so it can disagree with a perfectly fitting frame and made the viewport get
+        re-pinned over and over (the picture zoomed in and out at start-up).
         """
-        try:
-            md = params.get("metadata") or {}
-            dw = int(round(float(md.get("deviceWidth") or 0)))
-            dh = int(round(float(md.get("deviceHeight") or 0)))
-        except Exception:
+        if getattr(self, "_full_desktop_mode", False) or self._switching_tab:
             return
-        if dw <= 0 or dh <= 0 or getattr(self, "_full_desktop_mode", False) or self._switching_tab:
+        size = _jpeg_size_from_b64(params.get("data"))
+        if size is None:
             return
-        if abs(dw - self.width) <= 2 and abs(dh - self.height) <= 2:
+        fw, fh = size
+        if abs(fw - self.width) <= 2 and abs(fh - self.height) <= 2:
             self._viewport_mismatch_since = 0.0
             return
         now = time.monotonic()
         if getattr(self, "_viewport_resync_task", None) is not None:
             return
         # Frames still in flight right after a client @RESIZE have the old size: only act
-        # when the mismatch persists, and give up after a few tries instead of re-pinning
-        # forever (which made the window content shrink and grow over and over).
+        # when the mismatch persists, and give up after a few tries per page instead of
+        # re-pinning forever (which made the window content shrink and grow over and over).
+        # The counter is reset only by a navigation or a client @RESIZE.
         if now - getattr(self, "_last_client_resize", 0.0) < 3.0:
             return
         since = getattr(self, "_viewport_mismatch_since", 0.0)
@@ -9136,8 +9173,8 @@ class AmigaClientSession:
         self._viewport_mismatch_since = 0.0
         self._last_viewport_resync = now
         logger.info(
-            "Screencast frame %dx%d does not match Amiga window %dx%d -> re-pinning viewport",
-            dw, dh, self.width, self.height,
+            "Screencast frame %dx%d does not match Amiga window %dx%d -> re-pinning viewport (try %d)",
+            fw, fh, self.width, self.height, self._viewport_resync_count,
         )
         try:
             t = asyncio.get_running_loop().create_task(self._resync_viewport())
@@ -15609,6 +15646,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 "active_session": None,
                 "x11_display": cur_env.get("DISPLAY") if use_x11_desktop else None,
                 "win32_desktop": _Win32DesktopBridge(win32_pre_hwnds) if use_win32_desktop else None,
+                "headed": bool(cur_headed),
                 "initial_spoof_profile": saved_spoof_id,
                 "chrome_major": chrome_major,
                 "default_user_agent": detected_ua or "",
