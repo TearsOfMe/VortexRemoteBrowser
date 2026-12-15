@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import atexit
 import base64
 import concurrent.futures
@@ -50,7 +51,7 @@ import urllib.request
 _IS_WINDOWS: bool = (platform.system() == "Windows")
 _SUBPROC_NO_WINDOW: int = getattr(subprocess, "CREATE_NO_WINDOW", 0) if _IS_WINDOWS else 0
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Tuple, Union
 from urllib.parse import parse_qs, quote_plus, unquote, urlencode, urljoin, urlparse
 
 import json
@@ -5276,6 +5277,7 @@ class AmigaClientSession:
         self._pending_storage_save_task: Optional[asyncio.Task] = None
         self._closed_event = asyncio.Event()
         self._cdp_lock = asyncio.Lock()
+        self._viewport_lock = asyncio.Lock()
         self._switching_tab: bool = False
         self._tab_generation: int = 0
         self._nav_task: Optional[asyncio.Task] = None
@@ -5396,6 +5398,7 @@ class AmigaClientSession:
             gen = self._tab_generation
             if self.page is not target_page or not self.running:
                 return
+            await self._cancel_mobile_metrics_check()
             await self._detach_cdp_unlocked()
             if (
                 not self.context
@@ -5477,7 +5480,7 @@ class AmigaClientSession:
                                 pass
                         # Apply active OS/Device Spoofing profile on this page's DirectCDP session
                         await self._apply_spoof_cdp_to_session(self.cdp, target_page=target_page)
-                        await self._verify_mobile_metrics(target_page)
+                        await self._schedule_mobile_metrics_check(target_page)
                         # Listen for Page.fileChooserOpened, Input.dragIntercepted, Page.windowOpen & unexpected close on DirectCDP
                         if (
                             self.cdp is direct
@@ -5502,7 +5505,7 @@ class AmigaClientSession:
             self.cdp = base_cdp
             if self.cdp is not None:
                 await self._apply_spoof_cdp_to_session(self.cdp, target_page=target_page)
-                await self._verify_mobile_metrics(target_page)
+                await self._schedule_mobile_metrics_check(target_page)
 
     def _current_spoof_spec(self) -> Dict[str, Any]:
         spec = build_spoof_profile_spec(
@@ -5595,22 +5598,21 @@ class AmigaClientSession:
                         try:
                             vs = target_page.viewport_size or {}
                             if (vs.get("width"), vs.get("height")) != (int(self.width), int(self.height)):
-                                await target_page.set_viewport_size(
-                                    {"width": int(self.width), "height": int(self.height)}
-                                )
+                                await self._set_viewport(target_page, self.width, self.height)
                         except Exception:
                             pass
-                    await cdp_sess.send(
-                        "Emulation.setDeviceMetricsOverride",
-                        {
-                            "width": int(self.width),
-                            "height": int(self.height),
-                            "deviceScaleFactor": 1,
-                            "mobile": True,
-                            "screenWidth": int(self.width),
-                            "screenHeight": int(self.height),
-                        },
-                    )
+                    async with self._viewport_change():
+                        await cdp_sess.send(
+                            "Emulation.setDeviceMetricsOverride",
+                            {
+                                "width": int(self.width),
+                                "height": int(self.height),
+                                "deviceScaleFactor": 1,
+                                "mobile": True,
+                                "screenWidth": int(self.width),
+                                "screenHeight": int(self.height),
+                            },
+                        )
                 else:
                     # Desktop: leave the viewport to Playwright's own emulation. Setting a second
                     # override on this CDP session kept a stale size after a later @RESIZE, and the
@@ -5627,26 +5629,99 @@ class AmigaClientSession:
         except Exception:
             pass
 
-    async def _verify_mobile_metrics(self, page: Optional[Page] = None) -> None:
-        """Mobile profile: check that the page really got the Amiga window size.
+    def _mobile_emulation_active(self) -> bool:
+        return (
+            self.is_chromium_engine
+            and not getattr(self, "_full_desktop_mode", False)
+            and bool(self._current_spoof_spec().get("is_mobile"))
+        )
 
-        The screencast frame always has the window size, so a stale emulation (page laid
-        out at 1920x1080 and scaled into the frame) can't be seen from the frame. The page's
-        own screen size can: with our override it equals the window. Re-pin once if not.
+    @contextlib.asynccontextmanager
+    async def _viewport_change(self):
+        """Keep viewport changes and screenshots apart while a mobile profile is active.
+
+        Chromium puts back the emulated size from before a Page.captureScreenshot when the
+        capture ends. A size set during a capture was lost that way: the page stayed at the
+        old size and was squeezed into the window. A hanging capture is waited for only
+        briefly; the background check repairs the size after it.
         """
+        locked = False
+        if self._mobile_emulation_active():
+            try:
+                await asyncio.wait_for(self._viewport_lock.acquire(), timeout=0.5)
+                locked = True
+            except asyncio.TimeoutError:
+                pass
+        try:
+            yield
+        finally:
+            if locked:
+                self._viewport_lock.release()
+
+    async def _set_viewport(self, page: Page, width: int, height: int) -> None:
+        async with self._viewport_change():
+            await page.set_viewport_size({"width": int(width), "height": int(height)})
+
+    async def _capture_guarded(self, capture: Callable[[], Any]) -> Any:
+        """Run one screenshot; see _viewport_change."""
+        if not self._mobile_emulation_active():
+            return await capture()
+        async with self._viewport_lock:
+            return await capture()
+
+    async def _cancel_mobile_metrics_check(self) -> None:
+        """Stop a running background check before the viewport or the CDP session changes."""
+        task = getattr(self, "_mobile_metrics_task", None)
+        self._mobile_metrics_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def _schedule_mobile_metrics_check(self, page: Optional[Page] = None) -> None:
+        """Run _verify_mobile_metrics in the background, so a hanging page delays nothing."""
+        await self._cancel_mobile_metrics_check()
         page = page or self.page
         if (
             page is None
-            or self.cdp is None
             or not self.is_chromium_engine
             or getattr(self, "_full_desktop_mode", False)
             or not self._current_spoof_spec().get("is_mobile")
         ):
             return
+        task = asyncio.create_task(self._verify_mobile_metrics(page, self.cdp, self._tab_generation))
+        self._mobile_metrics_task = task
+        self.background_tasks.add(task)
+        task.add_done_callback(self.background_tasks.discard)
+
+    async def _verify_mobile_metrics(self, page: Page, cdp: Any, gen: int) -> None:
+        """Mobile profile: check that the page really got the Amiga window size.
+
+        The screencast frame always has the window size, so a stale emulation (page laid
+        out at 1920x1080 and scaled into the frame) can't be seen from the frame. The page's
+        own screen size can: with our override it equals the window. Re-pin once if not.
+        cdp and gen are those at scheduling time: after a tab switch the check does nothing.
+        """
+
+        def _current() -> bool:
+            return (
+                self.running
+                and cdp is not None
+                and self.cdp is cdp
+                and self.page is page
+                and self._tab_generation == gen
+            )
+
         for attempt in range(2):
+            # A capture still running would put the old size back after this check.
+            async with self._viewport_lock:
+                pass
+            if not _current():
+                return
             try:
                 sw, sh = await asyncio.wait_for(page.evaluate("[screen.width, screen.height]"), timeout=1.5)
             except Exception:
+                return
+            if not _current():
                 return
             if abs(int(sw) - self.width) <= 2 and abs(int(sh) - self.height) <= 2:
                 return
@@ -5655,11 +5730,14 @@ class AmigaClientSession:
                 return
             logger.info("Mobile emulation is %sx%s, window %dx%d -> re-pinning", sw, sh, self.width, self.height)
             try:
-                await page.set_viewport_size({"width": self.width, "height": self.height})
+                await self._set_viewport(page, self.width, self.height)
             except Exception:
                 pass
-            await self._apply_spoof_cdp_to_session(self.cdp, target_page=page)
-            if self.page is page and self.running:
+            if not _current():
+                return
+            await self._apply_spoof_cdp_to_session(cdp, target_page=page)
+            # Not streaming yet (attach still in progress): the caller starts the screencast itself.
+            if _current() and self.screencast_active:
                 await self._stop_screencast()
                 await self._start_screencast()
                 self.last_frame_hash = None
@@ -5690,7 +5768,7 @@ class AmigaClientSession:
         # Apply to active tab CDP immediately
         if self.cdp is not None and self.is_chromium_engine:
             await self._apply_spoof_cdp_to_session(self.cdp, target_page=self.page)
-            await self._verify_mobile_metrics(self.page)
+            await self._schedule_mobile_metrics_check(self.page)
 
         # Apply to any background tabs as well
         for tab in list(self.tabs):
@@ -6418,7 +6496,7 @@ class AmigaClientSession:
 
         if not getattr(self, "_full_desktop_mode", False):
             try:
-                await new_page.set_viewport_size({"width": self.width, "height": self.height})
+                await self._set_viewport(new_page, self.width, self.height)
             except Exception:
                 pass
         self._setup_page_listeners(new_page)
@@ -8790,7 +8868,7 @@ class AmigaClientSession:
                     await self._force_close_page(stray)
                 if not self._full_desktop_mode:
                     try:
-                        await self.page.set_viewport_size({"width": self.width, "height": self.height})
+                        await self._set_viewport(self.page, self.width, self.height)
                     except Exception:
                         pass
             else:
@@ -9248,8 +9326,9 @@ class AmigaClientSession:
         gen = self._tab_generation
         if page is None or not self.running:
             return
+        await self._cancel_mobile_metrics_check()
         try:
-            await page.set_viewport_size({"width": self.width, "height": self.height})
+            await self._set_viewport(page, self.width, self.height)
         except Exception:
             pass
         if (
@@ -9265,7 +9344,7 @@ class AmigaClientSession:
         if self.is_chromium_engine and self._tab_generation == gen and self.page is page and self.running:
             await self._stop_screencast()
             await self._start_screencast()
-            await self._verify_mobile_metrics(page)
+            await self._schedule_mobile_metrics_check(page)
         self.last_frame_hash = None
         self._trigger_full_refresh(True)
         self._schedule_delayed_frames()
@@ -9808,13 +9887,15 @@ class AmigaClientSession:
         if cdp_ref is not None:
             try:
                 res = await asyncio.wait_for(
-                    cdp_ref.send(
-                        "Page.captureScreenshot",
-                        {
-                            "format": "jpeg",
-                            "quality": self.jpeg_quality,
-                            "optimizeForSpeed": True,
-                        },
+                    self._capture_guarded(
+                        lambda: cdp_ref.send(
+                            "Page.captureScreenshot",
+                            {
+                                "format": "jpeg",
+                                "quality": self.jpeg_quality,
+                                "optimizeForSpeed": True,
+                            },
+                        )
                     ),
                     timeout=2.5,
                 )
@@ -9833,13 +9914,15 @@ class AmigaClientSession:
                         try:
                             await cdp_ref.send("Page.stopScreencast")
                             res = await asyncio.wait_for(
-                                cdp_ref.send(
-                                    "Page.captureScreenshot",
-                                    {
-                                        "format": "jpeg",
-                                        "quality": self.jpeg_quality,
-                                        "optimizeForSpeed": True,
-                                    },
+                                self._capture_guarded(
+                                    lambda: cdp_ref.send(
+                                        "Page.captureScreenshot",
+                                        {
+                                            "format": "jpeg",
+                                            "quality": self.jpeg_quality,
+                                            "optimizeForSpeed": True,
+                                        },
+                                    )
                                 ),
                                 timeout=2.0,
                             )
@@ -9887,13 +9970,15 @@ class AmigaClientSession:
             return None
         try:
             return await asyncio.wait_for(
-                page_ref.screenshot(
-                    type="jpeg",
-                    quality=self.jpeg_quality,
-                    full_page=False,
-                    timeout=2000,
-                    animations="disabled",
-                    caret="initial",
+                self._capture_guarded(
+                    lambda: page_ref.screenshot(
+                        type="jpeg",
+                        quality=self.jpeg_quality,
+                        full_page=False,
+                        timeout=2000,
+                        animations="disabled",
+                        caret="initial",
+                    )
                 ),
                 timeout=2.5,
             )
@@ -12427,7 +12512,7 @@ class AmigaClientSession:
                 try:
                     vp = target_page.viewport_size
                     if not vp or vp.get("width") != self.width or vp.get("height") != self.height:
-                        await target_page.set_viewport_size({"width": self.width, "height": self.height})
+                        await self._set_viewport(target_page, self.width, self.height)
                 except Exception:
                     pass
 
@@ -12975,13 +13060,14 @@ class AmigaClientSession:
                     elif getattr(self, "_win32_desktop", None) is not None:
                         self._win32_desktop.resize_window(new_w, new_h)
                     else:
-                        await self.page.set_viewport_size({"width": new_w, "height": new_h})
+                        await self._cancel_mobile_metrics_check()
+                        await self._set_viewport(self.page, new_w, new_h)
                         if self.is_chromium_engine:
                             if self.cdp is not None and self._current_spoof_spec().get("is_mobile"):
                                 await self._apply_spoof_cdp_to_session(self.cdp, target_page=self.page)
                             await self._stop_screencast()
                             await self._start_screencast()
-                            await self._verify_mobile_metrics(self.page)
+                            await self._schedule_mobile_metrics_check(self.page)
                     self._trigger_full_refresh(True)
                 else:
                     self._trigger_full_refresh(True)
@@ -13180,7 +13266,7 @@ class AmigaClientSession:
                     self.force_full_frame = True
                     self._setup_page_listeners(new_page)
                     try:
-                        await new_page.set_viewport_size({"width": self.width, "height": self.height})
+                        await self._set_viewport(new_page, self.width, self.height)
                     except Exception:
                         pass
                     if self.is_chromium_engine:
