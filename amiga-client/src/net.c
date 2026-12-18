@@ -257,6 +257,9 @@ void net_disconnect(VortexApp *app)
     }
     app->sock_fd   = -1;
     app->connected = FALSE;
+    /* Give the menus back right away: a right-button trap from the page would otherwise
+     * stay until the next mouse move and block the menu, Amiga+2 included. */
+    gui_set_rmb_trap(app, FALSE);
     s_rx_pos       = 0;
     s_rx_len       = 0;
     s_pause_depth  = 0; /* a new connection starts unpaused on the server */
