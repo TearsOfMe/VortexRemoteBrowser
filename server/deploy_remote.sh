@@ -66,7 +66,10 @@ cp /tmp/README.md {target_dir}/README.md
 chown -R tears:tears {target_dir}
 chmod +x {target_dir}/server.py {target_dir}/run_server.sh {target_dir}/install_server.sh
 cd {target_dir}
+# Same order as run_server.sh: with X11 capture first, so headed mode can show the real browser window via Xvfb
+gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -DHAVE_X11_CAPTURE -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -lX11 -lXext -lXtst -o fast_pixconv.so || \\
 gcc -O3 -march=native -mtune=native -fopenmp -DHAVE_TURBOJPEG_LZ4 -shared -fPIC fast_pixconv.c -lturbojpeg -llz4 -o fast_pixconv.so
+echo fast_pixconv.so X11 capture: \$(nm -D fast_pixconv.so | grep -c x11_capture_to_frame_packet || true)
 chown tears:tears fast_pixconv.so
 systemctl restart vortexremotebrowser.service
 systemctl status vortexremotebrowser.service --no-pager
