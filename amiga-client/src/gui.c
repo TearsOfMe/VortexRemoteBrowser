@@ -1494,6 +1494,22 @@ static uint32 idcmp_hook_func(struct Hook *hook, Object *win_obj, struct IntuiMe
     }
 
     if (!app->connected && imsg->Class != IDCMP_MOUSEBUTTONS) {
+        /* Disconnected: the page cannot take right clicks, so only the quick links keep
+         * the right mouse button. Otherwise a trap left over from the last connection
+         * (pointer over the page when the server went away) blocks all menus and
+         * Amiga-key shortcuts, "Mit Server verbinden" included. */
+        if (imsg->Class == IDCMP_MOUSEMOVE) {
+            BOOL in_quicklink = FALSE;
+            for (int i = 0; i < app->prefs.num_quick_links && i < VB_MAX_QUICKLINKS; i++) {
+                struct Gadget *g = (struct Gadget *)app->gad_quick_btn[i];
+                if (g && imsg->MouseX >= g->LeftEdge && imsg->MouseX < g->LeftEdge + g->Width &&
+                         imsg->MouseY >= g->TopEdge  && imsg->MouseY < g->TopEdge  + g->Height) {
+                    in_quicklink = TRUE;
+                    break;
+                }
+            }
+            gui_set_rmb_trap(app, in_quicklink);
+        }
         return 0;
     }
 
