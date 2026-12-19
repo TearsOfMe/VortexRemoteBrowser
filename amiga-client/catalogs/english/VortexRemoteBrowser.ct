@@ -1408,3 +1408,7 @@ MSG_PREFS_HINT_CORE
 Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
 ; Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
 ;
+MSG_PREFS_CHK_CTRLCLICK_TAB
+Ctrl+Click opens link in new tab
+; Ctrl+Click opens link in new tab
+;

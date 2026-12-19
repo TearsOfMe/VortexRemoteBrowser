@@ -1408,3 +1408,7 @@ MSG_PREFS_HINT_CORE
 Motor de automatización del servidor, se aplica en la próxima conexión. Contra Cloudflare: Patchright + modo headed + perfil Estándar
 ; Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
 ;
+MSG_PREFS_CHK_CTRLCLICK_TAB
+Ctrl+Clic abre el enlace en una pestaña nueva
+; Ctrl+Click opens link in new tab
+;

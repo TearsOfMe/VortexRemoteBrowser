@@ -115,6 +115,7 @@ typedef struct VortexPrefs {
     FontConfig       font;
     uint8_t          search_engine;     /* 0 = DuckDuckGo (default), 1..NUM_SEARCH_ENGINES-1 */
     BOOL             soft_scroll;       /* TRUE = Softscrolling (default: TRUE) */
+    BOOL             ctrl_click_new_tab; /* TRUE = Ctrl+Klick oeffnet Link in neuem Tab (default: TRUE) */
     BOOL             show_status_bar;   /* TRUE = Statusleiste anzeigen (default: FALSE) */
     BOOL             pause_bg_media;    /* TRUE = Video/Audio bei Tab-Wechsel pausieren */
     char             start_url[512];    /* Startseite / Letzte aufgerufene Seite */

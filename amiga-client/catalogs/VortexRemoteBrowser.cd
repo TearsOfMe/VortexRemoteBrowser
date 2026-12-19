@@ -1402,3 +1402,6 @@ Playwright (compatible)
 MSG_PREFS_HINT_CORE (982//)
 Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard
 ;
+MSG_PREFS_CHK_CTRLCLICK_TAB (983//)
+Ctrl+Click opens link in new tab
+;

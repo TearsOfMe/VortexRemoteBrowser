@@ -1343,8 +1343,10 @@ void gui_set_rmb_trap(VortexApp *app, BOOL trap)
     }
 }
 
+static BOOL s_ctrl_lmb_as_middle = FALSE;
+
 static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t win_y, uint16_t btn, BOOL is_down,
-                                        uint32 secs, uint32 micros)
+                                        uint32 secs, uint32 micros, uint16 qual)
 {
     if (!app) {
         return;
@@ -1380,7 +1382,8 @@ static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t w
         if (!is_down && (s_mouse_lmb_down || app->mouse_lmb_down) && btn == 1) {
             s_mouse_lmb_down = FALSE;
             app->mouse_lmb_down = FALSE;
-            net_send_mouse_button(app, rx, ry, 1, FALSE);
+            net_send_mouse_button(app, rx, ry, s_ctrl_lmb_as_middle ? 2 : 1, FALSE);
+            s_ctrl_lmb_as_middle = FALSE;
         }
         if ((btn == 3 || btn == 2) && is_down) {
             if (hit_ql >= 0) {
@@ -1419,6 +1422,24 @@ static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t w
             net_send_click(app, rx, ry, 3);
         }
         return;
+    }
+
+    /* Ctrl + left click: send as middle click so Chromium opens the link in a new tab */
+    if (btn == 1) {
+        if (is_down) {
+            s_ctrl_lmb_as_middle = app->prefs.ctrl_click_new_tab &&
+                                   ((qual & IEQUALIFIER_CONTROL) != 0) &&
+                                   ((qual & (IEQUALIFIER_LALT | IEQUALIFIER_RALT)) == 0);
+        }
+        if (s_ctrl_lmb_as_middle) {
+            if (!is_down) {
+                s_ctrl_lmb_as_middle = FALSE;
+            }
+            s_mouse_lmb_down = FALSE;
+            app->mouse_lmb_down = FALSE;
+            net_send_mouse_button(app, rx, ry, 2, is_down);
+            return;
+        }
     }
 
     if (btn == 1) {
@@ -1516,15 +1537,15 @@ static uint32 idcmp_hook_func(struct Hook *hook, Object *win_obj, struct IntuiMe
     switch (imsg->Class) {
         case IDCMP_MOUSEBUTTONS: {
             if (imsg->Code == SELECTDOWN) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, TRUE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, TRUE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == SELECTUP) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, FALSE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, FALSE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == MIDDLEDOWN) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, TRUE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, TRUE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == MIDDLEUP) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, FALSE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, FALSE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == MENUDOWN) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 3, TRUE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 3, TRUE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             }
             break;
         }

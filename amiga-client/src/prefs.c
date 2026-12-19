@@ -144,6 +144,7 @@ void prefs_init(VortexApp *app)
     app->prefs.resolution.has_win_pos       = FALSE;
     app->prefs.resolution.win_pos_locked    = FALSE;
     app->prefs.soft_scroll                  = TRUE;
+    app->prefs.ctrl_click_new_tab           = TRUE;
     app->prefs.show_status_bar              = FALSE; /* Default: OFF */
     app->prefs.pause_bg_media               = FALSE; /* Default: OFF */
     app->prefs.stream_res_mode              = STREAM_RES_NATIVE; /* Default: 1:1 Window Size */
@@ -308,6 +309,8 @@ static BOOL load_from_file(VortexApp *app, const char *path)
             }
             if (d < 16 || d > 32) d = 24;
             app->prefs.resolution.depth = (uint16_t)d;
+        } else if (strcmp(key, "ctrl_click_new_tab") == 0) {
+            app->prefs.ctrl_click_new_tab = (atoi(val) != 0);
         } else if (strcmp(key, "soft_scroll") == 0) {
             app->prefs.soft_scroll = (atoi(val) != 0);
         } else if (strcmp(key, "pause_bg_media") == 0) {
@@ -753,6 +756,7 @@ static BOOL save_to_file(const VortexApp *app, const char *path)
     fprintf(fp, "res_mode_id=0x%08lx\n",  (unsigned long)app->prefs.resolution.mode_id);
     fprintf(fp, "res_depth=%u\n",         (unsigned)app->prefs.resolution.depth);
     fprintf(fp, "soft_scroll=%d\n",       app->prefs.soft_scroll ? 1 : 0);
+    fprintf(fp, "ctrl_click_new_tab=%d\n", app->prefs.ctrl_click_new_tab ? 1 : 0);
     fprintf(fp, "pause_bg_media=%d\n",    app->prefs.pause_bg_media ? 1 : 0);
     fprintf(fp, "show_status_bar=%d\n",   app->prefs.show_status_bar ? 1 : 0);
     fprintf(fp, "stream_res_mode=%u\n",   (unsigned)app->prefs.stream_res_mode);
