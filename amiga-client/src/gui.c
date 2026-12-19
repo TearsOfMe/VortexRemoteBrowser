@@ -1382,7 +1382,7 @@ static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t w
         if (!is_down && (s_mouse_lmb_down || app->mouse_lmb_down) && btn == 1) {
             s_mouse_lmb_down = FALSE;
             app->mouse_lmb_down = FALSE;
-            net_send_mouse_button(app, rx, ry, s_ctrl_lmb_as_middle ? 2 : 1, FALSE);
+            net_send_mouse_button(app, rx, ry, s_ctrl_lmb_as_middle ? 4 : 1, FALSE);
             s_ctrl_lmb_as_middle = FALSE;
         }
         if ((btn == 3 || btn == 2) && is_down) {
@@ -1424,7 +1424,7 @@ static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t w
         return;
     }
 
-    /* Ctrl + left click: send as middle click so Chromium opens the link in a new tab */
+    /* Ctrl + left click: button 4 = server opens a link under the pointer in a new tab (middle click), else normal click */
     if (btn == 1) {
         if (is_down) {
             s_ctrl_lmb_as_middle = app->prefs.ctrl_click_new_tab &&
@@ -1437,7 +1437,7 @@ static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t w
             }
             s_mouse_lmb_down = FALSE;
             app->mouse_lmb_down = FALSE;
-            net_send_mouse_button(app, rx, ry, 2, is_down);
+            net_send_mouse_button(app, rx, ry, 4, is_down);
             return;
         }
     }
