@@ -702,7 +702,7 @@ class SilentTabAudioBridge:
         manifest = {
             "manifest_version": 3,
             "name": "VortexRemoteBrowser Silent Audio Bridge",
-            "version": "1.2.6",
+            "version": "1.2.7",
             "key": _VORTEX_AUDIO_EXT_PUBKEY_B64,
             "permissions": ["tabCapture", "offscreen", "tabs"],
             "background": {"service_worker": "sw.js"},
@@ -11593,6 +11593,27 @@ class AmigaClientSession:
                     btn = "middle"
                 elif key_code == 3:
                     btn = "right"
+                elif key_code == 4:
+                    # Client Ctrl+left click: middle click (new tab) only over a link, else a normal left click
+                    on_link = await self._safe_eval(
+                        """([x, y]) => {
+                            let el = document.elementFromPoint(x, y);
+                            while (el && el.shadowRoot) {
+                                const inner = el.shadowRoot.elementFromPoint(x, y);
+                                if (!inner || inner === el) break;
+                                el = inner;
+                            }
+                            const a = el && el.closest ? el.closest('a[href], area[href]') : null;
+                            if (!a) return false;
+                            const h = (a.getAttribute('href') || '').trim().toLowerCase();
+                            return !!h && !h.startsWith('#') && !h.startsWith('javascript:');
+                        }""",
+                        [cx, cy],
+                        timeout=0.35,
+                        default=False,
+                    )
+                    btn = "middle" if on_link else "left"
+                    self._ctrl_click_btn = btn
                 logger.info("INPUT_MOUSE_DOWN (%s) at (%d, %d)", btn, cx, cy)
 
                 now = time.monotonic()
@@ -11667,6 +11688,8 @@ class AmigaClientSession:
                     btn = "middle"
                 elif key_code == 3:
                     btn = "right"
+                elif key_code == 4:
+                    btn = getattr(self, "_ctrl_click_btn", "left")
                 logger.info("INPUT_MOUSE_UP (%s) at (%d, %d)", btn, cx, cy)
 
                 if btn == "left" and self._scrollbar_drag_offset is not None:

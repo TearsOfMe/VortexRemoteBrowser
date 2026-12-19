@@ -71,6 +71,7 @@ enum {
     GID_P_RES_H,
     GID_P_SCREEN_MODE_REQ,
     GID_P_SOFTSCROLL,
+    GID_P_CTRLCLICK_TAB,
     GID_P_STATUS_BAR,
     GID_P_THEME_CHOOSER,
     GID_P_PAUSE_BG_MEDIA,
@@ -1015,6 +1016,13 @@ void gui_prefs_open(VortexApp *app)
         CHECKBOX_Checked, app->prefs.soft_scroll,
         TAG_DONE);
 
+    Object *gad_ctrlclick_tab = IIntuition->NewObject(NULL, "checkbox.gadget",
+        GA_ID,            GID_P_CTRLCLICK_TAB,
+        GA_RelVerify,     TRUE,
+        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_CTRLCLICK_TAB),
+        CHECKBOX_Checked, app->prefs.ctrl_click_new_tab,
+        TAG_DONE);
+
     Object *gad_show_status = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_STATUS_BAR,
         GA_RelVerify,     TRUE,
@@ -1115,6 +1123,18 @@ void gui_prefs_open(VortexApp *app)
                                                             TAG_DONE),
                                   CHILD_WeightedWidth,  30,
                                   LAYOUT_AddChild,      gad_softscroll,
+                                  CHILD_WeightedWidth,  70,
+                                  TAG_DONE),
+        CHILD_WeightedHeight, 0,
+        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
+                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
+                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
+                                                            GA_Text,              (Tag)"",
+                                                            GA_ReadOnly,          TRUE,
+                                                            BUTTON_Justification, BCJ_LEFT,
+                                                            TAG_DONE),
+                                  CHILD_WeightedWidth,  30,
+                                  LAYOUT_AddChild,      gad_ctrlclick_tab,
                                   CHILD_WeightedWidth,  70,
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
@@ -2085,6 +2105,10 @@ void gui_prefs_open(VortexApp *app)
         uint32 soft_val = 0;
         IIntuition->GetAttr(CHECKBOX_Checked, gad_softscroll, &soft_val);
         app->prefs.soft_scroll = (soft_val != 0);
+
+        uint32 ctrlclick_val = 0;
+        IIntuition->GetAttr(CHECKBOX_Checked, gad_ctrlclick_tab, &ctrlclick_val);
+        app->prefs.ctrl_click_new_tab = (ctrlclick_val != 0);
 
         BOOL old_status_bar = app->prefs.show_status_bar;
         uint32 status_val = 0;

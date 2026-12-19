@@ -1343,8 +1343,10 @@ void gui_set_rmb_trap(VortexApp *app, BOOL trap)
     }
 }
 
+static BOOL s_ctrl_lmb_as_middle = FALSE;
+
 static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t win_y, uint16_t btn, BOOL is_down,
-                                        uint32 secs, uint32 micros)
+                                        uint32 secs, uint32 micros, uint16 qual)
 {
     if (!app) {
         return;
@@ -1380,7 +1382,8 @@ static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t w
         if (!is_down && (s_mouse_lmb_down || app->mouse_lmb_down) && btn == 1) {
             s_mouse_lmb_down = FALSE;
             app->mouse_lmb_down = FALSE;
-            net_send_mouse_button(app, rx, ry, 1, FALSE);
+            net_send_mouse_button(app, rx, ry, s_ctrl_lmb_as_middle ? 4 : 1, FALSE);
+            s_ctrl_lmb_as_middle = FALSE;
         }
         if ((btn == 3 || btn == 2) && is_down) {
             if (hit_ql >= 0) {
@@ -1419,6 +1422,24 @@ static void dispatch_viewport_mouse_btn(VortexApp *app, int16_t win_x, int16_t w
             net_send_click(app, rx, ry, 3);
         }
         return;
+    }
+
+    /* Ctrl + left click: button 4 = server opens a link under the pointer in a new tab (middle click), else normal click */
+    if (btn == 1) {
+        if (is_down) {
+            s_ctrl_lmb_as_middle = app->prefs.ctrl_click_new_tab &&
+                                   ((qual & IEQUALIFIER_CONTROL) != 0) &&
+                                   ((qual & (IEQUALIFIER_LALT | IEQUALIFIER_RALT)) == 0);
+        }
+        if (s_ctrl_lmb_as_middle) {
+            if (!is_down) {
+                s_ctrl_lmb_as_middle = FALSE;
+            }
+            s_mouse_lmb_down = FALSE;
+            app->mouse_lmb_down = FALSE;
+            net_send_mouse_button(app, rx, ry, 4, is_down);
+            return;
+        }
     }
 
     if (btn == 1) {
@@ -1516,15 +1537,15 @@ static uint32 idcmp_hook_func(struct Hook *hook, Object *win_obj, struct IntuiMe
     switch (imsg->Class) {
         case IDCMP_MOUSEBUTTONS: {
             if (imsg->Code == SELECTDOWN) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, TRUE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, TRUE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == SELECTUP) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, FALSE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 1, FALSE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == MIDDLEDOWN) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, TRUE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, TRUE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == MIDDLEUP) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, FALSE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 2, FALSE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             } else if (imsg->Code == MENUDOWN) {
-                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 3, TRUE, imsg->Seconds, imsg->Micros);
+                dispatch_viewport_mouse_btn(app, imsg->MouseX, imsg->MouseY, 3, TRUE, imsg->Seconds, imsg->Micros, imsg->Qualifier);
             }
             break;
         }
@@ -3074,7 +3095,7 @@ BOOL gui_init(VortexApp *app)
     if (app->prefs.resolution.use_custom_screen) {
         if (!app->custom_screen) {
             const char *pubname = "VORTEXREMOTEBROWSER";
-            const char *title   = "VortexRemoteBrowser 1.2.6 (AmigaOS 4.1)";
+            const char *title   = "VortexRemoteBrowser 1.2.7 (AmigaOS 4.1)";
             uint16 scr_w = app->prefs.resolution.width;
             uint16 scr_h = app->prefs.resolution.height;
             uint16 scr_d = app->prefs.resolution.depth;
@@ -3933,7 +3954,7 @@ BOOL gui_init(VortexApp *app)
     app->win_obj = IIntuition->NewObject(NULL, "window.class",
         WA_Title,             app->win_title,
         (app->custom_screen != NULL) ? WA_ScreenTitle : TAG_IGNORE,
-        (app->custom_screen != NULL) ? (Tag)"VortexRemoteBrowser 1.2.6 (AmigaOS 4.1)" : 0,
+        (app->custom_screen != NULL) ? (Tag)"VortexRemoteBrowser 1.2.7 (AmigaOS 4.1)" : 0,
         s_dark_pens.allocated ? WA_BackFill : TAG_IGNORE,  (Tag)&s_dark_backfill_hook,
         s_dark_pens.allocated ? WA_DetailPen : TAG_IGNORE, (uint32)s_dark_pens.txt_pen,
         s_dark_pens.allocated ? WA_BlockPen : TAG_IGNORE,  (uint32)s_dark_pens.btn_bg_pen,
@@ -5695,7 +5716,7 @@ void gui_update_url_bar(VortexApp *app, const char *url)
         }
     }
     if (app->win) {
-        STRPTR scr_title = (app->custom_screen != NULL) ? (STRPTR)"VortexRemoteBrowser 1.2.6 (AmigaOS 4.1)" : (STRPTR)~0;
+        STRPTR scr_title = (app->custom_screen != NULL) ? (STRPTR)"VortexRemoteBrowser 1.2.7 (AmigaOS 4.1)" : (STRPTR)~0;
         IIntuition->SetWindowTitles(app->win, app->win_title, scr_title);
         if (app->prefs.dark_theme == 1) {
             gui_draw_dark_titlebar(app);

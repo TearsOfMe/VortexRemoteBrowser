@@ -504,6 +504,7 @@ extern "C" {
 #define MSG_CORE_PATCHRIGHT          980
 #define MSG_CORE_PLAYWRIGHT          981
 #define MSG_PREFS_HINT_CORE          982
+#define MSG_PREFS_CHK_CTRLCLICK_TAB  983
 
 /* Get localized string or built-in default */
 CONST_STRPTR GetVString(ULONG id);
