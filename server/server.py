@@ -702,7 +702,7 @@ class SilentTabAudioBridge:
         manifest = {
             "manifest_version": 3,
             "name": "VortexRemoteBrowser Silent Audio Bridge",
-            "version": "1.2.6",
+            "version": "1.2.7",
             "key": _VORTEX_AUDIO_EXT_PUBKEY_B64,
             "permissions": ["tabCapture", "offscreen", "tabs"],
             "background": {"service_worker": "sw.js"},
