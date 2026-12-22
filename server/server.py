@@ -7511,6 +7511,41 @@ class AmigaClientSession:
                     document.addEventListener('DOMContentLoaded', injectTwStyle);
                 } catch(e) {}
 
+                // Twitch chat overlay in player fullscreen: Twitch hides its chat there, so lay the
+                // channel's popout chat semi-transparently over the right edge of the fullscreen player.
+                try {
+                    if (location.hostname.endsWith('twitch.tv') && window.top === window &&
+                        location.pathname.indexOf('/popout/') !== 0) {
+                        const OVL_ID = '__vortex_tw_chat_ovl';
+                        const SKIP = ['directory', 'videos', 'settings', 'search', 'downloads', 'subscriptions',
+                                      'inventory', 'wallet', 'drops', 'u', 'p', 'turbo', 'prime', 'store', 'jobs',
+                                      'friends', 'following', 'moderator', 'login', 'signup'];
+                        const channelName = () => {
+                            const parts = location.pathname.split('/').filter(Boolean);
+                            if (!parts.length || SKIP.indexOf(parts[0].toLowerCase()) >= 0) return null;
+                            return parts[0];
+                        };
+                        const updateChatOverlay = () => {
+                            const fs = document.fullscreenElement || document.webkitFullscreenElement;
+                            let ovl = document.getElementById(OVL_ID);
+                            const ch = channelName();
+                            if (!fs || !ch) { if (ovl) ovl.remove(); return; }
+                            if (ovl && ovl.parentElement !== fs) { ovl.remove(); ovl = null; }
+                            if (!ovl) {
+                                ovl = document.createElement('iframe');
+                                ovl.id = OVL_ID;
+                                ovl.src = 'https://www.twitch.tv/popout/' + encodeURIComponent(ch) + '/chat?popout=&darkpopout';
+                                ovl.setAttribute('style',
+                                    'position:absolute;top:0;right:0;width:340px;height:100%;border:0;' +
+                                    'z-index:2147483647;opacity:0.65;background:transparent;color-scheme:dark;');
+                                fs.appendChild(ovl);
+                            }
+                        };
+                        document.addEventListener('fullscreenchange', updateChatOverlay, true);
+                        document.addEventListener('webkitfullscreenchange', updateChatOverlay, true);
+                    }
+                } catch(e) {}
+
                 // Forum/phpBB File Attachment Helper:
                 // Auto-scroll "Dateien hinzufügen" button into center view when "Dateianhänge" tab is clicked,
                 // style button prominently, and ensure click always triggers file chooser.
