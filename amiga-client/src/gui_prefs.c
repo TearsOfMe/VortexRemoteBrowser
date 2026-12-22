@@ -537,21 +537,21 @@ void gui_prefs_open(VortexApp *app)
         GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_STREAM_MODE),
         TAG_DONE);
 
-    uint32 cur_br = (app->prefs.video_bitrate_k >= 1000 && app->prefs.video_bitrate_k <= 10000) ?
+    uint32 cur_br = (app->prefs.video_bitrate_k >= 1000 && app->prefs.video_bitrate_k <= 20000) ?
                     app->prefs.video_bitrate_k : 8000;
 
     Object *gad_video_bitrate = IIntuition->NewObject(NULL, "slider.gadget",
         GA_ID,              GID_P_SERVER_VIDEO_BITRATE,
         GA_RelVerify,       TRUE,
         SLIDER_Min,         1000,
-        SLIDER_Max,         10000,
+        SLIDER_Max,         20000,
         SLIDER_Level,       cur_br,
         SLIDER_Orientation, SLIDER_HORIZONTAL,
         SLIDER_Ticks,       10,
         SLIDER_ShortTicks,  TRUE,
         SLIDER_LevelFormat, (Tag)"%ld kbps",
         SLIDER_LevelPlace,  PLACETEXT_RIGHT,
-        SLIDER_LevelDomain, (Tag)"10000 kbps",
+        SLIDER_LevelDomain, (Tag)"20000 kbps",
         GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_BITRATE),
         TAG_DONE);
 
@@ -1990,7 +1990,7 @@ void gui_prefs_open(VortexApp *app)
         uint32 br_val = 8000;
         IIntuition->GetAttr(SLIDER_Level, gad_video_bitrate, &br_val);
         if (br_val < 1000) br_val = 1000;
-        if (br_val > 10000) br_val = 10000;
+        if (br_val > 20000) br_val = 20000;
         BOOL br_changed = (app->prefs.video_bitrate_k != (uint16_t)br_val);
         app->prefs.video_bitrate_k = (uint16_t)br_val;
 

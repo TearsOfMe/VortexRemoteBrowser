@@ -959,7 +959,7 @@ MSG_PREFS_HINT_STREAM_MODE (828//)
 Streaming mode: 'Auto' switches to H.264 via va.library on video
 ;
 MSG_PREFS_HINT_BITRATE (829//)
-H.264 video stream bitrate (1000 to 10000 kbps / 10 Mbps, Default: 4000)
+H.264 video stream bitrate (1000 to 20000 kbps / 20 Mbps, Default: 8000)
 ;
 MSG_PREFS_CHK_VIDBOOST (830//)
 Dynamic JPEG quality on video (Video-Boost)
@@ -1406,5 +1406,5 @@ MSG_PREFS_CHK_CTRLCLICK_TAB (983//)
 Ctrl+Click opens link in new tab
 ;
 MSG_ABOUT_BITRATE (984//)
-Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n
+Video Bitrate (H.264): %u kbps\n\n
 ;

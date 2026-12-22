@@ -2100,13 +2100,10 @@ static void handle_menu_command(VortexApp *app, uint32 item_id)
                 conn_str, eng_str);
             if (len < 0) len = 0;
             if ((size_t)len < sizeof(about_buf)) {
-                /* Server doubles the H.264 bitrate for 60 fps video, capped at 20 Mbit/s (X1000 limit) */
-                unsigned br_k   = (unsigned)app->prefs.video_bitrate_k;
-                unsigned br60_k = br_k * 2U;
-                if (br60_k > 20000U) br60_k = 20000U;
-                if (br60_k < br_k) br60_k = br_k;
+                /* The server uses the slider value as is (no hidden scaling for 60 fps) */
+                unsigned br_k = (unsigned)app->prefs.video_bitrate_k;
                 int n = snprintf(about_buf + len, sizeof(about_buf) - (size_t)len,
-                    GetVString(MSG_ABOUT_BITRATE), br_k, br60_k);
+                    GetVString(MSG_ABOUT_BITRATE), br_k);
                 if (n > 0) len += n;
             }
             if ((size_t)len < sizeof(about_buf)) {

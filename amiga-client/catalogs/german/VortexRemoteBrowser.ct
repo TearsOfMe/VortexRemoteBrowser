@@ -957,7 +957,7 @@ MSG_PREFS_HINT_STREAM_MODE
 Streaming-Modus: 'Auto' schaltet bei Videos auf H.264 via va.library um
 ;
 MSG_PREFS_HINT_BITRATE
-Bitrate des H.264-Videostreams (1000 bis 10000 kbps / 10 Mbps, Standard: 4000)
+Bitrate des H.264-Videostreams (1000 bis 20000 kbps / 20 Mbps, Standard: 8000)
 ;
 MSG_PREFS_CHK_VIDBOOST
 Dynamische JPEG-Qualität bei Video (Video-Boost)
@@ -1413,6 +1413,6 @@ Strg+Klick öffnet Link in neuem Tab
 ; Ctrl+Click opens link in new tab
 ;
 MSG_ABOUT_BITRATE
-Video-Bitrate (H.264): %u kbps\nBei 60 Bildern/s: %u kbps\n\n
-; Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n
+Video-Bitrate (H.264): %u kbps\n\n
+; Video Bitrate (H.264): %u kbps\n\n
 ;

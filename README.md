@@ -118,7 +118,7 @@ Um die ToolTypes zu bearbeiten:
 | `SPOOF=<Profil>` | `(SPOOF=default)` | Browser-Profil: `default`, `windows`, `macos`, `linux` oder `android`. |
 | `URL=<URL>` | `(URL=https://www.amiga-news.de)` | Startseite beim Starten über das Icon. |
 | `STREAMMODE=<Modus>` | `(STREAMMODE=AUTO)` | Streaming-System: `AUTO`, `H264` oder `LZ4` / `DIRTYRECT`. |
-| `BITRATE=<kbps>` | `(BITRATE=8000)` | Video-Bitrate für H.264 in kbps (`1000` bis `10000`). |
+| `BITRATE=<kbps>` | `(BITRATE=8000)` | Video-Bitrate für H.264 in kbps (`1000` bis `20000`). |
 | `FPS=<Zahl>` | `(FPS=25)` | Ziel-Bildwiederholrate (`15`, `25`, `30`, `50`, `60`). |
 | `DARKMODE=<0\|1>` | `(DARKMODE=0)` | Dunkles Erscheinungsbild beim Start erzwingen (`1`=Dark, `0`=Hell). |
 | `DOWNLOADDIR=<Pfad>` | `(DOWNLOADDIR=RAM:)` | Standard-Download-Verzeichnis. |
@@ -322,7 +322,7 @@ VortexRemoteBrowser supports configuration via standard AmigaOS 4 **ToolTypes** 
 | `SPOOF=<profile>` | `(SPOOF=default)` | Browser profile: `default`, `windows`, `macos`, `linux` or `android`. |
 | `URL=<URL>` | `(URL=https://www.amiga-news.de)` | Default homepage on startup. |
 | `STREAMMODE=<Mode>` | `(STREAMMODE=AUTO)` | Stream format: `AUTO`, `H264`, or `LZ4` / `DIRTYRECT`. |
-| `BITRATE=<kbps>` | `(BITRATE=8000)` | Video bitrate for H.264 in kbps (`1000` to `10000`). |
+| `BITRATE=<kbps>` | `(BITRATE=8000)` | Video bitrate for H.264 in kbps (`1000` to `20000`). |
 | `FPS=<Number>` | `(FPS=25)` | Target frame rate (`15`, `25`, `30`, `50`, `60`). |
 | `DARKMODE=<0\|1>` | `(DARKMODE=0)` | Force dark appearance (`1`=Dark, `0`=Light). |
 | `DOWNLOADDIR=<Path>` | `(DOWNLOADDIR=RAM:)` | Default download path. |

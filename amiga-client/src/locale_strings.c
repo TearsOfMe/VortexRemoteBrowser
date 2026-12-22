@@ -421,7 +421,7 @@ static const StringEntry s_builtins[] = {
     { MSG_PREFS_HINT_FPS,         "Set streaming frame rate (FPS)" },
     { MSG_PREFS_HINT_JPEG_Q,      "JPEG stream quality (Default: 100% = maximum sharpness)" },
     { MSG_PREFS_HINT_STREAM_MODE, "Streaming mode: 'Auto' switches to H.264 via va.library on video" },
-    { MSG_PREFS_HINT_BITRATE,     "H.264 video stream bitrate (1000 to 10000 kbps / 10 Mbps, Default: 4000)" },
+    { MSG_PREFS_HINT_BITRATE,     "H.264 video stream bitrate (1000 to 20000 kbps / 20 Mbps, Default: 8000)" },
     { MSG_PREFS_CHK_VIDBOOST,     "Dynamic JPEG quality on video (Video-Boost)" },
     { MSG_PREFS_HINT_VIDBOOST,    "Temporarily adjust quality to 60% during video playback for 30-50 FPS" },
     { MSG_PREFS_CHK_AUTOSAVE_SRV, "Automatically save current server on exit" },
@@ -569,7 +569,7 @@ static const StringEntry s_builtins[] = {
     { MSG_CORE_PATCHRIGHT,         "Patchright (stealth, Cloudflare)" },
     { MSG_CORE_PLAYWRIGHT,         "Playwright (compatible)" },
     { MSG_PREFS_CHK_CTRLCLICK_TAB, "Ctrl+Click opens link in new tab" },
-    { MSG_ABOUT_BITRATE,           "Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n" },
+    { MSG_ABOUT_BITRATE,           "Video Bitrate (H.264): %u kbps\n\n" },
     { MSG_PREFS_HINT_CORE,         "Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard" },
 };
 

@@ -130,7 +130,7 @@ typedef struct VortexPrefs {
     uint8_t          target_fps;        /* Gewuenschte Streaming-Framerate (1..60, Default: 25) */
     uint8_t          jpeg_quality;      /* JPEG Streaming Qualitaet 20..100 (Default: 100) */
     uint8_t          video_stream_mode; /* STREAM_VIDEO_AUTO (0), STREAM_VIDEO_DIRTYRECT (1), STREAM_VIDEO_H264 (2) */
-    uint16_t         video_bitrate_k;   /* H.264 Video-Bitrate in kbps (1000..10000, Default: 8000) */
+    uint16_t         video_bitrate_k;   /* H.264 Video-Bitrate in kbps (1000..20000, Default: 8000) */
     BOOL             dynamic_video_quality; /* TRUE = Dynamische Video-Qualitaet bei Video (Default: TRUE) */
     BOOL             save_server_on_exit;   /* TRUE = Aktuellen Server beim Beenden merken (Default: TRUE) */
     BOOL             server_headed;         /* TRUE = Headed-Browser (X11/Xvfb) auf dem Server (Default: FALSE) */

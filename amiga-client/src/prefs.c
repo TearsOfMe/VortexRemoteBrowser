@@ -1039,7 +1039,7 @@ void prefs_apply(VortexApp *app)
         }
 
         /* Video Bitrate */
-        uint16_t br = (app->prefs.video_bitrate_k >= 500 && app->prefs.video_bitrate_k <= 10000) ? app->prefs.video_bitrate_k : 8000;
+        uint16_t br = (app->prefs.video_bitrate_k >= 500 && app->prefs.video_bitrate_k <= 20000) ? app->prefs.video_bitrate_k : 8000;
         char brcmd[32];
         snprintf(brcmd, sizeof(brcmd), "@VIDEO_BITRATE:%u", (unsigned)br);
         net_send_url(app, brcmd);
