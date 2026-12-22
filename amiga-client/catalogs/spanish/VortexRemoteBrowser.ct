@@ -897,7 +897,7 @@ MSG_PREFS_SRV_PRESET_2
 Personalizado (Dirección manual)
 ;
 MSG_PREFS_SMODE_AUTO
-Auto (Optimización de vídeo adaptativa: 25-30 FPS YUV420P)
+Auto (Optimización de vídeo adaptativa)
 ;
 MSG_PREFS_SMODE_LZ4
 Solo Dirty-Rect / LZ4 (Clásico, ancho de banda mínimo)
@@ -957,7 +957,7 @@ MSG_PREFS_HINT_STREAM_MODE
 Modo streaming: 'Auto' cambia a H.264 vía va.library en vídeo
 ;
 MSG_PREFS_HINT_BITRATE
-Tasa de bits H.264 (1000 a 10000 kbps / 10 Mbps, predet.: 4000)
+Tasa de bits H.264 (1000 a 20000 kbps / 20 Mbps, predet.: 8000)
 ;
 MSG_PREFS_CHK_VIDBOOST
 Calidad JPEG dinámica en vídeo (Video-Boost)
@@ -1413,6 +1413,6 @@ Ctrl+Clic abre el enlace en una pestaña nueva
 ; Ctrl+Click opens link in new tab
 ;
 MSG_ABOUT_BITRATE
-Tasa de bits de vídeo (H.264): %u kbps\nA 60 fps: %u kbps\n\n
-; Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n
+Tasa de bits de vídeo (H.264): %u kbps\n\n
+; Video Bitrate (H.264): %u kbps\n\n
 ;

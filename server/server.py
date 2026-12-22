@@ -5401,15 +5401,15 @@ class AmigaClientSession:
             self._h264_encoder.stop()
             self._h264_encoder = None
         if self._h264_encoder is None:
-            # The client's bitrate slider (max 10 Mbit/s) is sized for ~30 frames per second; at 50+ fps
-            # the same budget makes video visibly soft. Scale it (default x2: 10 -> 20 Mbit/s; 25 and 50
-            # stalled the X1000). VORTEX_VIDEO_BITRATE_SCALE_60FPS sets the factor (1 = off).
+            # The client's bitrate slider (1000..20000 kbps since 1.2.8) is used as is, so what the user
+            # sets is what is sent. VORTEX_VIDEO_BITRATE_SCALE_60FPS can still scale it at 50+ fps
+            # (default 1 = off; 25 and 50 Mbit/s stalled the X1000, hence the cap below).
             br = self.video_bitrate_k
             if self.target_fps >= 50:
                 try:
-                    scale = float(os.environ.get("VORTEX_VIDEO_BITRATE_SCALE_60FPS", "2.0"))
+                    scale = float(os.environ.get("VORTEX_VIDEO_BITRATE_SCALE_60FPS", "1.0"))
                 except ValueError:
-                    scale = 2.0
+                    scale = 1.0
                 # Cap at 20 Mbit/s: an X1000 client stalls at 25 Mbit/s and above.
                 cap = 50000 if scale > 2.0 else 20000
                 br = min(cap, max(br, int(br * max(1.0, scale))))
@@ -7509,6 +7509,41 @@ class AmigaClientSession:
                         injectTwStyle();
                     }
                     document.addEventListener('DOMContentLoaded', injectTwStyle);
+                } catch(e) {}
+
+                // Twitch chat overlay in player fullscreen: Twitch hides its chat there, so lay the
+                // channel's popout chat semi-transparently over the lower right third of the fullscreen player.
+                try {
+                    if (location.hostname.endsWith('twitch.tv') && window.top === window &&
+                        location.pathname.indexOf('/popout/') !== 0) {
+                        const OVL_ID = '__vortex_tw_chat_ovl';
+                        const SKIP = ['directory', 'videos', 'settings', 'search', 'downloads', 'subscriptions',
+                                      'inventory', 'wallet', 'drops', 'u', 'p', 'turbo', 'prime', 'store', 'jobs',
+                                      'friends', 'following', 'moderator', 'login', 'signup'];
+                        const channelName = () => {
+                            const parts = location.pathname.split('/').filter(Boolean);
+                            if (!parts.length || SKIP.indexOf(parts[0].toLowerCase()) >= 0) return null;
+                            return parts[0];
+                        };
+                        const updateChatOverlay = () => {
+                            const fs = document.fullscreenElement || document.webkitFullscreenElement;
+                            let ovl = document.getElementById(OVL_ID);
+                            const ch = channelName();
+                            if (!fs || !ch) { if (ovl) ovl.remove(); return; }
+                            if (ovl && ovl.parentElement !== fs) { ovl.remove(); ovl = null; }
+                            if (!ovl) {
+                                ovl = document.createElement('iframe');
+                                ovl.id = OVL_ID;
+                                ovl.src = 'https://www.twitch.tv/popout/' + encodeURIComponent(ch) + '/chat?popout=&darkpopout';
+                                ovl.setAttribute('style',
+                                    'position:absolute;bottom:0;right:0;width:340px;height:33%;border:0;' +
+                                    'z-index:2147483647;opacity:0.65;background:transparent;color-scheme:dark;');
+                                fs.appendChild(ovl);
+                            }
+                        };
+                        document.addEventListener('fullscreenchange', updateChatOverlay, true);
+                        document.addEventListener('webkitfullscreenchange', updateChatOverlay, true);
+                    }
                 } catch(e) {}
 
                 // Forum/phpBB File Attachment Helper:

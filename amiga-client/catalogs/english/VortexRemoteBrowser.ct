@@ -897,7 +897,7 @@ MSG_PREFS_SRV_PRESET_2
 Custom (Manual Address)
 ;
 MSG_PREFS_SMODE_AUTO
-Auto (Adaptive Video Optimization: 25-30 FPS YUV420P)
+Auto (Adaptive Video Optimization)
 ;
 MSG_PREFS_SMODE_LZ4
 Dirty-Rect / LZ4 Only (Classic, Minimal Bandwidth)
@@ -957,7 +957,7 @@ MSG_PREFS_HINT_STREAM_MODE
 Streaming mode: 'Auto' switches to H.264 via va.library on video
 ;
 MSG_PREFS_HINT_BITRATE
-H.264 video stream bitrate (1000 to 10000 kbps / 10 Mbps, Default: 4000)
+H.264 video stream bitrate (1000 to 20000 kbps / 20 Mbps, Default: 8000)
 ;
 MSG_PREFS_CHK_VIDBOOST
 Dynamic JPEG quality on video (Video-Boost)
@@ -1413,6 +1413,6 @@ Ctrl+Click opens link in new tab
 ; Ctrl+Click opens link in new tab
 ;
 MSG_ABOUT_BITRATE
-Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n
-; Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n
+Video Bitrate (H.264): %u kbps\n\n
+; Video Bitrate (H.264): %u kbps\n\n
 ;

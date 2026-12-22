@@ -537,30 +537,22 @@ void gui_prefs_open(VortexApp *app)
         GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_STREAM_MODE),
         TAG_DONE);
 
-    uint32 cur_br = (app->prefs.video_bitrate_k >= 1000 && app->prefs.video_bitrate_k <= 10000) ?
+    uint32 cur_br = (app->prefs.video_bitrate_k >= 1000 && app->prefs.video_bitrate_k <= 20000) ?
                     app->prefs.video_bitrate_k : 8000;
 
     Object *gad_video_bitrate = IIntuition->NewObject(NULL, "slider.gadget",
         GA_ID,              GID_P_SERVER_VIDEO_BITRATE,
         GA_RelVerify,       TRUE,
         SLIDER_Min,         1000,
-        SLIDER_Max,         10000,
+        SLIDER_Max,         20000,
         SLIDER_Level,       cur_br,
         SLIDER_Orientation, SLIDER_HORIZONTAL,
         SLIDER_Ticks,       10,
         SLIDER_ShortTicks,  TRUE,
         SLIDER_LevelFormat, (Tag)"%ld kbps",
         SLIDER_LevelPlace,  PLACETEXT_RIGHT,
-        SLIDER_LevelDomain, (Tag)"10000 kbps",
+        SLIDER_LevelDomain, (Tag)"20000 kbps",
         GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_BITRATE),
-        TAG_DONE);
-
-    Object *gad_dyn_video = IIntuition->NewObject(NULL, "checkbox.gadget",
-        GA_ID,            GID_P_SERVER_DYN_VIDEO,
-        GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_VIDBOOST),
-        CHECKBOX_Checked, app->prefs.dynamic_video_quality,
-        GA_HintInfo,      (Tag)GetVString(MSG_PREFS_HINT_VIDBOOST),
         TAG_DONE);
 
     Object *gad_save_exit = IIntuition->NewObject(NULL, "checkbox.gadget",
@@ -702,18 +694,6 @@ void gui_prefs_open(VortexApp *app)
                                                             TAG_DONE),
                                   CHILD_WeightedWidth,  28,
                                   LAYOUT_AddChild,      gad_video_bitrate,
-                                  CHILD_WeightedWidth,  72,
-                                  TAG_DONE),
-        CHILD_WeightedHeight, 0,
-        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
-                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
-                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_VID_OPT),
-                                                            GA_ReadOnly,          TRUE,
-                                                            BUTTON_Justification, BCJ_RIGHT,
-                                                            TAG_DONE),
-                                  CHILD_WeightedWidth,  28,
-                                  LAYOUT_AddChild,      gad_dyn_video,
                                   CHILD_WeightedWidth,  72,
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
@@ -1747,6 +1727,18 @@ void gui_prefs_open(VortexApp *app)
                         done = TRUE;
                     }
                     /* Tab 0: Server & Streaming Events */
+                    else if (gid == GID_P_SERVER_VIDEO_BITRATE) {
+                        /* Snap the bitrate slider to full 500 kbps steps */
+                        uint32 lv = 0;
+                        IIntuition->GetAttr(SLIDER_Level, gad_video_bitrate, &lv);
+                        uint32 snapped = ((lv + 250) / 500) * 500;
+                        if (snapped < 1000)  snapped = 1000;
+                        if (snapped > 20000) snapped = 20000;
+                        if (snapped != lv) {
+                            IIntuition->RefreshSetGadgetAttrs((struct Gadget *)gad_video_bitrate, win, NULL,
+                                                              SLIDER_Level, snapped, TAG_DONE);
+                        }
+                    }
                     else if (gid == GID_P_SERVER_PRESET) {
                         uint32 p_sel = 0;
                         IIntuition->GetAttr(CHOOSER_Selected, gad_srv_preset, &p_sel);
@@ -1978,10 +1970,6 @@ void gui_prefs_open(VortexApp *app)
         BOOL jpeg_q_changed = (app->prefs.jpeg_quality != (uint16_t)q_val);
         app->prefs.jpeg_quality = (uint16_t)q_val;
 
-        uint32 dyn_v = 0;
-        IIntuition->GetAttr(CHECKBOX_Checked, gad_dyn_video, &dyn_v);
-        app->prefs.dynamic_video_quality = (dyn_v != 0);
-
         uint32 sm_sel = 0;
         IIntuition->GetAttr(CHOOSER_Selected, gad_stream_mode, &sm_sel);
         BOOL sm_changed = (app->prefs.video_stream_mode != (uint8_t)sm_sel);
@@ -1990,7 +1978,8 @@ void gui_prefs_open(VortexApp *app)
         uint32 br_val = 8000;
         IIntuition->GetAttr(SLIDER_Level, gad_video_bitrate, &br_val);
         if (br_val < 1000) br_val = 1000;
-        if (br_val > 10000) br_val = 10000;
+        if (br_val > 20000) br_val = 20000;
+        br_val = ((br_val + 250) / 500) * 500;   /* round to full 500 kbps steps (no 18020) */
         BOOL br_changed = (app->prefs.video_bitrate_k != (uint16_t)br_val);
         app->prefs.video_bitrate_k = (uint16_t)br_val;
 

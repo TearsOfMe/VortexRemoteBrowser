@@ -835,6 +835,7 @@ static BOOL s_in_draw_titlebar = FALSE;
 void gui_draw_dark_titlebar(VortexApp *app)
 {
     if (!app || !app->win || app->prefs.dark_theme != 1) return;
+    if (app->kiosk_mode && app->custom_screen) return; /* F11 fullscreen: no title bar at all */
     if (s_in_draw_titlebar) return; /* Prevent re-entrancy / recursive layer lock freezes */
     s_in_draw_titlebar = TRUE;
 
@@ -1250,7 +1251,7 @@ static char s_last_favicon_url[VB_MAX_URL_LEN] = { 0 };
 
 static void gui_update_url_favicon(VortexApp *app, const char *url)
 {
-    if (!app || !app->gad_url_favicon || !app->win) return;
+    if (!app || !app->gad_url_favicon || !app->win || app->kiosk_mode) return;
 
     if (url && s_last_favicon_url[0] && strcmp(url, s_last_favicon_url) == 0) {
         return;
@@ -1894,7 +1895,7 @@ static void handle_menu_command(VortexApp *app, uint32 item_id)
             break;
 
         case MID_PROJ_OPEN:
-            if (app->gad_url && app->win) {
+            if (app->gad_url && app->win && !app->kiosk_mode) {
                 IIntuition->ActivateGadget((struct Gadget *)app->gad_url, app->win, NULL);
             }
             break;
@@ -1923,9 +1924,20 @@ static void handle_menu_command(VortexApp *app, uint32 item_id)
             break;
 
         case MID_TOGGLE_SCREEN:
-            app->prefs.resolution.use_custom_screen = !app->prefs.resolution.use_custom_screen;
-            prefs_save(app, TRUE);
-            app->reopen_screen_needed = TRUE;
+            /* F11: fullscreen without bars (own screen, page gets every pixel) and back */
+            if (!app->kiosk_mode) {
+                app->kiosk_prev_custom = app->prefs.resolution.use_custom_screen;
+                app->kiosk_mode = TRUE;
+                app->prefs.resolution.use_custom_screen = TRUE;
+            } else {
+                app->kiosk_mode = FALSE;
+                app->prefs.resolution.use_custom_screen = app->kiosk_prev_custom;
+            }
+            if (app->custom_screen && app->prefs.resolution.use_custom_screen) {
+                app->reopen_gui_needed = TRUE;     /* same screen, only rebuild the window */
+            } else {
+                app->reopen_screen_needed = TRUE;
+            }
             break;
 
         case MID_STREAM_RES_NATIVE:
@@ -2100,13 +2112,10 @@ static void handle_menu_command(VortexApp *app, uint32 item_id)
                 conn_str, eng_str);
             if (len < 0) len = 0;
             if ((size_t)len < sizeof(about_buf)) {
-                /* Server doubles the H.264 bitrate for 60 fps video, capped at 20 Mbit/s (X1000 limit) */
-                unsigned br_k   = (unsigned)app->prefs.video_bitrate_k;
-                unsigned br60_k = br_k * 2U;
-                if (br60_k > 20000U) br60_k = 20000U;
-                if (br60_k < br_k) br60_k = br_k;
+                /* The server uses the slider value as is (no hidden scaling for 60 fps) */
+                unsigned br_k = (unsigned)app->prefs.video_bitrate_k;
                 int n = snprintf(about_buf + len, sizeof(about_buf) - (size_t)len,
-                    GetVString(MSG_ABOUT_BITRATE), br_k, br60_k);
+                    GetVString(MSG_ABOUT_BITRATE), br_k);
                 if (n > 0) len += n;
             }
             if ((size_t)len < sizeof(about_buf)) {
@@ -3679,7 +3688,20 @@ BOOL gui_init(VortexApp *app)
     uint16 win_h    = (avail_scr_h > (uint16)bar_h) ? (uint16)(avail_scr_h - (uint16)bar_h) : avail_scr_h;
     BOOL   restored_win_pos = FALSE;
 
-    if ((!app->custom_screen || app->prefs.resolution.win_pos_locked) &&
+    if (app->kiosk_mode && app->custom_screen) {
+        /* Kiosk: borderless backdrop window over the whole screen, screen title bar hidden */
+        win_left = 0;
+        win_top  = 0;
+        win_w    = avail_scr_w;
+        win_h    = avail_scr_h;
+        restored_win_pos = TRUE;
+        IIntuition->ShowTitle(app->custom_screen, FALSE);
+    } else if (app->custom_screen) {
+        IIntuition->ShowTitle(app->custom_screen, TRUE);
+    }
+
+    if (!(app->kiosk_mode && app->custom_screen) &&
+        (!app->custom_screen || app->prefs.resolution.win_pos_locked) &&
         app->prefs.resolution.has_win_pos &&
         app->prefs.resolution.win_w >= 200 &&
         app->prefs.resolution.win_h >= 150) {
@@ -3810,7 +3832,8 @@ BOOL gui_init(VortexApp *app)
      * Bottom status bar & download progress gauge (Optional, default OFF)
      * ------------------------------------------------------------------------ */
     Object *status_group = NULL;
-    if (app->prefs.show_status_bar) {
+    const BOOL kiosk = (app->kiosk_mode && app->custom_screen != NULL);
+    if (app->prefs.show_status_bar && !kiosk) {
         app->gad_status = IIntuition->NewObject(NULL, "button.gadget",
             GA_ID,                GID_STATUS,
             GA_ReadOnly,          TRUE,
@@ -3892,30 +3915,46 @@ BOOL gui_init(VortexApp *app)
     root_tags[rt].ti_Tag = LAYOUT_Orientation;
     root_tags[rt++].ti_Data = LAYOUT_ORIENT_VERT;
     root_tags[rt].ti_Tag = LAYOUT_SpaceOuter;
-    root_tags[rt++].ti_Data = TRUE;
+    root_tags[rt++].ti_Data = kiosk ? FALSE : TRUE;
     root_tags[rt].ti_Tag = LAYOUT_DeferLayout;
     root_tags[rt++].ti_Data = FALSE;
 
-    /* Row 1: Navigation, URL Address Bar & Web Search Bar */
-    root_tags[rt].ti_Tag = LAYOUT_AddChild;
-    root_tags[rt++].ti_Data = (Tag)nav_row1;
-    root_tags[rt].ti_Tag = CHILD_WeightedHeight;
-    root_tags[rt++].ti_Data = 0;
-
-    /* Row 2: Schnellwahl (Bookmarks Toolbar) rows */
-    for (int r = 0; r < ql_row_count; r++) {
-        if (ql_row_objs[r]) {
-            root_tags[rt].ti_Tag = LAYOUT_AddChild;
-            root_tags[rt++].ti_Data = (Tag)ql_row_objs[r];
-            root_tags[rt].ti_Tag = CHILD_WeightedHeight;
-            root_tags[rt++].ti_Data = 0;
+    app->kiosk_detached_count = 0;
+    if (kiosk) {
+        /* Kiosk: keep the bar objects alive (other code still reads them), but out of the window.
+         * gui_cleanup_window() disposes them. */
+        if (nav_row1) app->kiosk_detached[app->kiosk_detached_count++] = nav_row1;
+        for (int r = 0; r < ql_row_count && app->kiosk_detached_count < 11; r++) {
+            if (ql_row_objs[r]) app->kiosk_detached[app->kiosk_detached_count++] = ql_row_objs[r];
         }
-    }
+        if (tab_row) app->kiosk_detached[app->kiosk_detached_count++] = tab_row;
+        if (app->gad_clicktab) {
+            /* Detach the label list: gui_tabs_rebuild() frees it without touching a NULL gadget */
+            IIntuition->SetAttrs(app->gad_clicktab, CLICKTAB_Labels, (Tag)NULL, TAG_DONE);
+        }
+        app->gad_clicktab = NULL;   /* tab bar is not in the window: skip its refreshes */
+    } else {
+        /* Row 1: Navigation, URL Address Bar & Web Search Bar */
+        root_tags[rt].ti_Tag = LAYOUT_AddChild;
+        root_tags[rt++].ti_Data = (Tag)nav_row1;
+        root_tags[rt].ti_Tag = CHILD_WeightedHeight;
+        root_tags[rt++].ti_Data = 0;
 
-    root_tags[rt].ti_Tag = LAYOUT_AddChild;
-    root_tags[rt++].ti_Data = (Tag)tab_row;
-    root_tags[rt].ti_Tag = CHILD_WeightedHeight;
-    root_tags[rt++].ti_Data = 0;
+        /* Row 2: Schnellwahl (Bookmarks Toolbar) rows */
+        for (int r = 0; r < ql_row_count; r++) {
+            if (ql_row_objs[r]) {
+                root_tags[rt].ti_Tag = LAYOUT_AddChild;
+                root_tags[rt++].ti_Data = (Tag)ql_row_objs[r];
+                root_tags[rt].ti_Tag = CHILD_WeightedHeight;
+                root_tags[rt++].ti_Data = 0;
+            }
+        }
+
+        root_tags[rt].ti_Tag = LAYOUT_AddChild;
+        root_tags[rt++].ti_Data = (Tag)tab_row;
+        root_tags[rt].ti_Tag = CHILD_WeightedHeight;
+        root_tags[rt++].ti_Data = 0;
+    }
 
     root_tags[rt].ti_Tag = LAYOUT_AddChild;
     root_tags[rt++].ti_Data = (Tag)app->gad_space;
@@ -3962,17 +4001,19 @@ BOOL gui_init(VortexApp *app)
     struct DiskObject *win_icon = (app->app_port != NULL) ? load_app_icon() : NULL;
 
     app->win_obj = IIntuition->NewObject(NULL, "window.class",
-        WA_Title,             app->win_title,
+        kiosk ? TAG_IGNORE : WA_Title, (Tag)app->win_title,
         (app->custom_screen != NULL) ? WA_ScreenTitle : TAG_IGNORE,
         (app->custom_screen != NULL) ? (Tag)"VortexRemoteBrowser 1.2.8 (AmigaOS 4.1)" : 0,
         s_dark_pens.allocated ? WA_BackFill : TAG_IGNORE,  (Tag)&s_dark_backfill_hook,
         s_dark_pens.allocated ? WA_DetailPen : TAG_IGNORE, (uint32)s_dark_pens.txt_pen,
         s_dark_pens.allocated ? WA_BlockPen : TAG_IGNORE,  (uint32)s_dark_pens.btn_bg_pen,
         WA_Activate,          TRUE,
-        WA_DragBar,           TRUE,
-        WA_DepthGadget,       TRUE,
-        WA_CloseGadget,       TRUE,
-        WA_SizeGadget,        TRUE,
+        WA_Borderless,        kiosk,
+        WA_Backdrop,          kiosk,
+        WA_DragBar,           !kiosk,
+        WA_DepthGadget,       !kiosk,
+        WA_CloseGadget,       !kiosk,
+        WA_SizeGadget,        !kiosk,
         WA_SmartRefresh,      TRUE,
         WA_NewLookMenus,      TRUE,
         WA_AutoAdjust,        TRUE,
@@ -3996,7 +4037,7 @@ BOOL gui_init(VortexApp *app)
         WINDOW_NewMenu,         s_main_menu,
         (app->app_port != NULL) ? WINDOW_AppPort       : TAG_IGNORE, (Tag)app->app_port,
         (app->app_port != NULL) ? WINDOW_Iconifiable   : TAG_IGNORE, TRUE,
-        (app->app_port != NULL) ? WINDOW_IconifyGadget : TAG_IGNORE, TRUE,
+        (app->app_port != NULL && !kiosk) ? WINDOW_IconifyGadget : TAG_IGNORE, TRUE,
         (app->app_port != NULL) ? WINDOW_IconTitle     : TAG_IGNORE, (Tag)"VortexRemoteBrowser",
         (app->app_port != NULL && win_icon != NULL) ? WINDOW_Icon : TAG_IGNORE, (Tag)win_icon,
         WINDOW_IDCMPHook,       &s_idcmp_hook,
@@ -4048,6 +4089,10 @@ BOOL gui_init(VortexApp *app)
         return FALSE;
     }
 
+    if (app->win && kiosk) {
+        /* Hide the screen title bar behind the backdrop window (again, now that the window exists) */
+        IIntuition->ShowTitle(app->custom_screen, FALSE);
+    }
     if (app->win) {
         /* Allow window to be resized freely down to 200x150, overriding layout GM_DOMAIN min constraints */
         IIntuition->WindowLimits(app->win, 200, 150, 0, 0);
@@ -4125,6 +4170,14 @@ void gui_cleanup_window(VortexApp *app)
         app->win          = NULL;
         app->is_iconified = FALSE;
     }
+    /* Bar layouts that were left out of the window in kiosk mode */
+    for (int i = 0; i < app->kiosk_detached_count; i++) {
+        if (app->kiosk_detached[i]) {
+            IIntuition->DisposeObject(app->kiosk_detached[i]);
+            app->kiosk_detached[i] = NULL;
+        }
+    }
+    app->kiosk_detached_count = 0;
     gui_free_tab_close_image();
     if (IClickTab) {
         IClickTab->FreeClickTabList(&app->tab_list);
@@ -4306,6 +4359,7 @@ void gui_reopen_screen(VortexApp *app)
     if (!gui_init(app)) {
         DBG_LOG("[GUI] Failed to initialize GUI on requested screen! Falling back to Workbench...\n");
         app->prefs.resolution.use_custom_screen = FALSE;
+        app->kiosk_mode = FALSE;
         if (!gui_init(app)) {
             DBG_LOG("[GUI] Fatal: Could not initialize GUI on Workbench fallback!\n");
             app->running = FALSE;
@@ -5095,7 +5149,7 @@ void gui_handle_events(VortexApp *app)
                         break;
 
                     case GID_CLEAR_URL: {
-                        if (app->gad_url && app->win) {
+                        if (app->gad_url && app->win && !app->kiosk_mode) {
                             struct Gadget *gad = (struct Gadget *)app->gad_url;
                             if (gad->SpecialInfo) {
                                 struct StringInfo *si = (struct StringInfo *)gad->SpecialInfo;
@@ -5151,7 +5205,7 @@ void gui_handle_events(VortexApp *app)
                             build_search_url(app, url_buf, search_url, sizeof(search_url));
                             gui_update_url_bar(app, search_url);
                             net_send_url(app, search_url);
-                        } else if (app->gad_url && app->win) {
+                        } else if (app->gad_url && app->win && !app->kiosk_mode) {
                             IIntuition->ActivateGadget((struct Gadget *)app->gad_url, app->win, NULL);
                         }
                         break;
@@ -5704,7 +5758,7 @@ void gui_update_url_bar(VortexApp *app, const char *url)
         }
     }
     IIntuition->SetGadgetAttrs(gad,
-                               app->win, NULL,
+                               app->kiosk_mode ? NULL : app->win, NULL,
                                STRINGA_TextVal, disp,
                                TAG_DONE);
 
@@ -5725,7 +5779,7 @@ void gui_update_url_bar(VortexApp *app, const char *url)
             snprintf(app->win_title, sizeof(app->win_title), "VortexRemoteBrowser [%s]", st);
         }
     }
-    if (app->win) {
+    if (app->win && !(app->kiosk_mode && app->custom_screen)) {
         STRPTR scr_title = (app->custom_screen != NULL) ? (STRPTR)"VortexRemoteBrowser 1.2.8 (AmigaOS 4.1)" : (STRPTR)~0;
         IIntuition->SetWindowTitles(app->win, app->win_title, scr_title);
         if (app->prefs.dark_theme == 1) {
