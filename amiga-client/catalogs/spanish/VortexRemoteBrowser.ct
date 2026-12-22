@@ -897,7 +897,7 @@ MSG_PREFS_SRV_PRESET_2
 Personalizado (Dirección manual)
 ;
 MSG_PREFS_SMODE_AUTO
-Auto (Optimización de vídeo adaptativa: 25-30 FPS YUV420P)
+Auto (Optimización de vídeo adaptativa)
 ;
 MSG_PREFS_SMODE_LZ4
 Solo Dirty-Rect / LZ4 (Clásico, ancho de banda mínimo)

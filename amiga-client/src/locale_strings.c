@@ -401,7 +401,7 @@ static const StringEntry s_builtins[] = {
     { MSG_PREFS_SRV_PRESET_0,     "Secondary Server (127.0.0.1:9757)" },
     { MSG_PREFS_SRV_PRESET_1,     "Default Server (127.0.0.1:7788)" },
     { MSG_PREFS_SRV_PRESET_2,     "Custom (Manual Address)" },
-    { MSG_PREFS_SMODE_AUTO,       "Auto (Adaptive Video Optimization: 25-30 FPS YUV420P)" },
+    { MSG_PREFS_SMODE_AUTO,       "Auto (Adaptive Video Optimization)" },
     { MSG_PREFS_SMODE_LZ4,        "Dirty-Rect / LZ4 Only (Classic, Minimal Bandwidth)" },
     { MSG_PREFS_SMODE_H264,       "H.264 (Experimental Bitstream)" },
     { MSG_PREFS_SRES_NATIVE,      "1:1 Window Size (Default / Native)" },
