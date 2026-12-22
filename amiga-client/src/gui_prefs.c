@@ -1727,6 +1727,18 @@ void gui_prefs_open(VortexApp *app)
                         done = TRUE;
                     }
                     /* Tab 0: Server & Streaming Events */
+                    else if (gid == GID_P_SERVER_VIDEO_BITRATE) {
+                        /* Snap the bitrate slider to full 500 kbps steps */
+                        uint32 lv = 0;
+                        IIntuition->GetAttr(SLIDER_Level, gad_video_bitrate, &lv);
+                        uint32 snapped = ((lv + 250) / 500) * 500;
+                        if (snapped < 1000)  snapped = 1000;
+                        if (snapped > 20000) snapped = 20000;
+                        if (snapped != lv) {
+                            IIntuition->RefreshSetGadgetAttrs((struct Gadget *)gad_video_bitrate, win, NULL,
+                                                              SLIDER_Level, snapped, TAG_DONE);
+                        }
+                    }
                     else if (gid == GID_P_SERVER_PRESET) {
                         uint32 p_sel = 0;
                         IIntuition->GetAttr(CHOOSER_Selected, gad_srv_preset, &p_sel);
@@ -1967,6 +1979,7 @@ void gui_prefs_open(VortexApp *app)
         IIntuition->GetAttr(SLIDER_Level, gad_video_bitrate, &br_val);
         if (br_val < 1000) br_val = 1000;
         if (br_val > 20000) br_val = 20000;
+        br_val = ((br_val + 250) / 500) * 500;   /* round to full 500 kbps steps (no 18020) */
         BOOL br_changed = (app->prefs.video_bitrate_k != (uint16_t)br_val);
         app->prefs.video_bitrate_k = (uint16_t)br_val;
 
