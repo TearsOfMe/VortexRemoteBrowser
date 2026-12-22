@@ -2010,10 +2010,11 @@ _HAS_NATIVE_PACKET_ENCODER = False
 _HAS_B64_PACKET_ENCODER = False
 _HAS_NATIVE_YUV_DECODER = False
 _HAS_X11_CAPTURE = False
+_HAS_X11_YUV_CAPTURE = False
 _HAS_WIN32_CAPTURE = False
 
 def _bind_fast_pixconv_symbols(_lib) -> bool:
-    global _HAS_NATIVE_PACKET_ENCODER, _HAS_B64_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER, _HAS_X11_CAPTURE, _HAS_WIN32_CAPTURE
+    global _HAS_NATIVE_PACKET_ENCODER, _HAS_B64_PACKET_ENCODER, _HAS_NATIVE_YUV_DECODER, _HAS_X11_CAPTURE, _HAS_WIN32_CAPTURE, _HAS_X11_YUV_CAPTURE
     _lib.rgb24_to_be_argb32.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
     _lib.rgb24_to_be_argb32.restype = None
     _lib.rgb24_to_be_rgb565.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
@@ -2148,6 +2149,10 @@ def _bind_fast_pixconv_symbols(_lib) -> bool:
             ]
             _lib.x11_capture_to_frame_packet.restype = ctypes.c_int
             _HAS_X11_CAPTURE = True
+            if hasattr(_lib, "x11_capture_yuv420p"):
+                _lib.x11_capture_yuv420p.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int, ctypes.c_char_p]
+                _lib.x11_capture_yuv420p.restype = ctypes.c_int
+                _HAS_X11_YUV_CAPTURE = True
         else:
             _HAS_X11_CAPTURE = False
         if (
@@ -10302,6 +10307,32 @@ class AmigaClientSession:
             return pkt_len, ctypes.string_at(pkt_buf, pkt_len)
         return pkt_len, None
 
+    def _encode_x11_h264_frame_sync(self, disp_bytes: bytes, w: int, h: int, yuv_buf: ctypes.Array) -> Optional[bytes]:
+        """Grab the X11 browser window as YUV420P and encode one H.264 packet (worker thread)."""
+        if _FAST_PIXCONV is None or not _HAS_X11_YUV_CAPTURE:
+            return None
+        if _FAST_PIXCONV.x11_capture_yuv420p(disp_bytes, w, h, yuv_buf) != 0:
+            return None
+        enc = self._get_h264_encoder(w, h)
+        if not enc:
+            return None
+        return enc.encode_frame(memoryview(yuv_buf).cast("B"))
+
+    def _x11_should_h264(self) -> bool:
+        """Video in headed mode: the X11 picture is what Chromium really draws (the CDP screencast
+        drops out for ~270 ms every few seconds on Twitch), so send it through the H.264 encoder
+        instead of lossless dirty rects, which need about four times the bandwidth."""
+        if not _HAS_X11_YUV_CAPTURE or self.codec_mode == "jpeg":
+            return False
+        if (self.width % 2) or (self.height % 2):
+            return False
+        backend = H264LiveStreamEncoder._cached_backend
+        if backend is not None and backend[0] == "none":
+            return False
+        if self.codec_mode == "h264" or self.stream_mode == "h264":
+            return True
+        return self.stream_mode == "auto" and (self.is_video_mode or self._video_element_playing)
+
     async def _capture_and_send_x11_desktop(self, force: bool = False, tab_gen: Optional[int] = None) -> None:
         disp_bytes = getattr(self, "_x11_display_bytes", None)
         if not disp_bytes or _FAST_PIXCONV is None or not _HAS_X11_CAPTURE:
@@ -10322,7 +10353,35 @@ class AmigaClientSession:
         w = self.width
         h = self.height
         fmt = self.pixel_format
-        force_full = self.force_full_frame or force or (self.last_frame_hash is None)
+
+        if self._x11_should_h264():
+            yuv_len = (w * h * 3) // 2
+            if self._yuv_buf is None or len(self._yuv_buf) != yuv_len:
+                self._yuv_buf = ctypes.create_string_buffer(yuv_len)
+            loop = asyncio.get_running_loop()
+            h264_pkt = await loop.run_in_executor(
+                self._encode_executor, self._encode_x11_h264_frame_sync, disp_bytes, w, h, self._yuv_buf,
+            )
+            if self._switching_tab or self._tab_generation != gen or not self.running:
+                return
+            if h264_pkt:
+                self._x11_h264_misses = 0
+                self.force_full_frame = False
+                self._was_h264 = True
+                self._frame_seq = getattr(self, "_frame_seq", 0) + 1
+                self.last_frame_hash = self._frame_seq.to_bytes(8, "big")
+                hdr = STRUCT_MSG_FRAME.pack(MSG_FRAME, w, h, FMT_YUV420P, CODEC_H264, len(h264_pkt))
+                await self.send_packet(hdr + h264_pkt)
+                self._total_h264_frames += 1
+                return
+            # No NAL yet (encoder warming up or slow): skip a few ticks rather than mixing in
+            # lossless frames; if it keeps failing, fall back to dirty rects for this tick.
+            self._x11_h264_misses = getattr(self, "_x11_h264_misses", 0) + 1
+            if self._x11_h264_misses <= 5:
+                return
+
+        # Back from H.264 the dirty-rect reference buffer is stale: send a full frame
+        force_full = self.force_full_frame or force or (self.last_frame_hash is None) or getattr(self, "_was_h264", False)
         prev_dims_before = self.prev_dims
         prev_buf_before = self.prev_raw_buf
         self._ensure_work_buffers(w, h, fmt)
