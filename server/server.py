@@ -5401,11 +5401,16 @@ class AmigaClientSession:
             self._h264_encoder.stop()
             self._h264_encoder = None
         if self._h264_encoder is None:
-            # The client's bitrate (max 10 Mbit/s) is sized for ~30 frames per second; at 50+ fps the
-            # same budget makes video visibly soft, so scale it up (10 -> 18 Mbit/s, at most 20).
+            # The client's bitrate slider (max 10 Mbit/s) is sized for ~30 frames per second; at 50+ fps
+            # the same budget makes video visibly soft. Scale it (default x2: 10 -> 20 Mbit/s; 25 and 50
+            # stalled the X1000). VORTEX_VIDEO_BITRATE_SCALE_60FPS sets the factor (1 = off).
             br = self.video_bitrate_k
             if self.target_fps >= 50:
-                br = min(20000, max(br, (br * 9) // 5))
+                try:
+                    scale = float(os.environ.get("VORTEX_VIDEO_BITRATE_SCALE_60FPS", "2.0"))
+                except ValueError:
+                    scale = 2.0
+                br = min(50000, max(br, int(br * max(1.0, scale))))
             self._h264_encoder = H264LiveStreamEncoder(width, height, self.target_fps, br)
         return self._h264_encoder
 
