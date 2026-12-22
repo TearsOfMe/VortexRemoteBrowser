@@ -740,7 +740,7 @@ class SilentTabAudioBridge:
         manifest = {
             "manifest_version": 3,
             "name": "VortexRemoteBrowser Silent Audio Bridge",
-            "version": "1.2.7",
+            "version": "1.2.8",
             "key": _VORTEX_AUDIO_EXT_PUBKEY_B64,
             "permissions": ["tabCapture", "offscreen", "tabs"],
             "background": {"service_worker": "sw.js"},
@@ -5410,7 +5410,9 @@ class AmigaClientSession:
                     scale = float(os.environ.get("VORTEX_VIDEO_BITRATE_SCALE_60FPS", "2.0"))
                 except ValueError:
                     scale = 2.0
-                br = min(50000, max(br, int(br * max(1.0, scale))))
+                # Cap at 20 Mbit/s: an X1000 client stalls at 25 Mbit/s and above.
+                cap = 50000 if scale > 2.0 else 20000
+                br = min(cap, max(br, int(br * max(1.0, scale))))
             self._h264_encoder = H264LiveStreamEncoder(width, height, self.target_fps, br)
         return self._h264_encoder
 
