@@ -8819,6 +8819,8 @@ class AmigaClientSession:
             self._x11_display_bytes: Optional[bytes] = x11_disp_str.encode("utf-8") if x11_disp_str else None
             self._win32_desktop: Optional[_Win32DesktopBridge] = self._context_state.get("win32_desktop") if _IS_WINDOWS else None
             self._full_desktop_mode: bool = bool(self._x11_display_bytes or self._win32_desktop)
+            x11_video_str = self._context_state.get("x11_video_display") if (_HAS_X11_YUV_CAPTURE and not self._full_desktop_mode) else None
+            self._x11_video_display_bytes: Optional[bytes] = x11_video_str.encode("utf-8") if x11_video_str else None
             try:
                 # Always name the automation core and whether the browser runs headed, so the
                 # Amiga shows what its @CORE / @HEADED choice actually gave (also in X11/Win32 mode).
@@ -8834,6 +8836,8 @@ class AmigaClientSession:
                     mode_label = "Win32 Desktop"
                 elif self._context_state.get("headed"):
                     mode_label = "Headed"
+                elif self._x11_video_display_bytes:
+                    mode_label = "Headless, Video X11"
                 else:
                     mode_label = "Headless"
                 if self.engine == "camoufox":
@@ -10006,6 +10010,23 @@ class AmigaClientSession:
             await self._capture_and_send_win32_desktop(force=force, tab_gen=gen)
             return
 
+        # Headless with hidden X11 window: video comes from X11 as H.264 (no screencast drop-outs)
+        x11_video = getattr(self, "_x11_video_display_bytes", None)
+        if x11_video and self._x11_should_h264():
+            # Screencast frames still wake this loop; cap the X11 grabs at 60 per second
+            now = time.monotonic()
+            if now - getattr(self, "_last_x11_video_grab", 0.0) < 0.0155:
+                return
+            self._last_x11_video_grab = now
+            if self.screencast_queue is not None:
+                while not self.screencast_queue.empty():
+                    try:
+                        self._ack_screencast_frame(self.screencast_queue.get_nowait())
+                    except asyncio.QueueEmpty:
+                        break
+            if await self._capture_and_send_x11_h264(x11_video, gen):
+                return
+
         # Prefer CDP screencast (push-based) when available — no request/response overhead
         if self.screencast_active and self.screencast_queue is not None:
             params = None
@@ -10333,6 +10354,35 @@ class AmigaClientSession:
             return True
         return self.stream_mode == "auto" and (self.is_video_mode or self._video_element_playing)
 
+    async def _capture_and_send_x11_h264(self, disp_bytes: bytes, gen: int) -> bool:
+        """Send one X11 frame as H.264. True when this tick is handled (sent, or skipped while the
+        encoder warms up); False when the caller should fall back to its normal path."""
+        w = self.width
+        h = self.height
+        yuv_len = (w * h * 3) // 2
+        if self._yuv_buf is None or len(self._yuv_buf) != yuv_len:
+            self._yuv_buf = ctypes.create_string_buffer(yuv_len)
+        loop = asyncio.get_running_loop()
+        h264_pkt = await loop.run_in_executor(
+            self._encode_executor, self._encode_x11_h264_frame_sync, disp_bytes, w, h, self._yuv_buf,
+        )
+        if self._switching_tab or self._tab_generation != gen or not self.running:
+            return True
+        if h264_pkt:
+            self._x11_h264_misses = 0
+            self.force_full_frame = False
+            self._was_h264 = True
+            self._frame_seq = getattr(self, "_frame_seq", 0) + 1
+            self.last_frame_hash = self._frame_seq.to_bytes(8, "big")
+            hdr = STRUCT_MSG_FRAME.pack(MSG_FRAME, w, h, FMT_YUV420P, CODEC_H264, len(h264_pkt))
+            await self.send_packet(hdr + h264_pkt)
+            self._total_h264_frames += 1
+            return True
+        # No NAL yet (encoder warming up or slow): skip a few ticks rather than mixing in other
+        # frames; if it keeps failing, let the caller fall back for this tick.
+        self._x11_h264_misses = getattr(self, "_x11_h264_misses", 0) + 1
+        return self._x11_h264_misses <= 5
+
     async def _capture_and_send_x11_desktop(self, force: bool = False, tab_gen: Optional[int] = None) -> None:
         disp_bytes = getattr(self, "_x11_display_bytes", None)
         if not disp_bytes or _FAST_PIXCONV is None or not _HAS_X11_CAPTURE:
@@ -10354,31 +10404,8 @@ class AmigaClientSession:
         h = self.height
         fmt = self.pixel_format
 
-        if self._x11_should_h264():
-            yuv_len = (w * h * 3) // 2
-            if self._yuv_buf is None or len(self._yuv_buf) != yuv_len:
-                self._yuv_buf = ctypes.create_string_buffer(yuv_len)
-            loop = asyncio.get_running_loop()
-            h264_pkt = await loop.run_in_executor(
-                self._encode_executor, self._encode_x11_h264_frame_sync, disp_bytes, w, h, self._yuv_buf,
-            )
-            if self._switching_tab or self._tab_generation != gen or not self.running:
-                return
-            if h264_pkt:
-                self._x11_h264_misses = 0
-                self.force_full_frame = False
-                self._was_h264 = True
-                self._frame_seq = getattr(self, "_frame_seq", 0) + 1
-                self.last_frame_hash = self._frame_seq.to_bytes(8, "big")
-                hdr = STRUCT_MSG_FRAME.pack(MSG_FRAME, w, h, FMT_YUV420P, CODEC_H264, len(h264_pkt))
-                await self.send_packet(hdr + h264_pkt)
-                self._total_h264_frames += 1
-                return
-            # No NAL yet (encoder warming up or slow): skip a few ticks rather than mixing in
-            # lossless frames; if it keeps failing, fall back to dirty rects for this tick.
-            self._x11_h264_misses = getattr(self, "_x11_h264_misses", 0) + 1
-            if self._x11_h264_misses <= 5:
-                return
+        if self._x11_should_h264() and await self._capture_and_send_x11_h264(disp_bytes, gen):
+            return
 
         # Back from H.264 the dirty-rect reference buffer is stale: send a full frame
         force_full = self.force_full_frame or force or (self.last_frame_hash is None) or getattr(self, "_was_h264", False)
@@ -15601,6 +15628,26 @@ async def run_server(args: argparse.Namespace) -> None:
                     cur_env.pop("WAYLAND_DISPLAY", None)
                 else:
                     cur_headed = False
+        # Headless with a hidden X11 window: on Twitch and similar the CDP screencast drops out for
+        # ~270 ms every few seconds, while the X11 picture does not. So when headless is chosen and
+        # Xvfb is available, Chromium runs headed under Xvfb in kiosk mode (no tab strip or address
+        # bar, the page keeps its emulated viewport at 0,0). Normal pages still go through the
+        # screencast and CDP input exactly as headless; only video is taken from X11 as H.264.
+        hidden_x11 = False
+        if (
+            not cur_headed
+            and is_chromium_family
+            and platform.system() == "Linux"
+            and _FAST_PIXCONV is not None
+            and _HAS_X11_YUV_CAPTURE
+            and os.environ.get("VORTEX_HIDDEN_X11", "1").strip().lower() not in ("0", "false", "no", "off")
+        ):
+            xvfb_disp = cur_env.get("DISPLAY") if os.environ.get("VORTEX_HIDDEN_X11_USE_DISPLAY") == "1" else None
+            xvfb_disp = xvfb_disp or _start_managed_xvfb(max(args.width, 1920), max(args.height, 1080))
+            if xvfb_disp:
+                cur_env["DISPLAY"] = xvfb_disp
+                cur_env.pop("WAYLAND_DISPLAY", None)
+                hidden_x11 = True
         cur_launch_args = list(launch_args)
         if is_chromium_family:
             cur_launch_args = [
@@ -15614,6 +15661,13 @@ async def run_server(args: argparse.Namespace) -> None:
                 if cur_headed:
                     cur_launch_args = [
                         "--ozone-platform=x11",
+                        "--window-position=0,0",
+                        f"--window-size={args.width},{args.height}",
+                    ] + cur_launch_args
+                elif hidden_x11:
+                    cur_launch_args = [
+                        "--ozone-platform=x11",
+                        "--kiosk",
                         "--window-position=0,0",
                         f"--window-size={args.width},{args.height}",
                     ] + cur_launch_args
@@ -15821,6 +15875,7 @@ async def run_server(args: argparse.Namespace) -> None:
                         "--window-position=0,0",
                         f"--window-size={args.width},{args.height}",
                     ] + fallback_args
+                hidden_x11 = False  # the fallback runs truly headless
                 fallback_kwargs: Dict[str, Any] = {
                     "user_data_dir": profile_dir,
                     "headless": not cur_headed,
@@ -15869,6 +15924,7 @@ async def run_server(args: argparse.Namespace) -> None:
                 "scripts_initialized": False,
                 "active_session": None,
                 "x11_display": cur_env.get("DISPLAY") if use_x11_desktop else None,
+                "x11_video_display": cur_env.get("DISPLAY") if hidden_x11 else None,
                 "win32_desktop": _Win32DesktopBridge(win32_pre_hwnds) if use_win32_desktop else None,
                 "headed": bool(cur_headed),
                 "initial_spoof_profile": saved_spoof_id,
