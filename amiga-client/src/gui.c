@@ -835,6 +835,7 @@ static BOOL s_in_draw_titlebar = FALSE;
 void gui_draw_dark_titlebar(VortexApp *app)
 {
     if (!app || !app->win || app->prefs.dark_theme != 1) return;
+    if (app->kiosk_mode && app->custom_screen) return; /* F11 fullscreen: no title bar at all */
     if (s_in_draw_titlebar) return; /* Prevent re-entrancy / recursive layer lock freezes */
     s_in_draw_titlebar = TRUE;
 
@@ -4000,7 +4001,7 @@ BOOL gui_init(VortexApp *app)
     struct DiskObject *win_icon = (app->app_port != NULL) ? load_app_icon() : NULL;
 
     app->win_obj = IIntuition->NewObject(NULL, "window.class",
-        WA_Title,             app->win_title,
+        kiosk ? TAG_IGNORE : WA_Title, (Tag)app->win_title,
         (app->custom_screen != NULL) ? WA_ScreenTitle : TAG_IGNORE,
         (app->custom_screen != NULL) ? (Tag)"VortexRemoteBrowser 1.2.8 (AmigaOS 4.1)" : 0,
         s_dark_pens.allocated ? WA_BackFill : TAG_IGNORE,  (Tag)&s_dark_backfill_hook,
@@ -4088,6 +4089,10 @@ BOOL gui_init(VortexApp *app)
         return FALSE;
     }
 
+    if (app->win && kiosk) {
+        /* Hide the screen title bar behind the backdrop window (again, now that the window exists) */
+        IIntuition->ShowTitle(app->custom_screen, FALSE);
+    }
     if (app->win) {
         /* Allow window to be resized freely down to 200x150, overriding layout GM_DOMAIN min constraints */
         IIntuition->WindowLimits(app->win, 200, 150, 0, 0);
@@ -5774,7 +5779,7 @@ void gui_update_url_bar(VortexApp *app, const char *url)
             snprintf(app->win_title, sizeof(app->win_title), "VortexRemoteBrowser [%s]", st);
         }
     }
-    if (app->win) {
+    if (app->win && !(app->kiosk_mode && app->custom_screen)) {
         STRPTR scr_title = (app->custom_screen != NULL) ? (STRPTR)"VortexRemoteBrowser 1.2.8 (AmigaOS 4.1)" : (STRPTR)~0;
         IIntuition->SetWindowTitles(app->win, app->win_title, scr_title);
         if (app->prefs.dark_theme == 1) {
