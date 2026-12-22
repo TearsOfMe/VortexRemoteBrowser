@@ -1772,6 +1772,113 @@ static void bgrx32_to_yuv420p(
     }
 }
 
+/* Grabs the top-left width x height of the X root window into the shared XShm image.
+ * Call with s_x11_cap_mtx held; returns 0 or a negative error code (mutex stays held). */
+static int x11_grab_root_locked(const char *display_name, int width, int height, int *out_cap_w, int *out_cap_h)
+{
+    ensure_x11_err_handler();
+    if (s_cap_dpy && strcmp(s_cap_dpy_name, display_name) != 0) {
+        destroy_cap_shm_locked();
+        XCloseDisplay(s_cap_dpy);
+        s_cap_dpy = NULL;
+        s_cap_dpy_name[0] = '\0';
+    }
+    if (!s_cap_dpy) {
+        s_cap_dpy = XOpenDisplay(display_name);
+        if (!s_cap_dpy) {
+            return -2;
+        }
+        strncpy(s_cap_dpy_name, display_name, sizeof(s_cap_dpy_name) - 1);
+        s_cap_dpy_name[sizeof(s_cap_dpy_name) - 1] = '\0';
+    }
+
+    int scr = DefaultScreen(s_cap_dpy);
+    Window root = RootWindow(s_cap_dpy, scr);
+    int root_w = DisplayWidth(s_cap_dpy, scr);
+    int root_h = DisplayHeight(s_cap_dpy, scr);
+    int cap_w = (width  <= root_w) ? width  : root_w;
+    int cap_h = (height <= root_h) ? height : root_h;
+    *out_cap_w = cap_w;
+    *out_cap_h = cap_h;
+    if (cap_w < 2 || cap_h < 2) {
+        return -3;
+    }
+
+    if (!s_shm_img || s_shm_w != cap_w || s_shm_h != cap_h) {
+        destroy_cap_shm_locked();
+        memset(&s_shm_info, 0, sizeof(s_shm_info));
+        s_shm_img = XShmCreateImage(
+            s_cap_dpy,
+            DefaultVisual(s_cap_dpy, scr),
+            (unsigned int)DefaultDepth(s_cap_dpy, scr),
+            ZPixmap,
+            NULL,
+            &s_shm_info,
+            (unsigned int)cap_w,
+            (unsigned int)cap_h
+        );
+        if (!s_shm_img) {
+            return -4;
+        }
+        size_t shmsz = (size_t)s_shm_img->bytes_per_line * (size_t)s_shm_img->height;
+        s_shm_info.shmid = shmget(IPC_PRIVATE, shmsz, IPC_CREAT | 0600);
+        if (s_shm_info.shmid < 0) {
+            XDestroyImage(s_shm_img);
+            s_shm_img = NULL;
+            return -5;
+        }
+        s_shm_info.shmaddr = s_shm_img->data = (char *)shmat(s_shm_info.shmid, NULL, 0);
+        if (s_shm_info.shmaddr == (char *)-1) {
+            shmctl(s_shm_info.shmid, IPC_RMID, NULL);
+            s_shm_img->data = NULL;
+            XDestroyImage(s_shm_img);
+            s_shm_img = NULL;
+            return -6;
+        }
+        s_shm_info.readOnly = False;
+        if (!XShmAttach(s_cap_dpy, &s_shm_info)) {
+            shmdt(s_shm_info.shmaddr);
+            shmctl(s_shm_info.shmid, IPC_RMID, NULL);
+            s_shm_img->data = NULL;
+            XDestroyImage(s_shm_img);
+            s_shm_img = NULL;
+            return -7;
+        }
+        XSync(s_cap_dpy, False);
+        /* Mark segment for auto-removal on detach/exit so zero SHM leaks ever occur */
+        shmctl(s_shm_info.shmid, IPC_RMID, NULL);
+        s_shm_attached = 1;
+        s_shm_w = cap_w;
+        s_shm_h = cap_h;
+    }
+
+    if (!XShmGetImage(s_cap_dpy, root, s_shm_img, 0, 0, AllPlanes)) {
+        return -8;
+    }
+
+    return 0;
+}
+
+/* Captures the top-left width x height of the X root window as planar YUV420P into dst_yuv
+ * ((width * height * 3) / 2 bytes), for the H.264 encoder. width and height must be even.
+ * Returns 0 on success or a negative error code. */
+VORTEX_EXPORT int x11_capture_yuv420p(const char *display_name, int width, int height, uint8_t *dst_yuv)
+{
+    if (!display_name || !display_name[0] || width <= 1 || height <= 1 || (width & 1) || (height & 1) || !dst_yuv) {
+        return -1;
+    }
+    pthread_mutex_lock(&s_x11_cap_mtx);
+    int cap_w = 0, cap_h = 0;
+    int grab_rc = x11_grab_root_locked(display_name, width, height, &cap_w, &cap_h);
+    if (grab_rc != 0) {
+        pthread_mutex_unlock(&s_x11_cap_mtx);
+        return grab_rc;
+    }
+    bgrx32_to_yuv420p((const uint8_t *)s_shm_img->data, s_shm_img->bytes_per_line, cap_w, cap_h, dst_yuv, width, height);
+    pthread_mutex_unlock(&s_x11_cap_mtx);
+    return 0;
+}
+
 VORTEX_EXPORT int x11_capture_to_frame_packet(
     const char *display_name,
     int         width,
@@ -1791,89 +1898,11 @@ VORTEX_EXPORT int x11_capture_to_frame_packet(
     }
 
     pthread_mutex_lock(&s_x11_cap_mtx);
-    ensure_x11_err_handler();
-    if (s_cap_dpy && strcmp(s_cap_dpy_name, display_name) != 0) {
-        destroy_cap_shm_locked();
-        XCloseDisplay(s_cap_dpy);
-        s_cap_dpy = NULL;
-        s_cap_dpy_name[0] = '\0';
-    }
-    if (!s_cap_dpy) {
-        s_cap_dpy = XOpenDisplay(display_name);
-        if (!s_cap_dpy) {
-            pthread_mutex_unlock(&s_x11_cap_mtx);
-            return -2;
-        }
-        strncpy(s_cap_dpy_name, display_name, sizeof(s_cap_dpy_name) - 1);
-        s_cap_dpy_name[sizeof(s_cap_dpy_name) - 1] = '\0';
-    }
-
-    int scr = DefaultScreen(s_cap_dpy);
-    Window root = RootWindow(s_cap_dpy, scr);
-    int root_w = DisplayWidth(s_cap_dpy, scr);
-    int root_h = DisplayHeight(s_cap_dpy, scr);
-    int cap_w = (width  <= root_w) ? width  : root_w;
-    int cap_h = (height <= root_h) ? height : root_h;
-    if (cap_w < 2 || cap_h < 2) {
+    int cap_w = 0, cap_h = 0;
+    int grab_rc = x11_grab_root_locked(display_name, width, height, &cap_w, &cap_h);
+    if (grab_rc != 0) {
         pthread_mutex_unlock(&s_x11_cap_mtx);
-        return -3;
-    }
-
-    if (!s_shm_img || s_shm_w != cap_w || s_shm_h != cap_h) {
-        destroy_cap_shm_locked();
-        memset(&s_shm_info, 0, sizeof(s_shm_info));
-        s_shm_img = XShmCreateImage(
-            s_cap_dpy,
-            DefaultVisual(s_cap_dpy, scr),
-            (unsigned int)DefaultDepth(s_cap_dpy, scr),
-            ZPixmap,
-            NULL,
-            &s_shm_info,
-            (unsigned int)cap_w,
-            (unsigned int)cap_h
-        );
-        if (!s_shm_img) {
-            pthread_mutex_unlock(&s_x11_cap_mtx);
-            return -4;
-        }
-        size_t shmsz = (size_t)s_shm_img->bytes_per_line * (size_t)s_shm_img->height;
-        s_shm_info.shmid = shmget(IPC_PRIVATE, shmsz, IPC_CREAT | 0600);
-        if (s_shm_info.shmid < 0) {
-            XDestroyImage(s_shm_img);
-            s_shm_img = NULL;
-            pthread_mutex_unlock(&s_x11_cap_mtx);
-            return -5;
-        }
-        s_shm_info.shmaddr = s_shm_img->data = (char *)shmat(s_shm_info.shmid, NULL, 0);
-        if (s_shm_info.shmaddr == (char *)-1) {
-            shmctl(s_shm_info.shmid, IPC_RMID, NULL);
-            s_shm_img->data = NULL;
-            XDestroyImage(s_shm_img);
-            s_shm_img = NULL;
-            pthread_mutex_unlock(&s_x11_cap_mtx);
-            return -6;
-        }
-        s_shm_info.readOnly = False;
-        if (!XShmAttach(s_cap_dpy, &s_shm_info)) {
-            shmdt(s_shm_info.shmaddr);
-            shmctl(s_shm_info.shmid, IPC_RMID, NULL);
-            s_shm_img->data = NULL;
-            XDestroyImage(s_shm_img);
-            s_shm_img = NULL;
-            pthread_mutex_unlock(&s_x11_cap_mtx);
-            return -7;
-        }
-        XSync(s_cap_dpy, False);
-        /* Mark segment for auto-removal on detach/exit so zero SHM leaks ever occur */
-        shmctl(s_shm_info.shmid, IPC_RMID, NULL);
-        s_shm_attached = 1;
-        s_shm_w = cap_w;
-        s_shm_h = cap_h;
-    }
-
-    if (!XShmGetImage(s_cap_dpy, root, s_shm_img, 0, 0, AllPlanes)) {
-        pthread_mutex_unlock(&s_x11_cap_mtx);
-        return -8;
+        return grab_rc;
     }
 
     const uint8_t *bgrx = (const uint8_t *)s_shm_img->data;

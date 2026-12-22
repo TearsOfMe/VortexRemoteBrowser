@@ -1,0 +1,12 @@
+[Unit]
+Description=GPU-backed X display :7 for VortexRemoteBrowser
+After=systemd-user-sessions.service
+Before=vortexremotebrowser.service
+
+[Service]
+ExecStart=/usr/lib/Xorg :7 -config /etc/X11/vortex-gpu-xorg.conf -noreset -nolisten tcp -logfile /var/log/vortex-gpu-xorg.log vt8
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
