@@ -363,6 +363,43 @@ def _cleanup_managed_xvfb() -> None:
 atexit.register(_cleanup_managed_xvfb)
 
 
+def _find_gpu_x_display(min_w: int, min_h: int) -> Optional[str]:
+    """Returns VORTEX_GPU_DISPLAY (default ':7') if an X server with DRI3 runs there and its
+    screen is large enough for the browser window, else None (the caller falls back to Xvfb)."""
+    disp = os.environ.get("VORTEX_GPU_DISPLAY", ":7").strip()
+    if not disp or disp.lower() in ("0", "off", "no", "none"):
+        return None
+    num = disp.lstrip(":").split(".")[0]
+    if not num.isdigit() or not os.path.exists(f"/tmp/.X11-unix/X{num}"):
+        return None
+    try:
+        xlib = ctypes.CDLL("libX11.so.6")
+        xlib.XOpenDisplay.restype = ctypes.c_void_p
+        xlib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        xlib.XDefaultScreen.argtypes = [ctypes.c_void_p]
+        xlib.XDisplayWidth.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        xlib.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        xlib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        xlib.XQueryExtension.argtypes = [ctypes.c_void_p, ctypes.c_char_p] + [ctypes.POINTER(ctypes.c_int)] * 3
+        dpy = xlib.XOpenDisplay(disp.encode())
+        if not dpy:
+            return None
+        try:
+            scr = xlib.XDefaultScreen(dpy)
+            w, h = xlib.XDisplayWidth(dpy, scr), xlib.XDisplayHeight(dpy, scr)
+            a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+            has_dri3 = bool(xlib.XQueryExtension(dpy, b"DRI3", ctypes.byref(a), ctypes.byref(b), ctypes.byref(c)))
+        finally:
+            xlib.XCloseDisplay(dpy)
+    except Exception:
+        return None
+    if not has_dri3 or w < min_w or h < min_h:
+        logger.info("GPU X display %s not used (DRI3=%s, %dx%d < %dx%d); using Xvfb", disp, has_dri3, w, h, min_w, min_h)
+        return None
+    logger.info("Using GPU-backed X display %s (%dx%d) for the hidden browser window", disp, w, h)
+    return disp
+
+
 def _start_managed_xvfb(width: int = 1920, height: int = 1080, exact: bool = False) -> Optional[str]:
     """Starts a managed Xvfb virtual X11 display on Linux and returns e.g. ':99'."""
     global _xvfb_proc_global, _xvfb_display_global
@@ -5364,7 +5401,12 @@ class AmigaClientSession:
             self._h264_encoder.stop()
             self._h264_encoder = None
         if self._h264_encoder is None:
-            self._h264_encoder = H264LiveStreamEncoder(width, height, self.target_fps, self.video_bitrate_k)
+            # The client's bitrate (max 10 Mbit/s) is sized for ~30 frames per second; at 50+ fps the
+            # same budget makes video visibly soft, so scale it up (10 -> 18 Mbit/s, at most 20).
+            br = self.video_bitrate_k
+            if self.target_fps >= 50:
+                br = min(20000, max(br, (br * 9) // 5))
+            self._h264_encoder = H264LiveStreamEncoder(width, height, self.target_fps, br)
         return self._h264_encoder
 
     async def _detach_cdp_unlocked(self) -> None:
@@ -15649,6 +15691,9 @@ async def run_server(args: argparse.Namespace) -> None:
             and os.environ.get("VORTEX_HIDDEN_X11", "1").strip().lower() not in ("0", "false", "no", "off")
         ):
             xvfb_disp = cur_env.get("DISPLAY") if os.environ.get("VORTEX_HIDDEN_X11_USE_DISPLAY") == "1" else None
+            # A GPU-backed X server (Xorg on the graphics card, e.g. vortexremotebrowser-gpu-display.service)
+            # lets Chromium composite on the GPU: every frame of 60 fps video, where Xvfb gets ~48.
+            xvfb_disp = xvfb_disp or _find_gpu_x_display(args.width, args.height)
             xvfb_disp = xvfb_disp or _start_managed_xvfb(max(args.width, 1920), max(args.height, 1080), exact=True)
             if xvfb_disp:
                 cur_env["DISPLAY"] = xvfb_disp
