@@ -10034,14 +10034,19 @@ class AmigaClientSession:
             # If screencast is active and queue was empty, capture fallback screenshot if:
             # - No initial frame has EVER been sent yet (self.last_frame_hash is None), OR
             # - An explicit full refresh was requested (self.force_full_frame), OR
-            # - Video/active interaction is ongoing and CDP screencast hasn't pushed a frame for > 65ms.
+            # - Video/active interaction is ongoing and CDP screencast hasn't pushed a frame for > 65 ms (500 ms while video plays).
             now = time.monotonic()
             is_dynamic = (
                 self.is_video_mode
                 or self._video_element_playing
                 or (now < self.active_until)
             )
-            screencast_stalled = is_dynamic and ((now - self.last_screencast_frame_time) >= 0.065)
+            # While video plays, Chromium's screencast sometimes skips ~70 ms when the decoder drops a
+            # frame. Screenshots taken then block the screencast for 150-200 ms and turn that short gap
+            # into a visible stutter, so only fall back once the screencast is really stalled.
+            video_playing = self.is_video_mode or self._video_element_playing
+            stall_threshold = 0.5 if video_playing else 0.065
+            screencast_stalled = is_dynamic and ((now - self.last_screencast_frame_time) >= stall_threshold)
             needs_frame = self.force_full_frame or (self.last_frame_hash is None) or screencast_stalled
             if not needs_frame:
                 return
