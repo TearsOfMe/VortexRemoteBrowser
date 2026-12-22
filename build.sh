@@ -101,15 +101,18 @@ if [ -n "$AMIGA_FTP_AUTH" ] && [ -n "$AMIGA_FTP_HOST" ]; then
         curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.stripped" "${FTP_URL}/VortexRemoteBrowser" >/dev/null 2>&1 || true
         curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.stripped" "${FTP_URL}/VortexRemoteBrowser-G4" >/dev/null 2>&1 || true
         curl -s --connect-timeout 10 --max-time 60 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.stripped" "${FTP_URL}/VortexRemoteBrowser-X1000" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${FTP_URL}/VortexRemoteBrowser.info" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" "${FTP_URL}/VortexRemoteBrowser-G4.info" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" "${FTP_URL}/VortexRemoteBrowser-X1000.info" >/dev/null 2>&1 || true
-        [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" "${FTP_URL}.info" >/dev/null 2>&1 || true
-        if [ -d "${SCRIPT_DIR}/amiga-client/alt-icons" ]; then
-            [ -f "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" "${FTP_URL}/Alternative-Icons.info" >/dev/null 2>&1 || true
-            for af in "${SCRIPT_DIR}/amiga-client/alt-icons/"*.info; do
-                [ -f "$af" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd --ftp-create-dirs -T "$af" "${FTP_URL}/Alternative-Icons/$(basename "$af")" >/dev/null 2>&1 || true
-            done
+        # Icons (.info) are only uploaded on request: the user may have customised them on the Amiga.
+        if [ "${AMIGA_FTP_UPLOAD_ICONS:-0}" = "1" ]; then
+            [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser.info" "${FTP_URL}/VortexRemoteBrowser.info" >/dev/null 2>&1 || true
+            [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-G4.info" "${FTP_URL}/VortexRemoteBrowser-G4.info" >/dev/null 2>&1 || true
+            [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser-X1000.info" "${FTP_URL}/VortexRemoteBrowser-X1000.info" >/dev/null 2>&1 || true
+            [ -f "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/VortexRemoteBrowser_drawer.info" "${FTP_URL}.info" >/dev/null 2>&1 || true
+            if [ -d "${SCRIPT_DIR}/amiga-client/alt-icons" ]; then
+                [ -f "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd -T "${SCRIPT_DIR}/amiga-client/alt-icons/VortexRemoteBrowser_drawer.info" "${FTP_URL}/Alternative-Icons.info" >/dev/null 2>&1 || true
+                for af in "${SCRIPT_DIR}/amiga-client/alt-icons/"*.info; do
+                    [ -f "$af" ] && curl -s --max-time 10 --insecure -u "${AMIGA_FTP_AUTH}" --ssl-reqd --ftp-create-dirs -T "$af" "${FTP_URL}/Alternative-Icons/$(basename "$af")" >/dev/null 2>&1 || true
+                done
+            fi
         fi
         if [ -d "${SCRIPT_DIR}/amiga-client/catalogs" ]; then
             for cfile in "${SCRIPT_DIR}/amiga-client/catalogs"/*/*.catalog; do
