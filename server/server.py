@@ -363,7 +363,7 @@ def _cleanup_managed_xvfb() -> None:
 atexit.register(_cleanup_managed_xvfb)
 
 
-def _start_managed_xvfb(width: int = 1920, height: int = 1080) -> Optional[str]:
+def _start_managed_xvfb(width: int = 1920, height: int = 1080, exact: bool = False) -> Optional[str]:
     """Starts a managed Xvfb virtual X11 display on Linux and returns e.g. ':99'."""
     global _xvfb_proc_global, _xvfb_display_global
     if platform.system() != "Linux":
@@ -383,8 +383,9 @@ def _start_managed_xvfb(width: int = 1920, height: int = 1080) -> Optional[str]:
     try:
         os.set_inheritable(w_fd, True)
         # Allocate a generous 2560x1600 virtual framebuffer so any Amiga window size fits 1:1
-        w = max(int(width), 2560)
-        h = max(int(height), 1600)
+        # exact: the hidden kiosk window fills the whole screen, so keep it no larger than needed
+        w = int(width) if exact else max(int(width), 2560)
+        h = int(height) if exact else max(int(height), 1600)
         cmd = [
             xvfb_bin,
             "-displayfd", str(w_fd),
@@ -9362,6 +9363,8 @@ class AmigaClientSession:
         """Start CDP Page.screencast — push-based frame delivery with 2-frame backpressure."""
         if not self.cdp or not self.page or self.screencast_active:
             return False
+        if getattr(self, "_x11_video_active", False):
+            return False  # video comes from X11 meanwhile; restarted when it ends
         try:
             self.screencast_queue = asyncio.Queue(maxsize=2)
             self.screencast_active = True
@@ -10012,20 +10015,23 @@ class AmigaClientSession:
 
         # Headless with hidden X11 window: video comes from X11 as H.264 (no screencast drop-outs)
         x11_video = getattr(self, "_x11_video_display_bytes", None)
-        if x11_video and self._x11_should_h264():
-            # Screencast frames still wake this loop; cap the X11 grabs at 60 per second
-            now = time.monotonic()
-            if now - getattr(self, "_last_x11_video_grab", 0.0) < 0.0155:
-                return
-            self._last_x11_video_grab = now
-            if self.screencast_queue is not None:
-                while not self.screencast_queue.empty():
-                    try:
-                        self._ack_screencast_frame(self.screencast_queue.get_nowait())
-                    except asyncio.QueueEmpty:
-                        break
-            if await self._capture_and_send_x11_h264(x11_video, gen):
-                return
+        if x11_video:
+            if self._x11_should_h264():
+                if not getattr(self, "_x11_video_active", False):
+                    # Pause the screencast while the video comes from X11: Chromium then only
+                    # has to draw its window, not also JPEG-encode every frame for CDP.
+                    self._x11_video_active = True
+                    await self._stop_screencast()
+                now = time.monotonic()
+                if now - getattr(self, "_last_x11_video_grab", 0.0) < 0.0155:
+                    return
+                self._last_x11_video_grab = now
+                if await self._capture_and_send_x11_h264(x11_video, gen):
+                    return
+            elif getattr(self, "_x11_video_active", False):
+                self._x11_video_active = False
+                self.force_full_frame = True
+                await self._start_screencast()
 
         # Prefer CDP screencast (push-based) when available — no request/response overhead
         if self.screencast_active and self.screencast_queue is not None:
@@ -15643,7 +15649,7 @@ async def run_server(args: argparse.Namespace) -> None:
             and os.environ.get("VORTEX_HIDDEN_X11", "1").strip().lower() not in ("0", "false", "no", "off")
         ):
             xvfb_disp = cur_env.get("DISPLAY") if os.environ.get("VORTEX_HIDDEN_X11_USE_DISPLAY") == "1" else None
-            xvfb_disp = xvfb_disp or _start_managed_xvfb(max(args.width, 1920), max(args.height, 1080))
+            xvfb_disp = xvfb_disp or _start_managed_xvfb(max(args.width, 1920), max(args.height, 1080), exact=True)
             if xvfb_disp:
                 cur_env["DISPLAY"] = xvfb_disp
                 cur_env.pop("WAYLAND_DISPLAY", None)
