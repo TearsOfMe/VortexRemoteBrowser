@@ -569,6 +569,7 @@ static const StringEntry s_builtins[] = {
     { MSG_CORE_PATCHRIGHT,         "Patchright (stealth, Cloudflare)" },
     { MSG_CORE_PLAYWRIGHT,         "Playwright (compatible)" },
     { MSG_PREFS_CHK_CTRLCLICK_TAB, "Ctrl+Click opens link in new tab" },
+    { MSG_ABOUT_BITRATE,           "Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n" },
     { MSG_PREFS_HINT_CORE,         "Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard" },
 };
 
