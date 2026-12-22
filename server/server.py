@@ -7512,7 +7512,7 @@ class AmigaClientSession:
                 } catch(e) {}
 
                 // Twitch chat overlay in player fullscreen: Twitch hides its chat there, so lay the
-                // channel's popout chat semi-transparently over the lower right half of the fullscreen player.
+                // channel's popout chat semi-transparently over the lower right third of the fullscreen player.
                 try {
                     if (location.hostname.endsWith('twitch.tv') && window.top === window &&
                         location.pathname.indexOf('/popout/') !== 0) {
@@ -7536,7 +7536,7 @@ class AmigaClientSession:
                                 ovl.id = OVL_ID;
                                 ovl.src = 'https://www.twitch.tv/popout/' + encodeURIComponent(ch) + '/chat?popout=&darkpopout';
                                 ovl.setAttribute('style',
-                                    'position:absolute;bottom:0;right:0;width:340px;height:50%;border:0;' +
+                                    'position:absolute;bottom:0;right:0;width:340px;height:33%;border:0;' +
                                     'z-index:2147483647;opacity:0.65;background:transparent;color-scheme:dark;');
                                 fs.appendChild(ovl);
                             }
