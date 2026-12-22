@@ -1405,3 +1405,6 @@ Automation core on the server, applies on next connect. Against Cloudflare: Patc
 MSG_PREFS_CHK_CTRLCLICK_TAB (983//)
 Ctrl+Click opens link in new tab
 ;
+MSG_ABOUT_BITRATE (984//)
+Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n
+;

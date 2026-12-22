@@ -1412,3 +1412,7 @@ MSG_PREFS_CHK_CTRLCLICK_TAB
 Strg+Klick öffnet Link in neuem Tab
 ; Ctrl+Click opens link in new tab
 ;
+MSG_ABOUT_BITRATE
+Video-Bitrate (H.264): %u kbps\nBei 60 Bildern/s: %u kbps\n\n
+; Video Bitrate (H.264): %u kbps\nAt 60 fps: %u kbps\n\n
+;
