@@ -321,6 +321,10 @@ typedef struct VortexApp {
     char           autotest_dl_dir[256];
 
     BOOL           reopen_gui_needed;    /* Rebuild window without closing screen */
+    BOOL           kiosk_mode;           /* F11: fullscreen without any bars, page gets the whole screen */
+    BOOL           kiosk_prev_custom;    /* use_custom_screen before entering kiosk mode */
+    Object        *kiosk_detached[12];   /* Bar layouts kept alive but not in the window while in kiosk mode */
+    int            kiosk_detached_count;
     BOOL           reopen_screen_needed; /* Reopen screen when screen mode/res changes */
     BOOL           running;
 } VortexApp;

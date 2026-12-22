@@ -555,14 +555,6 @@ void gui_prefs_open(VortexApp *app)
         GA_HintInfo,        (Tag)GetVString(MSG_PREFS_HINT_BITRATE),
         TAG_DONE);
 
-    Object *gad_dyn_video = IIntuition->NewObject(NULL, "checkbox.gadget",
-        GA_ID,            GID_P_SERVER_DYN_VIDEO,
-        GA_RelVerify,     TRUE,
-        GA_Text,          (Tag)GetVString(MSG_PREFS_CHK_VIDBOOST),
-        CHECKBOX_Checked, app->prefs.dynamic_video_quality,
-        GA_HintInfo,      (Tag)GetVString(MSG_PREFS_HINT_VIDBOOST),
-        TAG_DONE);
-
     Object *gad_save_exit = IIntuition->NewObject(NULL, "checkbox.gadget",
         GA_ID,            GID_P_SERVER_SAVE_EXIT,
         GA_RelVerify,     TRUE,
@@ -702,18 +694,6 @@ void gui_prefs_open(VortexApp *app)
                                                             TAG_DONE),
                                   CHILD_WeightedWidth,  28,
                                   LAYOUT_AddChild,      gad_video_bitrate,
-                                  CHILD_WeightedWidth,  72,
-                                  TAG_DONE),
-        CHILD_WeightedHeight, 0,
-        LAYOUT_AddChild,      IIntuition->NewObject(NULL, "layout.gadget",
-                                  LAYOUT_Orientation,   LAYOUT_ORIENT_HORIZ,
-                                  LAYOUT_AddChild,      IIntuition->NewObject(NULL, "button.gadget",
-                                                            GA_Text,              (Tag)GetVString(MSG_PREFS_LBL_VID_OPT),
-                                                            GA_ReadOnly,          TRUE,
-                                                            BUTTON_Justification, BCJ_RIGHT,
-                                                            TAG_DONE),
-                                  CHILD_WeightedWidth,  28,
-                                  LAYOUT_AddChild,      gad_dyn_video,
                                   CHILD_WeightedWidth,  72,
                                   TAG_DONE),
         CHILD_WeightedHeight, 0,
@@ -1977,10 +1957,6 @@ void gui_prefs_open(VortexApp *app)
         if (q_val > 100) q_val = 100;
         BOOL jpeg_q_changed = (app->prefs.jpeg_quality != (uint16_t)q_val);
         app->prefs.jpeg_quality = (uint16_t)q_val;
-
-        uint32 dyn_v = 0;
-        IIntuition->GetAttr(CHECKBOX_Checked, gad_dyn_video, &dyn_v);
-        app->prefs.dynamic_video_quality = (dyn_v != 0);
 
         uint32 sm_sel = 0;
         IIntuition->GetAttr(CHOOSER_Selected, gad_stream_mode, &sm_sel);

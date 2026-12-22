@@ -752,7 +752,9 @@ static BOOL save_to_file(const VortexApp *app, const char *path)
     fprintf(fp, "win_w=%u\n",       (unsigned)app->prefs.resolution.win_w);
     fprintf(fp, "win_h=%u\n",       (unsigned)app->prefs.resolution.win_h);
     fprintf(fp, "screen_mode=%u\n",       (unsigned)app->prefs.resolution.screen_mode);
-    fprintf(fp, "use_custom_screen=%d\n", app->prefs.resolution.use_custom_screen ? 1 : 0);
+    /* Kiosk mode (F11) is temporary: save the screen choice from before it */
+    fprintf(fp, "use_custom_screen=%d\n",
+            (app->kiosk_mode ? app->kiosk_prev_custom : app->prefs.resolution.use_custom_screen) ? 1 : 0);
     fprintf(fp, "res_mode_id=0x%08lx\n",  (unsigned long)app->prefs.resolution.mode_id);
     fprintf(fp, "res_depth=%u\n",         (unsigned)app->prefs.resolution.depth);
     fprintf(fp, "soft_scroll=%d\n",       app->prefs.soft_scroll ? 1 : 0);
