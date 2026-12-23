@@ -141,7 +141,18 @@ VB_MAX_TABS           = 16
 
 FMT_ARGB32 = 1
 FMT_RGB565 = 2
+
 FMT_YUV420P = 3
+
+
+def _fullhd_jpeg_cap() -> int:
+    """Upper JPEG quality for the Chromium screencast at Full HD (>= 1.5 MP).
+    Used to be a hard 85; now 100 (no cap) unless VORTEX_FULLHD_JPEG_CAP says otherwise."""
+    try:
+        return max(20, min(100, int(os.environ.get("VORTEX_FULLHD_JPEG_CAP", "100"))))
+    except ValueError:
+        return 100
+
 
 CODEC_RAW       = 0
 CODEC_LZ4       = 1
@@ -13168,6 +13179,13 @@ class AmigaClientSession:
 
         if cmd.upper().startswith("@FORMAT:"):
             f = cmd.split(":", 1)[1].strip().lower()
+            # VORTEX_PAGE_FORMAT=argb32|rgb565|yuv420 overrides the client's wire format for page
+            # frames (video still goes H.264). argb32 = full colour resolution, ~2.7x the bytes of yuv420.
+            forced = os.environ.get("VORTEX_PAGE_FORMAT", "").strip().lower()
+            if forced:
+                if forced != f:
+                    logger.info("Client asked for pixel format %s, VORTEX_PAGE_FORMAT forces %s", f, forced)
+                f = forced
             new_fmt = None
             if f in ("rgb565", "16", "16bit"):
                 new_fmt = FMT_RGB565
@@ -13191,9 +13209,10 @@ class AmigaClientSession:
         if cmd.upper().startswith("@JPEG_QUALITY:"):
             try:
                 q = int(cmd.split(":", 1)[1].strip())
-                if self.width * self.height >= 1500000 and q > 85:
-                    logger.info("1080p Full HD mode active: clamping requested JPEG quality %d -> 85 for optimal 25 FPS bandwidth", q)
-                    q = 85
+                fhd_cap = _fullhd_jpeg_cap()
+                if self.width * self.height >= 1500000 and q > fhd_cap:
+                    logger.info("1080p Full HD mode active: clamping requested JPEG quality %d -> %d (VORTEX_FULLHD_JPEG_CAP)", q, fhd_cap)
+                    q = fhd_cap
                 self.base_jpeg_quality = max(20, min(100, q))
                 self.video_jpeg_quality = min(self.base_jpeg_quality, 75)
                 target_q = self.video_jpeg_quality if self.is_video_mode else self.base_jpeg_quality
@@ -13279,11 +13298,12 @@ class AmigaClientSession:
                     logger.info("Syncing browser viewport 1:1 to Amiga window: %dx%d", new_w, new_h)
                     self.width = new_w
                     self.height = new_h
-                    if new_w * new_h >= 1500000 and self.base_jpeg_quality > 85:
-                        self.base_jpeg_quality = 85
+                    fhd_cap = _fullhd_jpeg_cap()
+                    if new_w * new_h >= 1500000 and self.base_jpeg_quality > fhd_cap:
+                        self.base_jpeg_quality = fhd_cap
                         if not self.is_video_mode:
-                            self.jpeg_quality = 85
-                            self.current_screencast_quality = 85
+                            self.jpeg_quality = fhd_cap
+                            self.current_screencast_quality = fhd_cap
                     self._trigger_full_refresh(True)
                     if getattr(self, "_x11_display_bytes", None) and _FAST_PIXCONV is not None and _HAS_X11_CAPTURE:
                         _FAST_PIXCONV.x11_resize_main_window(self._x11_display_bytes, new_w, new_h)
