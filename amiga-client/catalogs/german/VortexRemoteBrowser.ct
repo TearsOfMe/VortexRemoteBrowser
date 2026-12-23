@@ -75,13 +75,13 @@ MSG_MENU_VIEW
 Ansicht
 ;
 MSG_MENU_ZOOM_IN
-Schrift vergrößern (+)
+Zoom vergrößern (+)
 ;
 MSG_MENU_ZOOM_OUT
-Schrift verkleinern (-)
+Zoom verkleinern (-)
 ;
 MSG_MENU_ZOOM_RESET
-Standard-Schriftgröße (100%)
+Standard-Zoom (100%)
 ;
 MSG_MENU_FULLSCREEN
 Vollbild umschalten
