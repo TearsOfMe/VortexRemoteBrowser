@@ -4316,6 +4316,11 @@ void gui_rebuild_window(VortexApp *app)
 
     DBG_LOG("[GUI] Rebuilding window layout on existing screen (no screen close)...\n");
 
+    /* 0. Tear down the H.264 decoder and va.library first: the Radeon VA driver binds its
+     *    Warp3D context to the window it last drew into (vaPutSurface), and closing that
+     *    window under a live VA display crashed the X1000 in the kernel (list Remove on NULL). */
+    renderer_cleanup(app);
+
     /* 1. Close ONLY the window and Reaction gadgets, KEEPING app->custom_screen OPEN */
     gui_cleanup_window(app);
 
@@ -4324,6 +4329,7 @@ void gui_rebuild_window(VortexApp *app)
         DBG_LOG("[GUI] Failed to rebuild window!\n");
         return;
     }
+    renderer_init(app);
 
     /* 3. Rebuild chooser lists and apply preferences */
     favorites_rebuild_chooser_list(app);
