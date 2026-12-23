@@ -5350,6 +5350,7 @@ class AmigaClientSession:
         self.web_zoom_pct: int = 100
         self.web_font_size: int = 16
         self.web_font_family: str = "sans-serif"
+        self._screencast_frame_seq: int = 0
         self.web_charset: str = "utf-8"
         self.dark_mode: int = 0  # 0 = Light, 1 = Dark, 2 = Auto
         self.allow_yuv_rect: bool = False
@@ -5727,6 +5728,8 @@ class AmigaClientSession:
     async def _set_viewport(self, page: Page, width: int, height: int) -> None:
         async with self._viewport_change():
             await page.set_viewport_size({"width": int(width), "height": int(height)})
+        if page is self.page:
+            await self._sync_hidden_x11_window()
 
     async def _capture_guarded(self, capture: Callable[[], Any]) -> Any:
         """Run one screenshot; see _viewport_change."""
@@ -9396,7 +9399,52 @@ class AmigaClientSession:
         except Exception:
             self._pending_ack_tasks = max(0, self._pending_ack_tasks - 1)
 
-    def _check_screencast_frame_size(self, params: dict) -> None:
+    async def _sync_hidden_x11_window(self) -> None:
+        """Keep the hidden Chromium window (headless with video from X11) at the Amiga window size.
+
+        The window used to stay at 1920x1080 (Rustwright), so whenever the viewport emulation was
+        dropped for a moment (new tab, navigation) the screencast delivered the whole big window
+        scaled down: small blurry text until the user resized the Amiga window. Playwright and
+        Patchright also take the window out of fullscreen when they set the viewport, which put
+        the tab strip and address bar into the X11 video picture. A fullscreen window of exactly
+        the Amiga size has nothing to scale and no browser bars.
+        """
+        disp = getattr(self, "_x11_video_display_bytes", None)
+        cdp = self.cdp
+        if not disp or cdp is None or not self.is_chromium_engine or _FAST_PIXCONV is None or not _HAS_X11_CAPTURE:
+            return
+        try:
+            info = await asyncio.wait_for(cdp.send("Browser.getWindowForTarget"), timeout=2.0) or {}
+            bounds = info.get("bounds") or {}
+            fullscreen = bounds.get("windowState") == "fullscreen"
+            if fullscreen and (bounds.get("width"), bounds.get("height")) == (self.width, self.height):
+                return
+            if not fullscreen and info.get("windowId") is not None:
+                await asyncio.wait_for(
+                    cdp.send(
+                        "Browser.setWindowBounds",
+                        {"windowId": info["windowId"], "bounds": {"windowState": "fullscreen"}},
+                    ),
+                    timeout=2.0,
+                )
+            _FAST_PIXCONV.x11_resize_main_window(disp, self.width, self.height)
+            await asyncio.sleep(0.15)  # let Chromium take the new size before the next frame
+        except Exception as exc:
+            logger.warning("Could not fit the hidden browser window to %dx%d: %s", self.width, self.height, exc)
+
+    def _recheck_screencast_frame_size(self, params: dict, seq: int) -> None:
+        """Check a wrong-sized frame again later if it is still the newest one.
+
+        A static page sends no further frame, so without this the wrong picture just stayed.
+        """
+        if (
+            self.running
+            and seq == self._screencast_frame_seq
+            and not getattr(self, "_x11_video_active", False)
+        ):
+            self._check_screencast_frame_size(params, recheck=True)
+
+    def _check_screencast_frame_size(self, params: dict, recheck: bool = False) -> None:
         """Self-heal when screencast frames stop matching the Amiga window.
 
         After some navigations Chromium can drop the viewport emulation; frames then
@@ -9409,6 +9457,8 @@ class AmigaClientSession:
         so it can disagree with a perfectly fitting frame and made the viewport get
         re-pinned over and over (the picture zoomed in and out at start-up).
         """
+        if not recheck:
+            self._screencast_frame_seq += 1
         if getattr(self, "_full_desktop_mode", False) or self._switching_tab:
             return
         size = _jpeg_size_from_b64(params.get("data"))
@@ -9421,6 +9471,10 @@ class AmigaClientSession:
         now = time.monotonic()
         if getattr(self, "_viewport_resync_task", None) is not None:
             return
+        if getattr(self, "_viewport_resync_count", 0) < 3:
+            asyncio.get_running_loop().call_later(
+                1.1, self._recheck_screencast_frame_size, params, self._screencast_frame_seq
+            )
         # Frames still in flight right after a client @RESIZE have the old size: only act
         # when the mismatch persists, and give up after a few tries per page instead of
         # re-pinning forever (which made the window content shrink and grow over and over).
@@ -9464,6 +9518,9 @@ class AmigaClientSession:
             return
         await self._cancel_mobile_metrics_check()
         try:
+            if getattr(self, "_viewport_resync_count", 0) >= 2:
+                # Playwright skips a viewport equal to the last one it set: change it first.
+                await self._set_viewport(page, self.width, self.height - 2)
             await self._set_viewport(page, self.width, self.height)
         except Exception:
             pass
@@ -9491,6 +9548,9 @@ class AmigaClientSession:
             return False
         if getattr(self, "_x11_video_active", False):
             return False  # video comes from X11 meanwhile; restarted when it ends
+        await self._sync_hidden_x11_window()
+        if not self.cdp or not self.page or self.screencast_active:
+            return False
         try:
             self.screencast_queue = asyncio.Queue(maxsize=2)
             self.screencast_active = True
@@ -15831,6 +15891,7 @@ async def run_server(args: argparse.Namespace) -> None:
                     cur_launch_args = [
                         "--ozone-platform=x11",
                         "--kiosk",
+                        "--disable-infobars",  # an info bar would cover the top of the page
                         "--window-position=0,0",
                         f"--window-size={args.width},{args.height}",
                     ] + cur_launch_args
