@@ -5843,6 +5843,16 @@ void gui_launch_external_player(VortexApp *app, const char *video_url)
 {
     if (!app || !video_url || !video_url[0]) return;
 
+    /* The URL ends up inside a shell command line (SystemTags). Refuse quotes, backticks
+     * (AmigaDOS command substitution), wildcards and control characters, so a forged packet
+     * cannot break out of the quoted argument and run other commands. */
+    for (const unsigned char *c = (const unsigned char *)video_url; *c; c++) {
+        if (*c < 0x20 || *c == '"' || *c == '`' || *c == '*' || *c == 0x7f) {
+            DBG_LOG("[ExtPlayer] Refusing URL with unsafe character\n");
+            return;
+        }
+    }
+
     /* If the server runs inside Docker/NAT/WSL, its local sockname may be a container IP (e.g. 172.18.0.2).
      * Rewrite our built-in HTTP relay URL (http://<any-host>:<port>/video/<id>.mp4) to use app->server_host
      * — the exact IP/hostname the Amiga connected to! */

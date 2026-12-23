@@ -13819,6 +13819,17 @@ class AmigaClientSession:
     async def _perform_auto_login(self, username: str, password: str, submit: bool = True) -> None:
         if not self.page:
             return
+        if not submit:
+            # The client picks saved credentials by the URL we last announced. If the page has
+            # moved to another host since (redirect, quick click), never fill them in there.
+            def _host(u: str) -> str:
+                h = (urlparse(u or "").hostname or "").lower().rstrip(".")
+                return h[4:] if h.startswith("www.") else h
+            announced = _host(getattr(self, "_cached_page_url", "") or "")
+            current = _host(self.page.url or "")
+            if not current or (announced and announced != current):
+                logger.warning("Auto-fill skipped: page host changed (%s -> %s)", announced, current)
+                return
         logger.info("Executing Auto-Login for user: %r (submit=%s)", username, submit)
         if submit:
             self._send_progress(50, f"Auto-Login fuer '{username}'...")
@@ -14326,6 +14337,12 @@ class AmigaClientSession:
             url = urljoin(self.page.url, url)
 
         parsed = urlparse(url)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            # urllib also opens file:// and ftp://: a client could otherwise fetch any file of
+            # the server host (e.g. @DOWNLOAD:file:///etc/shadow) through the download channel.
+            logger.warning("Blocked direct download of non-HTTP URL: %s", url[:80])
+            self._send_progress(100, "URL-Schema nicht erlaubt")
+            return
         raw_name = unquote(os.path.basename(parsed.path)).strip()
         if not raw_name or raw_name in ("/", "download.php", "index.php"):
             # Check query string for ?file=... (e.g. OS4Depot download.php?file=video/media/v-mplayer.lha)
@@ -14338,7 +14355,9 @@ class AmigaClientSession:
         cookie_header = ""
         if self.context:
             try:
-                cookies = await self.context.cookies()
+                # Only the cookies the browser itself would send to this URL. All cookies of
+                # every site used to go to the download host, leaking logins to any linked site.
+                cookies = await self.context.cookies([url])
                 cookie_header = "; ".join(f"{c['name']}={c['value']}" for c in cookies if c.get("name") and c.get("value"))
             except Exception:
                 pass
