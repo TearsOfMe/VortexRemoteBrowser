@@ -7513,7 +7513,26 @@ class AmigaClientSession:
 
                 // Twitch chat overlay in player fullscreen: Twitch hides its chat there, so lay the
                 // channel's popout chat semi-transparently over the lower right third of the fullscreen player.
+                // Key C (outside text fields) shows/hides it; the choice is remembered.
                 try {
+                    const isEditable = (el) => !!el && (el.isContentEditable ||
+                        /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''));
+                    const isToggleKey = (ev) => (ev.key === 'c' || ev.key === 'C') &&
+                        !ev.ctrlKey && !ev.metaKey && !ev.altKey && !isEditable(ev.target) &&
+                        !isEditable(document.activeElement);
+                    // Inside the overlay chat itself: pass C to the page that holds the overlay
+                    if (location.hostname.endsWith('twitch.tv') && window.top !== window &&
+                        location.pathname.indexOf('/popout/') === 0) {
+                        document.addEventListener('keydown', (ev) => {
+                            if (!isToggleKey(ev)) return;
+                            try {
+                                if (window.parent && window.parent.__vortexToggleTwChat) {
+                                    ev.preventDefault(); ev.stopPropagation();
+                                    window.parent.__vortexToggleTwChat();
+                                }
+                            } catch(e) {}
+                        }, true);
+                    }
                     if (location.hostname.endsWith('twitch.tv') && window.top === window &&
                         location.pathname.indexOf('/popout/') !== 0) {
                         const OVL_ID = '__vortex_tw_chat_ovl';
@@ -7525,11 +7544,13 @@ class AmigaClientSession:
                             if (!parts.length || SKIP.indexOf(parts[0].toLowerCase()) >= 0) return null;
                             return parts[0];
                         };
+                        const KEY_HIDE = '__vortex_tw_chat_hidden';
+                        const chatHidden = () => { try { return localStorage.getItem(KEY_HIDE) === '1'; } catch(e) { return false; } };
                         const updateChatOverlay = () => {
                             const fs = document.fullscreenElement || document.webkitFullscreenElement;
                             let ovl = document.getElementById(OVL_ID);
                             const ch = channelName();
-                            if (!fs || !ch) { if (ovl) ovl.remove(); return; }
+                            if (!fs || !ch || chatHidden()) { if (ovl) ovl.remove(); return; }
                             if (ovl && ovl.parentElement !== fs) { ovl.remove(); ovl = null; }
                             if (!ovl) {
                                 ovl = document.createElement('iframe');
@@ -7543,6 +7564,16 @@ class AmigaClientSession:
                         };
                         document.addEventListener('fullscreenchange', updateChatOverlay, true);
                         document.addEventListener('webkitfullscreenchange', updateChatOverlay, true);
+                        window.__vortexToggleTwChat = () => {
+                            try { localStorage.setItem(KEY_HIDE, chatHidden() ? '0' : '1'); } catch(e) {}
+                            updateChatOverlay();
+                        };
+                        document.addEventListener('keydown', (ev) => {
+                            const fs = document.fullscreenElement || document.webkitFullscreenElement;
+                            if (!fs || !isToggleKey(ev)) return;
+                            ev.preventDefault(); ev.stopPropagation();
+                            window.__vortexToggleTwChat();
+                        }, true);
                     }
                 } catch(e) {}
 
