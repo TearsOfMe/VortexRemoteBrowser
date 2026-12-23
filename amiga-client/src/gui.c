@@ -301,9 +301,9 @@ static struct NewMenu s_main_menu[] = {
     { NM_ITEM,  (STRPTR)"Fenster fixieren (Snapshot)",                 NULL,        0, 0, (APTR)MID_WINDOW_SNAPSHOT },
     { NM_ITEM,  (STRPTR)"Fensterposition zurücksetzen",                NULL,        0, 0, (APTR)MID_WINDOW_UNSNAPSHOT },
     { NM_ITEM,  NM_BARLABEL,                                           NULL,        0, 0, NULL },
-    { NM_ITEM,  (STRPTR)"Schrift vergrößern (+)",                        (STRPTR)"+", 0, 0, (APTR)MID_FONT_LARGER },
-    { NM_ITEM,  (STRPTR)"Schrift verkleinern (-)",                         (STRPTR)"-", 0, 0, (APTR)MID_FONT_SMALLER },
-    { NM_ITEM,  (STRPTR)"Standard-Schriftgröße (16px)",              (STRPTR)"0", 0, 0, (APTR)MID_FONT_RESET },
+    { NM_ITEM,  (STRPTR)"Zoom vergrößern (+)",                        (STRPTR)"+", 0, 0, (APTR)MID_FONT_LARGER },
+    { NM_ITEM,  (STRPTR)"Zoom verkleinern (-)",                         (STRPTR)"-", 0, 0, (APTR)MID_FONT_SMALLER },
+    { NM_ITEM,  (STRPTR)"Standard-Zoom (100%)",              (STRPTR)"0", 0, 0, (APTR)MID_FONT_RESET },
 
     { NM_TITLE, (STRPTR)"Navigation",                                  NULL,        0, 0, NULL },
     { NM_ITEM,  (STRPTR)"Zurück",                                     (STRPTR)"B", 0, 0, (APTR)MID_NAV_BACK },
