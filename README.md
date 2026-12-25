@@ -15,7 +15,9 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 ### Neu seit 1.2.8 (aktueller Stand auf GitHub)
 
-* **Scharfe Schrift in jeder Fenstergröße:** Das unsichtbare Chromium-Fenster auf dem Server hat jetzt immer genau die Größe des Amiga-Fensters. Die Seite wird 1:1 gezeichnet und nicht mehr vom Client herunterskaliert, auch wenn das Fenster kleiner als Full HD ist. Kein unscharfer Text mehr, ohne das Fenster in der Größe ändern zu müssen.
+> Als fertiges Paket gibt es derzeit [Version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). Version 1.2.8 und die folgenden Punkte liegen in diesem Repository und, was den Server betrifft, im Docker-Image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, der Bitraten-Regler und die Client-Korrekturen brauchen den neuen Amiga-Client aus dem Ordner [amiga-client](amiga-client).
+
+* **Scharfe Schrift in jeder Fenstergröße (Server unter Linux oder Docker):** Das unsichtbare Chromium-Fenster auf dem Server hat jetzt immer genau die Größe des Amiga-Fensters. Die Seite wird 1:1 gezeichnet und nicht mehr vom Client herunterskaliert, auch wenn das Fenster kleiner als Full HD ist. Kein unscharfer Text mehr, ohne das Fenster in der Größe ändern zu müssen.
 * **Schärfere Seiten in Full HD:** Bei 1920×1080 fällt die frühere 85-%-Grenze für die JPEG-Qualität normaler Seiten weg.
 * **F11-Vollbild:** Taste F11 schaltet in ein echtes Vollbild ohne Fenstertitel, Titelleiste und Bildschirmleiste. Videos laufen darin 1:1 in voller Auflösung.
 * **Twitch-Chat im Vollbild:** Im Player-Vollbild erscheint der Chat des Kanals halbdurchsichtig unten rechts über dem Video, sobald die Maus in die Ecke unten rechts fährt, und verschwindet wieder, wenn sie den Chat verlässt. Taste C hält ihn dauerhaft offen, noch einmal C schaltet zurück auf automatisch.
@@ -30,7 +32,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 * **Browser-Kern am Amiga wählbar:** In den Einstellungen unter *Server & Streaming* lässt sich zwischen *Automatisch*, *Rustwright (schnell)*, *Patchright (Stealth, Cloudflare)* und *Playwright (kompatibel)* wählen (ToolType `CORE=`). Gilt ab der nächsten Verbindung.
 * **Cloudflare:** Patchright-Stealth ohne eigene Fingerprint-Patches und Camoufox als zusätzliche Engine. Seiten wie Ko-fi und Rumble laden mit Patchright + Headed-Modus + Profil *Standard*.
 * **Sicherheit:** Optionales Zugangs-Token (`VORTEX_AUTH_TOKEN` / ToolType `AUTHTOKEN`), gesperrte `file:`/`chrome:`/`javascript:`-Adressen, DevTools nur lokal, Passwort-Tresor v2.
-* **1.2.8:** Videos (z. B. Twitch) laufen flüssig ohne Mikroruckler, auch im Headless-Modus, und schärfer bei 60 Bildern pro Sekunde.
+* **1.2.8:** Videos (z. B. Twitch) laufen flüssig ohne Mikroruckler, unter Linux und Docker auch im Headless-Modus (braucht `Xvfb`, abschaltbar mit `VORTEX_HIDDEN_X11=0`).
 * **1.2.7:** Strg+Klick auf einen Link öffnet ihn in einem neuen Tab (abschaltbar in den Einstellungen).
 * **1.2.6:** „Mit Server verbinden“ funktioniert auch nach einem Neustart des Servers wieder (Menüs blieben gesperrt).
 * **1.2.5:** Fenster springt beim Start nicht mehr, Seiten nutzen die volle Breite, Headed-Modus und Browser-Kern greifen schon beim ersten Verbinden, und das Android-Profil wird nicht mehr gestaucht.
@@ -214,7 +216,7 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Client auf AmigaOS 4.1 starten
-1. Archiv `VortexRemoteBrowser-1.2.8-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2.8-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
+1. Archiv `VortexRemoteBrowser-1.2.7-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2.7-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
 2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-AltiVec` (für G4 / G5 / AmigaOne X1000).
 3. Server-IP eintragen (oder `Amiga+1` drücken) und auf **Verbinden** klicken.
 
@@ -232,7 +234,9 @@ VortexRemoteBrowser 1.2.8 renders modern websites via headless Chromium (Playwri
 
 ### New since 1.2.8 (current state on GitHub)
 
-* **Sharp text at any window size:** The hidden Chromium window on the server now always has exactly the size of the Amiga window. The page is drawn 1:1 instead of being scaled down by the client, also when the window is smaller than Full HD. No more blurry text, without having to resize the window.
+> The latest ready-made package is [version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). Version 1.2.8 and the items below are in this repository and, for the server part, in the Docker image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, the bitrate slider and the client fixes need the new Amiga client from the [amiga-client](amiga-client) folder.
+
+* **Sharp text at any window size (server on Linux or Docker):** The hidden Chromium window on the server now always has exactly the size of the Amiga window. The page is drawn 1:1 instead of being scaled down by the client, also when the window is smaller than Full HD. No more blurry text, without having to resize the window.
 * **Sharper pages at Full HD:** At 1920×1080 the former 85 % JPEG quality cap for normal pages is gone.
 * **F11 fullscreen:** F11 switches to a real fullscreen without window title, title bar and screen bar. Videos play 1:1 at full resolution.
 * **Twitch chat in fullscreen:** In player fullscreen the channel's chat appears semi-transparently in the lower right corner of the video when the mouse moves into that corner, and disappears again when the mouse leaves the chat. Key C keeps it open; C again switches back to automatic.
@@ -240,13 +244,14 @@ VortexRemoteBrowser 1.2.8 renders modern websites via headless Chromium (Playwri
 * **Tidier preferences:** The *Video Boost* switch is gone and the *Auto* mode label is correct again.
 * **Crash fixed (X1000/Radeon):** Switching to fullscreen and back crashed the client in the video decoder. The decoder is now shut down cleanly before the window is rebuilt.
 * **Security:** Downloads via `file://` and `ftp://` are blocked, download cookies only apply to their own site, the password manager no longer fills in when the page has moved to another address, and external players only start with safe addresses.
+* **German menu:** the entries now say "Zoom" instead of "Schrift" (font), because the whole page is zoomed.
 
 ### New in Version 1.2 to 1.2.8 (December 2026)
 
 * **Browser core selectable on the Amiga:** in the settings under *Server & Streaming* choose *Automatic*, *Rustwright (fast)*, *Patchright (stealth, Cloudflare)* or *Playwright (compatible)* (ToolType `CORE=`). Applies from the next connection.
 * **Cloudflare:** Patchright stealth without the server's own fingerprint patches, and Camoufox as an additional engine. Sites such as Ko-fi and Rumble load with Patchright + headed mode + profile *Standard*.
 * **Security:** optional access token (`VORTEX_AUTH_TOKEN` / ToolType `AUTHTOKEN`), blocked `file:`/`chrome:`/`javascript:` addresses, DevTools local only, password vault v2.
-* **1.2.8:** Videos (e.g. Twitch) play smoothly without micro-stutter, also in headless mode, and sharper at 60 frames per second.
+* **1.2.8:** Videos (e.g. Twitch) play smoothly without micro-stutter, on Linux and Docker also in headless mode (needs `Xvfb`, turn off with `VORTEX_HIDDEN_X11=0`).
 * **1.2.7:** Ctrl+click on a link opens it in a new tab (can be switched off in Preferences).
 * **1.2.6:** "Connect to server" works again after a server restart (menus stayed locked).
 * **1.2.5:** The window no longer jumps at start, pages use the full width, headed mode and browser core apply on the first connect, and the Android profile is no longer squeezed.
@@ -429,6 +434,6 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Starting the Client on AmigaOS 4.1
-1. Unpack `VortexRemoteBrowser-1.2.8-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.8-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
+1. Unpack `VortexRemoteBrowser-1.2.7-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.7-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
 2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-AltiVec` (for G4 / G5 / AmigaOne X1000).
 3. Enter your Linux/Docker server IP (or press `Amiga+1`) and click **Connect**.
