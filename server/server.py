@@ -7527,7 +7527,8 @@ class AmigaClientSession:
 
                 // Twitch chat overlay in player fullscreen: Twitch hides its chat there, so lay the
                 // channel's popout chat semi-transparently over the lower right third of the fullscreen player.
-                // Key C (outside text fields) shows/hides it; the choice is remembered.
+                // It opens when the mouse goes into the lower right corner and closes when the mouse leaves
+                // it. Key C (outside text fields) keeps it open / back to automatic; the choice is remembered.
                 try {
                     const isEditable = (el) => !!el && (el.isContentEditable ||
                         /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName || ''));
@@ -7558,28 +7559,59 @@ class AmigaClientSession:
                             if (!parts.length || SKIP.indexOf(parts[0].toLowerCase()) >= 0) return null;
                             return parts[0];
                         };
-                        const KEY_HIDE = '__vortex_tw_chat_hidden';
-                        const chatHidden = () => { try { return localStorage.getItem(KEY_HIDE) === '1'; } catch(e) { return false; } };
+                        const KEY_PIN = '__vortex_tw_chat_pinned';
+                        const chatPinned = () => { try { return localStorage.getItem(KEY_PIN) === '1'; } catch(e) { return false; } };
+                        const CORNER = 120;      // px from the lower right corner that open the chat
+                        const CONTROLS = 64;     // px left free below the chat for the player buttons
+                        const CLOSE_MS = 500;
+                        let chatOpen = false, closeTimer = 0;
                         const updateChatOverlay = () => {
                             const fs = document.fullscreenElement || document.webkitFullscreenElement;
                             let ovl = document.getElementById(OVL_ID);
                             const ch = channelName();
-                            if (!fs || !ch || chatHidden()) { if (ovl) ovl.remove(); return; }
-                            if (ovl && ovl.parentElement !== fs) { ovl.remove(); ovl = null; }
-                            if (!ovl) {
+                            if (!fs || !ch) { chatOpen = false; if (ovl) ovl.remove(); return; }
+                            if (ovl && (ovl.parentElement !== fs || ovl.__vortexCh !== ch)) { ovl.remove(); ovl = null; }
+                            const show = chatOpen || chatPinned();
+                            if (!ovl && show) {
                                 ovl = document.createElement('iframe');
                                 ovl.id = OVL_ID;
+                                ovl.__vortexCh = ch;
                                 ovl.src = 'https://www.twitch.tv/popout/' + encodeURIComponent(ch) + '/chat?popout=&darkpopout';
                                 ovl.setAttribute('style',
-                                    'position:absolute;bottom:0;right:0;width:340px;height:33%;border:0;' +
+                                    'position:absolute;bottom:' + CONTROLS + 'px;right:0;width:340px;height:33%;border:0;' +
                                     'z-index:2147483647;opacity:0.65;background:transparent;color-scheme:dark;');
+                                // Back on the chat within CLOSE_MS: the iframe swallows the moves, but not this
+                                ovl.addEventListener('mouseenter', () => setChatOpen(true));
                                 fs.appendChild(ovl);
                             }
+                            // Closed: only hidden, so it is up to date at once when opened again
+                            if (ovl) ovl.style.visibility = show ? 'visible' : 'hidden';
                         };
+                        const setChatOpen = (open) => {
+                            if (open) {
+                                clearTimeout(closeTimer); closeTimer = 0;
+                                if (!chatOpen) { chatOpen = true; updateChatOverlay(); }
+                            } else if (chatOpen && !closeTimer) {
+                                closeTimer = setTimeout(() => { closeTimer = 0; chatOpen = false; updateChatOverlay(); }, CLOSE_MS);
+                            }
+                        };
+                        // While the mouse is over the chat (an iframe) this page gets no mouse moves: it stays open
+                        window.addEventListener('mousemove', (ev) => {
+                            if (!document.fullscreenElement && !document.webkitFullscreenElement) return;
+                            const ovl = chatOpen && document.getElementById(OVL_ID);
+                            if (ovl) {
+                                const r = ovl.getBoundingClientRect();
+                                setChatOpen(ev.clientX >= r.left && ev.clientY >= r.top);
+                            } else {
+                                setChatOpen(ev.clientX >= innerWidth - CORNER && ev.clientY >= innerHeight - CORNER);
+                            }
+                        }, true);
                         document.addEventListener('fullscreenchange', updateChatOverlay, true);
                         document.addEventListener('webkitfullscreenchange', updateChatOverlay, true);
                         window.__vortexToggleTwChat = () => {
-                            try { localStorage.setItem(KEY_HIDE, chatHidden() ? '0' : '1'); } catch(e) {}
+                            const pin = !chatPinned();
+                            try { localStorage.setItem(KEY_PIN, pin ? '1' : '0'); } catch(e) {}
+                            if (!pin) { clearTimeout(closeTimer); closeTimer = 0; chatOpen = false; }
                             updateChatOverlay();
                         };
                         document.addEventListener('keydown', (ev) => {
