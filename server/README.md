@@ -106,7 +106,7 @@ docker compose -f docker-compose.macos.yml up -d
 #### Flüssige Videos (ab 1.2.8)
 Chromiums eigene Bildaufnahme setzt bei Videos wie Twitch etwa alle 4,5 Sekunden kurz aus. Ab 1.2.8 startet der Server Chromium unter Linux deshalb auch im Headless-Modus unsichtbar auf einem virtuellen Bildschirm, ohne Tab- und Adressleiste. Normale Seiten kommen weiter wie bisher. Nur solange ein Video läuft, greift der Server diesen Bildschirm direkt ab und schickt ihn als H.264. Dafür muss `Xvfb` installiert sein. Fehlt es, oder unter Windows, läuft echtes Headless wie früher.
 * Abschalten: `VORTEX_HIDDEN_X11=0`
-* Der Server nimmt die Video-Bitrate genau so, wie sie im Client eingestellt ist (Regler 1000 bis 20000 kbps). Für scharfe 60 Bilder pro Sekunde 20000 einstellen, mehr schafft ein X1000 nicht.
+* Der Server nimmt die Video-Bitrate genau so, wie sie im Client eingestellt ist (Regler 1000 bis 20000 kbps). Auf einem X1000 liefen 16000 kbps bei 1080p und 60 Bildern pro Sekunde flüssig, bei rund 18000 stockte das Bild.
 * Optional, für volle 60 Bilder pro Sekunde: Ein virtueller Bildschirm auf der Grafikkarte (getestet mit AMD/amdgpu). Die Vorlagen liegen in `contrib/gpu-display/`. Danach `/etc/X11/vortex-gpu-xorg.conf` anlegen und den Dienst `vortexremotebrowser-gpu-display` aktivieren. Ein angeschlossener Monitor zeigt dann das Chromium-Bild. Ohne diesen Dienst nimmt der Server automatisch `Xvfb`.
 
 #### Hinweis / Troubleshooting (Rustwright-CDP-Timeout)
@@ -218,7 +218,7 @@ docker compose -f docker-compose.macos.yml up -d
 #### Smooth video (since 1.2.8)
 Chromium's own screen capture briefly stalls about every 4.5 seconds on videos such as Twitch. Since 1.2.8 the server on Linux therefore runs Chromium hidden on a virtual display even in headless mode, without tab and address bar. Normal pages work as before. Only while a video plays, the server captures that display directly and sends it as H.264. This needs `Xvfb`. Without it, or on Windows, real headless is used as before.
 * Turn off: `VORTEX_HIDDEN_X11=0`
-* The server uses the video bitrate exactly as set in the client (slider 1000 to 20000 kbps). For a sharp picture at 60 frames per second set 20000, which is what an X1000 can take.
+* The server uses the video bitrate exactly as set in the client (slider 1000 to 20000 kbps). On an X1000, 16000 kbps ran smoothly at 1080p and 60 frames per second, at about 18000 the picture stalled.
 * Optional, for a full 60 frames per second: a virtual display on the graphics card (tested with AMD/amdgpu). Templates are in `contrib/gpu-display/`. Install `/etc/X11/vortex-gpu-xorg.conf` and enable the `vortexremotebrowser-gpu-display` service. A connected monitor then shows the Chromium picture. Without the service, the server uses `Xvfb` automatically.
 
 #### Troubleshooting (Rustwright CDP Timeout)

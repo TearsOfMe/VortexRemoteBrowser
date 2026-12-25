@@ -30,7 +30,7 @@ Inhalt:
 ### Linux (PC, Debian/Ubuntu, Arch/CachyOS, Raspberry Pi)
 
 ```bash
-unzip VortexRemoteBrowser-1.2.8-Server-Linux.zip
+unzip VortexRemoteBrowser-1.2.7-Server-Linux.zip
 cd Server-Linux
 ./install_server.sh     # installiert Abhängigkeiten, Chromium und baut den SIMD-Encoder
 ./run_server.sh         # startet den Server
@@ -65,7 +65,7 @@ docker compose up -d
 
 ### Windows 10/11
 
-`VortexRemoteBrowser-1.2.8-Server-Windows.zip` entpacken, `install_windows.ps1` in PowerShell ausführen und danach `run_windows.bat` starten. Details stehen in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
+`VortexRemoteBrowser-1.2.7-Server-Windows.zip` entpacken, `install_windows.ps1` in PowerShell ausführen und danach `run_windows.bat` starten. Details stehen in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
 
 ### Ports
 
@@ -81,7 +81,7 @@ Diese Ports nur im Heimnetz verwenden und **nie** per Portweiterleitung ins Inte
 
 ## 2. Client auf dem Amiga installieren
 
-1. `VortexRemoteBrowser-1.2.8-AmigaOS4.lha` entpacken, zum Beispiel nach `Work:Internet/VortexRemoteBrowser`.
+1. `VortexRemoteBrowser-1.2.7-AmigaOS4.lha` entpacken, zum Beispiel nach `Work:Internet/VortexRemoteBrowser`.
 2. Das passende Programm wählen:
    * `VortexRemoteBrowser`: Universal-Version für alle AmigaOS-4-Rechner
    * `VortexRemoteBrowser-G4`: für G4-Prozessoren mit AltiVec
@@ -111,7 +111,7 @@ Das Einstellungsfenster öffnest du über das Menü („Voreinstellungen…“).
   * *Auto* nutzt bei Videos H.264, sonst LZ4.
   * *Nur Dirty-Rect / LZ4* ist der klassische Modus.
   * *Nur H.264* streamt dauerhaft als Video.
-* **Bitrate** und **FPS**: Bei langsamem Netz oder Rechner die Werte senken.
+* **Bitrate** (1000 bis 20000 kbps in 500er-Schritten, Standard 8000) und **FPS**: Bei langsamem Netz oder Rechner die Werte senken. Auf einem X1000 liefen 16000 kbps bei 1080p und 60 FPS flüssig.
 * **Browser-Modus**: Headed-Modus an oder aus (siehe Abschnitt 5).
 * **Browser-Kern**: Automatisch, Rustwright, Patchright oder Playwright (siehe Abschnitt 5).
 
@@ -120,6 +120,12 @@ Das Einstellungsfenster öffnest du über das Menü („Voreinstellungen…“).
 * **Browser-Profil (Spoofing)**: Legt fest, welches Betriebssystem der Browser Webseiten meldet (Windows, macOS, Linux, Android). **Standard** meldet das echte System des Servers und ist für Seiten mit Bot-Schutz die beste Wahl.
 
 Mit **Speichern** bleiben die Einstellungen dauerhaft erhalten (ENVARC:). **Benutzen** übernimmt sie nur für die laufende Sitzung.
+
+### Vollbild, Zoom und Twitch-Chat (ab 1.2.8)
+
+* **F11** zeigt die Seite im Vollbild ohne Titelzeile und Leisten. Nochmal F11 schaltet zurück.
+* **Amiga und +, - oder 0** vergrößert, verkleinert oder setzt den Zoom der ganzen Seite zurück.
+* **Twitch-Chat**: Ist der Twitch-Player im Vollbild, öffnet sich der Chat, wenn die Maus in die Ecke unten rechts fährt, und schließt sich beim Verlassen. Taste **C** hält ihn offen oder stellt auf Automatik zurück.
 
 ---
 
@@ -192,7 +198,7 @@ Weitere Schutzmaßnahmen sind automatisch aktiv:
 ## 9. Uploads und Downloads
 
 * **Upload**: Klickst du auf einer Webseite auf „Datei auswählen“, öffnet sich ein Amiga-Dateirequester. Währenddessen pausiert der Stream. Dateien über 4 GB werden abgelehnt.
-* **Download**: Downloads landen im eingestellten Download-Ordner (Standard `RAM:`). Wahlweise fragt der Client jedes Mal nach dem Ziel. Der Download-Manager (Amiga+J) zeigt Fortschritt und Fehler an. Unvollständige Downloads und Schreibfehler werden als Fehler gemeldet.
+* **Download**: Downloads landen im eingestellten Download-Ordner (Standard `RAM:`). Wahlweise fragt der Client jedes Mal nach dem Ziel. Der Download-Manager (Amiga+D) zeigt Fortschritt und Fehler an. Unvollständige Downloads und Schreibfehler werden als Fehler gemeldet.
 * **Ikonifizieren**: Ist das Fenster ikonifiziert oder verborgen, pausiert das Video, der Ton läuft weiter.
 
 ---
@@ -210,7 +216,7 @@ Alle Einstellungen lassen sich auch als ToolTypes im Programm-Icon setzen (Icon 
 | `SPOOF` | `SPOOF=default` | Browser-Profil: `default`, `windows`, `macos`, `linux`, `android` |
 | `URL` | `URL=https://www.amiga-news.de` | Startseite |
 | `STREAMMODE` | `STREAMMODE=AUTO` | `AUTO`, `H264` oder `LZ4` |
-| `BITRATE` | `BITRATE=8000` | H.264-Bitrate in kbps (1000 bis 10000) |
+| `BITRATE` | `BITRATE=8000` | H.264-Bitrate in kbps (1000 bis 20000) |
 | `FPS` | `FPS=25` | Bildrate (15, 25, 30, 50, 60) |
 | `DARKMODE` | `DARKMODE=1` | Dunkles Design |
 | `DOWNLOADDIR` | `DOWNLOADDIR=Work:Downloads` | Download-Ordner |
@@ -228,6 +234,8 @@ Alle Einstellungen lassen sich auch als ToolTypes im Programm-Icon setzen (Icon 
 | `VORTEX_ENGINE` | `chromium` (Standard), `brave`, `firefox`, `camoufox`, `webkit` |
 | `VORTEX_ALLOW_FILE_URLS=1` | `file:`-Adressen wieder erlauben (nur für vertrauenswürdige Einzelplatz-Setups) |
 | `VORTEX_CHROMIUM_SANDBOX=1` | Chromium-Sandbox nutzen (nur als normaler Benutzer, nicht als root) |
+| `VORTEX_HIDDEN_X11=0` | Unsichtbaren virtuellen Bildschirm im Headless-Modus abschalten (Linux, ab 1.2.8) |
+| `VORTEX_FULLHD_JPEG_CAP=85` | JPEG-Qualität in Full HD begrenzen, spart Bandbreite (Standard: 100, keine Grenze) |
 | `VORTEX_CDP_ALLOW_ORIGINS` | Erlaubte Herkunft für die DevTools-Schnittstelle (Standard: nur localhost) |
 
 Die Auswahl vom Amiga speichert der Server in `~/.config/vortexremotebrowser/` (`core_mode.txt`, `headed_mode.txt`, `spoof_profile.txt`). In `last_fingerprint.txt` merkt er sich die zuletzt genutzte Kombination, um Cloudflare-Cookies nach einem Wechsel zu verwerfen.

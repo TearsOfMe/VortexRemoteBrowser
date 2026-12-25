@@ -30,7 +30,7 @@ Contents:
 ### Linux (PC, Debian/Ubuntu, Arch/CachyOS, Raspberry Pi)
 
 ```bash
-unzip VortexRemoteBrowser-1.2.8-Server-Linux.zip
+unzip VortexRemoteBrowser-1.2.7-Server-Linux.zip
 cd Server-Linux
 ./install_server.sh     # installs dependencies and Chromium, builds the SIMD encoder
 ./run_server.sh         # starts the server
@@ -65,7 +65,7 @@ docker compose up -d
 
 ### Windows 10/11
 
-Unpack `VortexRemoteBrowser-1.2.8-Server-Windows.zip`, run `install_windows.ps1` in PowerShell, then start `run_windows.bat`. Details are in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
+Unpack `VortexRemoteBrowser-1.2.7-Server-Windows.zip`, run `install_windows.ps1` in PowerShell, then start `run_windows.bat`. Details are in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
 
 ### Ports
 
@@ -81,7 +81,7 @@ Use these ports only on your home network and **never** forward them to the inte
 
 ## 2. Installing the client on the Amiga
 
-1. Unpack `VortexRemoteBrowser-1.2.8-AmigaOS4.lha`, for example to `Work:Internet/VortexRemoteBrowser`.
+1. Unpack `VortexRemoteBrowser-1.2.7-AmigaOS4.lha`, for example to `Work:Internet/VortexRemoteBrowser`.
 2. Pick the right program:
    * `VortexRemoteBrowser`: universal build for all AmigaOS 4 machines
    * `VortexRemoteBrowser-G4`: for G4 CPUs with AltiVec
@@ -111,7 +111,7 @@ Open the settings window from the menu ("Preferences…").
   * *Auto* uses H.264 for videos and LZ4 otherwise.
   * *Dirty-Rect / LZ4 only* is the classic mode.
   * *H.264 only* streams continuously as video.
-* **Bitrate** and **FPS**: lower them on a slow network or machine.
+* **Bitrate** (1000 to 20000 kbps in steps of 500, default 8000) and **FPS**: lower them on a slow network or machine. On an X1000, 16000 kbps ran smoothly at 1080p and 60 FPS.
 * **Browser Mode**: headed mode on or off (see section 5).
 * **Browser Core**: Automatic, Rustwright, Patchright or Playwright (see section 5).
 
@@ -120,6 +120,12 @@ Open the settings window from the menu ("Preferences…").
 * **Browser Profile (Spoofing)**: which operating system the browser reports to websites (Windows, macOS, Linux, Android). **Standard** reports the server's real system and is the best choice for sites with bot protection.
 
 **Save** keeps the settings permanently (ENVARC:). **Use** applies them to the current session only.
+
+### Fullscreen, zoom and Twitch chat (since 1.2.8)
+
+* **F11** shows the page in fullscreen without title or bars. Press F11 again to go back.
+* **Amiga and +, - or 0** enlarges, shrinks or resets the zoom of the whole page.
+* **Twitch chat**: with the Twitch player in fullscreen, the chat opens when the mouse moves into the lower right corner and closes when it leaves. Key **C** keeps it open or returns to automatic.
 
 ---
 
@@ -192,7 +198,7 @@ More protections are active automatically:
 ## 9. Uploads and downloads
 
 * **Upload**: when you click "Choose file" on a web page, an Amiga file requester opens. The stream pauses meanwhile. Files over 4 GB are rejected.
-* **Download**: downloads go to the configured download folder (default `RAM:`). Optionally the client asks for the destination every time. The download manager (Amiga+J) shows progress and errors. Incomplete downloads and write errors are reported as errors.
+* **Download**: downloads go to the configured download folder (default `RAM:`). Optionally the client asks for the destination every time. The download manager (Amiga+D) shows progress and errors. Incomplete downloads and write errors are reported as errors.
 * **Iconify**: while the window is iconified or hidden, video pauses and sound keeps playing.
 
 ---
@@ -210,7 +216,7 @@ All settings can also be set as ToolTypes in the program icon (select the icon, 
 | `SPOOF` | `SPOOF=default` | Browser profile: `default`, `windows`, `macos`, `linux`, `android` |
 | `URL` | `URL=https://www.amiga-news.de` | Start page |
 | `STREAMMODE` | `STREAMMODE=AUTO` | `AUTO`, `H264` or `LZ4` |
-| `BITRATE` | `BITRATE=8000` | H.264 bitrate in kbps (1000 to 10000) |
+| `BITRATE` | `BITRATE=8000` | H.264 bitrate in kbps (1000 to 20000) |
 | `FPS` | `FPS=25` | Frame rate (15, 25, 30, 50, 60) |
 | `DARKMODE` | `DARKMODE=1` | Dark theme |
 | `DOWNLOADDIR` | `DOWNLOADDIR=Work:Downloads` | Download folder |
@@ -228,6 +234,8 @@ All settings can also be set as ToolTypes in the program icon (select the icon, 
 | `VORTEX_ENGINE` | `chromium` (default), `brave`, `firefox`, `camoufox`, `webkit` |
 | `VORTEX_ALLOW_FILE_URLS=1` | Allow `file:` addresses again (trusted single-user setups only) |
 | `VORTEX_CHROMIUM_SANDBOX=1` | Use the Chromium sandbox (only as a normal user, not as root) |
+| `VORTEX_HIDDEN_X11=0` | Turn off the hidden virtual display in headless mode (Linux, since 1.2.8) |
+| `VORTEX_FULLHD_JPEG_CAP=85` | Cap the JPEG quality in Full HD to save bandwidth (default: 100, no cap) |
 | `VORTEX_CDP_ALLOW_ORIGINS` | Allowed origins for the DevTools interface (default: localhost only) |
 
 The server stores the Amiga's choices in `~/.config/vortexremotebrowser/` (`core_mode.txt`, `headed_mode.txt`, `spoof_profile.txt`). `last_fingerprint.txt` remembers the last combination so Cloudflare cookies can be dropped after a switch.
