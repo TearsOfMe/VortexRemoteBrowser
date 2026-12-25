@@ -13,28 +13,31 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 ---
 
+### Neu seit 1.2.8 (aktueller Stand auf GitHub)
+
+> Als fertiges Paket gibt es derzeit [Version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). Version 1.2.8 und die folgenden Punkte liegen in diesem Repository und, was den Server betrifft, im Docker-Image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, der Bitraten-Regler und die Client-Korrekturen brauchen den neuen Amiga-Client aus dem Ordner [amiga-client](amiga-client).
+
+* **Scharfe Schrift in jeder Fenstergröße (Server unter Linux oder Docker):** Das unsichtbare Chromium-Fenster auf dem Server hat jetzt immer genau die Größe des Amiga-Fensters. Die Seite wird 1:1 gezeichnet und nicht mehr vom Client herunterskaliert, auch wenn das Fenster kleiner als Full HD ist. Kein unscharfer Text mehr, ohne das Fenster in der Größe ändern zu müssen.
+* **Schärfere Seiten in Full HD:** Bei 1920×1080 fällt die frühere 85-%-Grenze für die JPEG-Qualität normaler Seiten weg.
+* **F11-Vollbild:** Taste F11 schaltet in ein echtes Vollbild ohne Fenstertitel, Titelleiste und Bildschirmleiste. Videos laufen darin 1:1 in voller Auflösung.
+* **Twitch-Chat im Vollbild:** Im Player-Vollbild erscheint der Chat des Kanals halbdurchsichtig unten rechts über dem Video, sobald die Maus in die Ecke unten rechts fährt, und verschwindet wieder, wenn sie den Chat verlässt. Taste C hält ihn dauerhaft offen, noch einmal C schaltet zurück auf automatisch.
+* **Video-Bitrate bis 20.000 kbps:** Der Regler rastet in 500er-Schritten ein, der Server übernimmt den Wert unverändert. Für Full HD auf dem X1000 haben sich 16.000 kbps bewährt.
+* **Aufgeräumte Einstellungen:** Der Schalter *Video-Boost* ist entfallen, die Beschriftung des Modus *Automatisch* stimmt wieder.
+* **Absturz behoben (X1000/Radeon):** Beim Umschalten in den Vollbildmodus und zurück stürzte der Client im Videodecoder ab. Der Decoder wird jetzt vor dem Neuaufbau des Fensters sauber beendet.
+* **Sicherheit:** Downloads über `file://` und `ftp://` sind gesperrt, Download-Cookies gelten nur noch für die jeweilige Seite, der Passwort-Manager füllt nicht mehr aus, wenn die Seite inzwischen auf eine andere Adresse gewechselt ist, und externe Player starten nur noch mit unbedenklichen Adressen.
+* **Deutsches Menü:** „Schrift vergrößern/verkleinern“ heißt jetzt „Zoom vergrößern/verkleinern“, weil die ganze Seite gezoomt wird.
+
 ### Neu in Version 1.2 bis 1.2.8 (Dezember 2026)
 
 * **Browser-Kern am Amiga wählbar:** In den Einstellungen unter *Server & Streaming* lässt sich zwischen *Automatisch*, *Rustwright (schnell)*, *Patchright (Stealth, Cloudflare)* und *Playwright (kompatibel)* wählen (ToolType `CORE=`). Gilt ab der nächsten Verbindung.
 * **Cloudflare:** Patchright-Stealth ohne eigene Fingerprint-Patches und Camoufox als zusätzliche Engine. Seiten wie Ko-fi und Rumble laden mit Patchright + Headed-Modus + Profil *Standard*.
 * **Sicherheit:** Optionales Zugangs-Token (`VORTEX_AUTH_TOKEN` / ToolType `AUTHTOKEN`), gesperrte `file:`/`chrome:`/`javascript:`-Adressen, DevTools nur lokal, Passwort-Tresor v2.
-* **1.2.8** (noch kein Download-Paket, siehe [Hinweis](#stand-128)):
-  * **Flüssige Videos:** Twitch und andere Videos laufen ohne Mikroruckler, unter Linux und Docker auch im Headless-Modus. Solange ein Video läuft, kommt das Bild direkt vom virtuellen Bildschirm des Servers als H.264 (braucht `Xvfb`, abschaltbar mit `VORTEX_HIDDEN_X11=0`).
-  * **Vollbild mit F11:** Die Seite füllt den ganzen Bildschirm, ohne Titelzeile und Leisten. F11 schaltet auch wieder zurück.
-  * **Twitch-Chat im Vollbild-Video:** Ist der Twitch-Player im Vollbild, öffnet sich der Chat halbdurchsichtig, wenn die Maus in die Ecke unten rechts fährt, und schließt sich beim Verlassen. Taste **C** hält ihn offen oder stellt auf Automatik zurück.
-  * **Video-Bitrate bis 20.000 kbps:** Der Regler geht in 500er-Schritten von 1.000 bis 20.000 kbps, der Server übernimmt den Wert unverändert. Auf einem X1000 liefen 16.000 kbps bei 1080p und 60 Bildern pro Sekunde flüssig.
-  * **Scharfer Text:** Das unsichtbare Chromium-Fenster hat unter Linux und Docker jetzt immer genau die Größe des Amiga-Fensters. Das behebt unscharfe Seiten, die erst nach einer Größenänderung des Fensters scharf wurden. Außerdem werden Seiten in Full HD nicht mehr auf 85 % JPEG-Qualität begrenzt.
-  * **Sicherheit:** Downloads nur noch über `http`/`https`, Cookies gehen beim Download nur an die passende Seite, Zugangsdaten werden nur auf der passenden Domain eingefüllt, und der Client lehnt manipulierte Adressen für den externen Player ab.
-  * **Absturz behoben:** Der Client gibt den Video-Decoder (`va.library`) frei, bevor er das Fenster neu aufbaut. Das führte auf dem X1000 zum Absturz.
-  * **Aufgeräumt:** Das Menü heißt jetzt „Zoom vergrößern/verkleinern“, weil es die ganze Seite zoomt. Der wirkungslose Schalter „Video-Boost“ ist weg, und *Über* zeigt Bitrate und 60 FPS an.
+* **1.2.8:** Videos (z. B. Twitch) laufen flüssig ohne Mikroruckler, unter Linux und Docker auch im Headless-Modus (braucht `Xvfb`, abschaltbar mit `VORTEX_HIDDEN_X11=0`).
 * **1.2.7:** Strg+Klick auf einen Link öffnet ihn in einem neuen Tab (abschaltbar in den Einstellungen).
 * **1.2.6:** „Mit Server verbinden“ funktioniert auch nach einem Neustart des Servers wieder (Menüs blieben gesperrt).
 * **1.2.5:** Fenster springt beim Start nicht mehr, Seiten nutzen die volle Breite, Headed-Modus und Browser-Kern greifen schon beim ersten Verbinden, und das Android-Profil wird nicht mehr gestaucht.
 * **1.2.4:** Kein unscharfes Bild mehr nach dem Laden einer Seite. Der Server hält die Seitengröße jetzt selbst passend zum Amiga-Fenster, man muss das Fenster nicht mehr kurz in der Größe ändern.
 * **Fehlerbehebungen** bei Uploads, Downloads, Iconify (Video pausiert, Ton läuft weiter) und im JPEG-Renderer.
-
-<a name="stand-128"></a>
-> **Stand 1.2.8:** Als fertiges Paket gibt es derzeit [Version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). Der Stand 1.2.8 liegt in diesem Repository und im Docker-Image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, der neue Bitraten-Regler und die Client-Korrekturen brauchen auch den neuen Amiga-Client aus dem Ordner [amiga-client](amiga-client).
 
 ### Updates & Fixes (November 2026)
 
@@ -73,7 +76,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
    - **Eingebettetes FFmpeg (`libavcodec`) auf AmigaOS 4:** Dekodiert H.264 Annex-B Bitstreams direkt in Hardware auf Radeon HD/RX Grafikkarten via `va.library` (`vaPutSurface`) – analog zu Maijestros MPlayer-Architektur.
    - **Hardware-Encoding auf dem Server:** H.264 GPU-Encoding in Echtzeit via `h264_vaapi` (AMD VCN auf Ryzen PRO bzw. Intel QuickSync) bei minimaler Server-CPU-Last (< 3%).
    - **Einstellbare Video-Qualität:**
-     - Schieberegler in den Amiga-Einstellungen (`Amiga+1`): **Video-Bitrate von 1.000 bis 20.000 kbps (20 Mbit/s)** in 500er-Schritten, Standard 8.000.
+     - Schieberegler in den Amiga-Einstellungen (`Amiga+1`): **Video-Bitrate von 1.000 bis 20.000 kbps (20 Mbit/s)** in 500er-Schritten.
      - Server-Kommandozeilenoption: `--video-bitrate <kbps>` bzw. Umgebungsvariable `VORTEX_VIDEO_BITRATE`.
    - **Zero-Latency:** Exaktes 1-Sekunden-Keyframe-Intervall (`-g 25`) für sofortigen Sync bei Video-Start und 0 B-Frames (`-bf 0`) für latenzfreie Echtzeitübertragung.
    - **Planar YUV420p (12-Bit) & High-Speed JPEG:** Direkte hardwarenahe Übertragung ohne RGB-Overhead.
@@ -83,7 +86,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
    - **DirectCDP WebSocket Core:** Direkte WebSocket-Screencast-Anbindung ohne Treiber-Overhead.
 
 2. **Native AmigaOS 4 ReAction Benutzeroberfläche:**
-   - **Klassisches AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser` & `VortexRemoteBrowser-AltiVec`):** Nahtlose Integration mit Tabs (`clicktab.gadget`), Seiten-Zoom (`Amiga` mit `+`, `-` und `0`), Vollbild (`F11`), Screen-Cloning und GPU-Composite-Skalierung.
+   - **Klassisches AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser` & `VortexRemoteBrowser-AltiVec`):** Nahtlose Integration mit Tabs (`clicktab.gadget`), Seiten-Zoom, F11-Vollbild, Screen-Cloning und GPU-Composite-Skalierung.
    - **Mehrsprachige Benutzeroberfläche (Locale):** Vollständige Lokalisierung über `locale.library` (entsprechend der AmigaOS-4-Systemeinstellung in `Prefs/Locale` inklusive automatischem Land-Fallback bei leerer Sprachenliste) mit nativen AmigaOS-Katalogen für Deutsch (`german`/`deutsch`), Englisch (`english`), Französisch (`french`/`francais`), Italienisch (`italian`/`italiano`) und Spanisch (`spanish`/`espanol`) in `catalogs/` (mit optionalem Fallback über `ENV:VortexRemoteBrowser/language`).
    - **Dynamische Breitenanpassung der Schnellwahl-Buttons:** Die Schnellwahl-Leiste nutzt automatisch die gesamte verfügbare Fensterbreite.
    - **Favoriten:** In den Einstellungen (`Amiga+E`) können Lesezeichen und Schnellwahl-Seiten gepflegt werden.
@@ -229,28 +232,31 @@ VortexRemoteBrowser 1.2.8 renders modern websites via headless Chromium (Playwri
 
 ---
 
+### New since 1.2.8 (current state on GitHub)
+
+> The latest ready-made package is [version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). Version 1.2.8 and the items below are in this repository and, for the server part, in the Docker image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, the bitrate slider and the client fixes need the new Amiga client from the [amiga-client](amiga-client) folder.
+
+* **Sharp text at any window size (server on Linux or Docker):** The hidden Chromium window on the server now always has exactly the size of the Amiga window. The page is drawn 1:1 instead of being scaled down by the client, also when the window is smaller than Full HD. No more blurry text, without having to resize the window.
+* **Sharper pages at Full HD:** At 1920×1080 the former 85 % JPEG quality cap for normal pages is gone.
+* **F11 fullscreen:** F11 switches to a real fullscreen without window title, title bar and screen bar. Videos play 1:1 at full resolution.
+* **Twitch chat in fullscreen:** In player fullscreen the channel's chat appears semi-transparently in the lower right corner of the video when the mouse moves into that corner, and disappears again when the mouse leaves the chat. Key C keeps it open; C again switches back to automatic.
+* **Video bitrate up to 20,000 kbps:** The slider snaps to 500 kbps steps and the server uses the value as is. 16,000 kbps works well for Full HD on the X1000.
+* **Tidier preferences:** The *Video Boost* switch is gone and the *Auto* mode label is correct again.
+* **Crash fixed (X1000/Radeon):** Switching to fullscreen and back crashed the client in the video decoder. The decoder is now shut down cleanly before the window is rebuilt.
+* **Security:** Downloads via `file://` and `ftp://` are blocked, download cookies only apply to their own site, the password manager no longer fills in when the page has moved to another address, and external players only start with safe addresses.
+* **German menu:** the entries now say "Zoom" instead of "Schrift" (font), because the whole page is zoomed.
+
 ### New in Version 1.2 to 1.2.8 (December 2026)
 
 * **Browser core selectable on the Amiga:** in the settings under *Server & Streaming* choose *Automatic*, *Rustwright (fast)*, *Patchright (stealth, Cloudflare)* or *Playwright (compatible)* (ToolType `CORE=`). Applies from the next connection.
 * **Cloudflare:** Patchright stealth without the server's own fingerprint patches, and Camoufox as an additional engine. Sites such as Ko-fi and Rumble load with Patchright + headed mode + profile *Standard*.
 * **Security:** optional access token (`VORTEX_AUTH_TOKEN` / ToolType `AUTHTOKEN`), blocked `file:`/`chrome:`/`javascript:` addresses, DevTools local only, password vault v2.
-* **1.2.8** (no download package yet, see the [note](#status-128)):
-  * **Smooth video:** Twitch and other videos play without micro-stutter, on Linux and Docker also in headless mode. While a video plays, the picture comes straight from the server's virtual display as H.264 (needs `Xvfb`, turn off with `VORTEX_HIDDEN_X11=0`).
-  * **Fullscreen with F11:** the page fills the whole screen, without title or bars. F11 also switches back.
-  * **Twitch chat over fullscreen video:** with the Twitch player in fullscreen, the chat opens semi-transparently when the mouse moves into the lower right corner and closes when it leaves. Key **C** keeps it open or returns to automatic.
-  * **Video bitrate up to 20,000 kbps:** the slider goes from 1,000 to 20,000 kbps in steps of 500, and the server uses the value unchanged. On an X1000, 16,000 kbps ran smoothly at 1080p and 60 frames per second.
-  * **Sharp text:** on Linux and Docker the hidden Chromium window now always has exactly the size of the Amiga window. This fixes blurry pages that only became sharp after resizing the window. Pages in Full HD are also no longer capped at 85% JPEG quality.
-  * **Security:** downloads only via `http`/`https`, download cookies go only to the matching site, credentials are filled only on the matching domain, and the client rejects manipulated addresses for the external player.
-  * **Crash fixed:** the client releases the video decoder (`va.library`) before it rebuilds the window. This used to crash the X1000.
-  * **Tidied up:** the German menu now says "Zoom" instead of "Schrift", because it zooms the whole page. The "Video-Boost" checkbox, which had no effect, is gone, and *About* shows the bitrate and 60 FPS.
+* **1.2.8:** Videos (e.g. Twitch) play smoothly without micro-stutter, on Linux and Docker also in headless mode (needs `Xvfb`, turn off with `VORTEX_HIDDEN_X11=0`).
 * **1.2.7:** Ctrl+click on a link opens it in a new tab (can be switched off in Preferences).
 * **1.2.6:** "Connect to server" works again after a server restart (menus stayed locked).
 * **1.2.5:** The window no longer jumps at start, pages use the full width, headed mode and browser core apply on the first connect, and the Android profile is no longer squeezed.
 * **1.2.4:** No more blurry picture after loading a page. The server now keeps the page size matched to the Amiga window, so there is no need to resize the window anymore.
 * **Fixes** for uploads, downloads, iconify (video pauses, sound keeps playing) and the JPEG renderer.
-
-<a name="status-128"></a>
-> **Status of 1.2.8:** the latest ready-made package is [version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). The 1.2.8 state is in this repository and in the Docker image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, the new bitrate slider and the client fixes also need the new Amiga client from the [amiga-client](amiga-client) folder.
 
 ### Updates & Fixes (November 2026)
 
@@ -289,7 +295,7 @@ VortexRemoteBrowser 1.2.8 renders modern websites via headless Chromium (Playwri
    - **Embedded FFmpeg (`libavcodec`) on AmigaOS 4:** Decodes H.264 Annex-B bitstreams directly in hardware on Radeon HD/RX graphics cards using `va.library` (`vaPutSurface`).
    - **Server-Side Hardware Encoding:** Real-time GPU encoding via `h264_vaapi` (AMD VCN on Ryzen PRO or Intel QuickSync) with low CPU usage (< 3%).
    - **Adjustable Video Quality:**
-     - Bitrate slider in Amiga settings (`Amiga+1`): **1,000 to 20,000 kbps (20 Mbit/s)** in steps of 500, default 8,000.
+     - Bitrate slider in Amiga settings (`Amiga+1`): **1,000 to 20,000 kbps (20 Mbit/s)** in 500 kbps steps.
      - Server CLI parameter: `--video-bitrate <kbps>` or environment variable `VORTEX_VIDEO_BITRATE`.
    - **Zero-Latency:** 1-second keyframe interval (`-g 25`) for quick video start and 0 B-frames (`-bf 0`) for real-time delivery.
    - **Planar YUV420p (12-bit) & High-Speed JPEG:** Direct transmission without RGB conversion overhead.
@@ -299,7 +305,7 @@ VortexRemoteBrowser 1.2.8 renders modern websites via headless Chromium (Playwri
    - **DirectCDP WebSocket Core:** Low-overhead direct screencast connection.
 
 2. **Native AmigaOS 4 ReAction GUI:**
-   - **Classic AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser` & `VortexRemoteBrowser-AltiVec`):** ReAction tabs (`clicktab.gadget`), page zoom (`Amiga` with `+`, `-` and `0`), fullscreen (`F11`), screen cloning, and GPU composite scaling.
+   - **Classic AmigaOS 4 Look-and-Feel (`VortexRemoteBrowser` & `VortexRemoteBrowser-AltiVec`):** ReAction tabs (`clicktab.gadget`), page zoom, F11 fullscreen, screen cloning, and GPU composite scaling.
    - **Multilingual Support (Locale):** Complete localization via `locale.library` (following the AmigaOS 4 `Prefs/Locale` system setting, including automatic country fallback when the preferred languages list is empty) with native AmigaOS catalogs for English (`english`), German (`german`/`deutsch`), French (`french`/`francais`), Italian (`italian`/`italiano`), and Spanish (`spanish`/`espanol`) in `catalogs/` (with optional fallback via `ENV:VortexRemoteBrowser/language`).
    - **Dynamic Quick Link Layout:** Toolbar buttons scale to use available window width.
    - **Bookmarks & Quick Links:** Managed in preferences (`Amiga+E`).
