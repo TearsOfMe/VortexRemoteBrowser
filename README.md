@@ -18,7 +18,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 * **Scharfe Schrift in jeder Fenstergröße:** Das unsichtbare Chromium-Fenster auf dem Server hat jetzt immer genau die Größe des Amiga-Fensters. Die Seite wird 1:1 gezeichnet und nicht mehr vom Client herunterskaliert, auch wenn das Fenster kleiner als Full HD ist. Kein unscharfer Text mehr, ohne das Fenster in der Größe ändern zu müssen.
 * **Schärfere Seiten in Full HD:** Bei 1920×1080 fällt die frühere 85-%-Grenze für die JPEG-Qualität normaler Seiten weg.
 * **F11-Vollbild:** Taste F11 schaltet in ein echtes Vollbild ohne Fenstertitel, Titelleiste und Bildschirmleiste. Videos laufen darin 1:1 in voller Auflösung.
-* **Twitch-Chat im Vollbild:** Im Player-Vollbild liegt der Chat des Kanals halbdurchsichtig im unteren rechten Drittel über dem Video. Taste C blendet ihn ein und aus, die Wahl bleibt gespeichert.
+* **Twitch-Chat im Vollbild:** Im Player-Vollbild erscheint der Chat des Kanals halbdurchsichtig unten rechts über dem Video, sobald die Maus in die Ecke unten rechts fährt, und verschwindet wieder, wenn sie den Chat verlässt. Taste C hält ihn dauerhaft offen, noch einmal C schaltet zurück auf automatisch.
 * **Video-Bitrate bis 20.000 kbps:** Der Regler rastet in 500er-Schritten ein, der Server übernimmt den Wert unverändert. Für Full HD auf dem X1000 haben sich 16.000 kbps bewährt.
 * **Aufgeräumte Einstellungen:** Der Schalter *Video-Boost* ist entfallen, die Beschriftung des Modus *Automatisch* stimmt wieder.
 * **Absturz behoben (X1000/Radeon):** Beim Umschalten in den Vollbildmodus und zurück stürzte der Client im Videodecoder ab. Der Decoder wird jetzt vor dem Neuaufbau des Fensters sauber beendet.
@@ -235,7 +235,7 @@ VortexRemoteBrowser 1.2.8 renders modern websites via headless Chromium (Playwri
 * **Sharp text at any window size:** The hidden Chromium window on the server now always has exactly the size of the Amiga window. The page is drawn 1:1 instead of being scaled down by the client, also when the window is smaller than Full HD. No more blurry text, without having to resize the window.
 * **Sharper pages at Full HD:** At 1920×1080 the former 85 % JPEG quality cap for normal pages is gone.
 * **F11 fullscreen:** F11 switches to a real fullscreen without window title, title bar and screen bar. Videos play 1:1 at full resolution.
-* **Twitch chat in fullscreen:** In player fullscreen the channel's chat lies semi-transparently over the lower right third of the video. Key C shows and hides it; the choice is remembered.
+* **Twitch chat in fullscreen:** In player fullscreen the channel's chat appears semi-transparently in the lower right corner of the video when the mouse moves into that corner, and disappears again when the mouse leaves the chat. Key C keeps it open; C again switches back to automatic.
 * **Video bitrate up to 20,000 kbps:** The slider snaps to 500 kbps steps and the server uses the value as is. 16,000 kbps works well for Full HD on the X1000.
 * **Tidier preferences:** The *Video Boost* switch is gone and the *Auto* mode label is correct again.
 * **Crash fixed (X1000/Radeon):** Switching to fullscreen and back crashed the client in the video decoder. The decoder is now shut down cleanly before the window is rebuilt.
