@@ -14223,6 +14223,18 @@ class AmigaClientSession:
         except Exception:
             pass
 
+    @staticmethod
+    def _find_partial_download(guid: str) -> str:
+        """Locates the file Chromium is writing for this download. Rustwright, Patchright and
+        Playwright set their own download folder after ours and Chromium uses the last one, so the
+        growing file is usually in the driver's temp folder and not in self._browser_dl_dir."""
+        base = glob.escape(tempfile.gettempdir())
+        for name in (guid, f"{guid}.crdownload"):
+            hits = glob.glob(os.path.join(base, "*", glob.escape(name)))
+            if hits:
+                return hits[0]
+        return ""
+
     async def _process_cdp_download(self, entry: Dict[str, Any]) -> None:
         """Immediately opens the Amiga ASL FileRequester upon Browser.downloadWillBegin,
         then live-streams chunks as Chromium writes them (or cancels Chromium if rejected)."""
@@ -14293,6 +14305,8 @@ class AmigaClientSession:
                     target_final = entry.get("file_path") or final_path
 
                     # Determine readable source file
+                    if f_handle is None and not any(p and os.path.isfile(p) for p in (target_final, cr_path)):
+                        cr_path = self._find_partial_download(guid) or cr_path
                     if _IS_WINDOWS:
                         # On Windows avoid holding an open handle across awaits so Chromium can rename .crdownload -> final
                         src_path = target_final if (target_final and os.path.isfile(target_final)) else (cr_path if (cr_path and os.path.isfile(cr_path)) else "")
@@ -14387,30 +14401,44 @@ class AmigaClientSession:
             self.pending_downloads.pop(download_id, None)
             self._active_download_cancels.pop(download_id, None)
             self._cdp_downloads.pop(guid, None)
-            for p in (entry.get("file_path") or "", final_path, cr_path):
+            for p in {entry.get("file_path") or "", final_path, cr_path}:
                 if p and os.path.isfile(p):
                     try:
                         os.remove(p)
                     except Exception:
                         pass
 
-    def _on_download_event(self, download: Download) -> None:
-        self._last_download_time = time.monotonic()
-        # Skip duplicates already intercepted instantaneously by the Browser-CDP download monitor
+    def _is_cdp_handled_download(self, download: Download) -> bool:
+        """True if the Browser-CDP download monitor already intercepted this download."""
         try:
             raw_sync = getattr(download, "_sync", download)
             dl_path = str(getattr(raw_sync, "_path", "") or "")
             if dl_path and os.path.basename(dl_path) in self._cdp_handled_guids:
                 logger.debug("Skipping duplicate page.on(download) already handled via Browser-CDP (%s)", os.path.basename(dl_path))
-                return
+                return True
             key = (str(getattr(download, "url", "") or ""), str(getattr(download, "suggested_filename", "") or "").strip())
             ts = self._cdp_handled_keys.get(key)
             if ts is not None and (time.monotonic() - ts) < 600.0:
                 logger.debug("Skipping duplicate page.on(download) for %s (already handled via Browser-CDP)", key[1])
-                return
+                return True
         except Exception:
             pass
-        t = asyncio.create_task(self._process_download(download))
+        return False
+
+    async def _process_download_unless_handled(self, download: Download) -> None:
+        # The driver's event can overtake the monitor's WebSocket. Without this grace period the
+        # same download was offered to the Amiga twice, once as an empty file.
+        if self._browser_dl_task is not None and not self._browser_dl_task.done():
+            await asyncio.sleep(0.5)
+            if self._is_cdp_handled_download(download):
+                return
+        await self._process_download(download)
+
+    def _on_download_event(self, download: Download) -> None:
+        self._last_download_time = time.monotonic()
+        if self._is_cdp_handled_download(download):
+            return
+        t = asyncio.create_task(self._process_download_unless_handled(download))
         self.background_tasks.add(t)
         t.add_done_callback(self.background_tasks.discard)
 
