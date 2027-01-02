@@ -749,6 +749,7 @@ des Servers niemals ins Internet frei.
 - {APP_NAME}-G4          : Optimierte AltiVec-Version fuer PowerPC G4 (7450)
 - {APP_NAME}-X1000       : Optimierte AltiVec-Version fuer AmigaOne X1000 (PA6T/970)
 - {APP_NAME}.guide       : Ausfuehrliches AmigaGuide-Handbuch mit allen Details
+- LICENSE.txt           : Lizenz von VortexRemoteBrowser (GNU GPL Version 3)
 - LICENSES.txt          : Lizenzen der enthaltenen Bibliotheken
 - LIESMICH.txt          : Diese Schnellstartanleitung (Deutsch)
 - README.txt            : Schnellstartanleitung (Englisch)
@@ -863,6 +864,7 @@ the server to the internet.
 - {APP_NAME}-G4          : Dedicated AltiVec SIMD build for PowerPC G4 (7450)
 - {APP_NAME}-X1000       : Dedicated AltiVec SIMD build for AmigaOne X1000 (PA6T/970)
 - {APP_NAME}.guide       : Comprehensive AmigaGuide manual
+- LICENSE.txt           : License of VortexRemoteBrowser (GNU GPL version 3)
 - LICENSES.txt          : Licenses of the included libraries
 - LIESMICH.txt          : German quickstart guide
 - README.txt            : English quickstart guide
@@ -928,6 +930,7 @@ Enjoy modern web browsing on AmigaOS 4!
 """
 
 shutil.copy2("amiga-client/LICENSES.txt", os.path.join(AMIGA_DRAWER, "LICENSES.txt"))
+shutil.copy2("LICENSE", os.path.join(AMIGA_DRAWER, "LICENSE.txt"))
 
 with open(os.path.join(AMIGA_DRAWER, "README.txt"), "w", encoding="iso-8859-1") as f:
     f.write(README_CONTENT)
@@ -1286,6 +1289,10 @@ if os.path.exists("server/stop_windows.bat"):
     shutil.copy2("server/stop_windows.bat", os.path.join(SERVER_WINDOWS_DRAWER, "stop_windows.bat"))
 if os.path.exists("server/README_WINDOWS.md"):
     shutil.copy2("server/README_WINDOWS.md", os.path.join(SERVER_WINDOWS_DRAWER, "README_WINDOWS.md"))
+
+# VortexRemoteBrowser itself is licensed under the GNU GPL version 3
+for _drawer in (SERVER_LINUX_DRAWER, SERVER_WINDOWS_DRAWER):
+    shutil.copy2("LICENSE", os.path.join(_drawer, "LICENSE.txt"))
 
 assert_tree_clean(AMIGA_DRAWER, "Amiga drawer")
 assert_tree_clean(SERVER_LINUX_DRAWER, "Server-Linux drawer")
