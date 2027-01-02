@@ -122,7 +122,10 @@ tar -C /src_server \
     --exclude=".venv" \
     --exclude="__pycache__" \
     --exclude="*.so" \
-    --exclude="*cookie*" \
+    --exclude="*cookie*.json" \
+    --exclude="*cookie*.txt" \
+    --exclude="Cookies" \
+    --exclude="Cookies-journal" \
     --exclude="*storage_state*" \
     --exclude="*twitch_token*" \
     --exclude="*discord_token*" \
