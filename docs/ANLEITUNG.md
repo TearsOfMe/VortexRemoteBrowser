@@ -1,4 +1,4 @@
-# VortexRemoteBrowser 1.2.9 – Anleitung
+# VortexRemoteBrowser 1.30 – Anleitung
 
 [English version](GUIDE.md)
 
@@ -30,7 +30,7 @@ Inhalt:
 ### Linux (PC, Debian/Ubuntu, Arch/CachyOS, Raspberry Pi)
 
 ```bash
-unzip VortexRemoteBrowser-1.2.9-Server-Linux.zip
+unzip VortexRemoteBrowser-1.30-Server-Linux.zip
 cd Server-Linux
 ./install_server.sh     # installiert Abhängigkeiten, Chromium und baut den SIMD-Encoder
 ./run_server.sh         # startet den Server
@@ -65,7 +65,7 @@ docker compose up -d
 
 ### Windows 10/11
 
-`VortexRemoteBrowser-1.2.9-Server-Windows.zip` entpacken, `install_windows.ps1` in PowerShell ausführen und danach `run_windows.bat` starten. Details stehen in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
+`VortexRemoteBrowser-1.30-Server-Windows.zip` entpacken, `install_windows.ps1` in PowerShell ausführen und danach `run_windows.bat` starten. Details stehen in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
 
 ### Ports
 
@@ -81,7 +81,7 @@ Diese Ports nur im Heimnetz verwenden und **nie** per Portweiterleitung ins Inte
 
 ## 2. Client auf dem Amiga installieren
 
-1. `VortexRemoteBrowser-1.2.9-AmigaOS4.lha` entpacken, zum Beispiel nach `Work:Internet/VortexRemoteBrowser`.
+1. `VortexRemoteBrowser-1.30-AmigaOS4.lha` entpacken, zum Beispiel nach `Work:Internet/VortexRemoteBrowser`.
 2. Das passende Programm wählen:
    * `VortexRemoteBrowser`: Universal-Version für alle AmigaOS-4-Rechner
    * `VortexRemoteBrowser-G4`: für G4-Prozessoren mit AltiVec
@@ -121,7 +121,7 @@ Das Einstellungsfenster öffnest du über das Menü („Voreinstellungen…“).
 
 Mit **Speichern** bleiben die Einstellungen dauerhaft erhalten (ENVARC:). **Benutzen** übernimmt sie nur für die laufende Sitzung.
 
-### Vollbild, Zoom und Twitch-Chat (ab 1.2.9)
+### Vollbild, Zoom und Twitch-Chat (ab 1.30)
 
 * **F11** zeigt die Seite im Vollbild ohne Titelzeile und Leisten. Nochmal F11 schaltet zurück.
 * **Amiga und +, - oder 0** vergrößert, verkleinert oder setzt den Zoom der ganzen Seite zurück.
