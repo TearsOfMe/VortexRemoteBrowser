@@ -242,10 +242,10 @@ MSG_DL_HINT_REMOVE (227//)
 Remove selected entry from list
 ;
 MSG_DL_BTN_CLEANUP (228//)
-Clean Up
+Clear List
 ;
 MSG_DL_HINT_CLEANUP (229//)
-Remove all completed and canceled downloads from list
+Remove all entries of this view from the list (the files are kept)
 ;
 MSG_DL_BTN_CLOSE (230//)
 Close
@@ -1407,4 +1407,19 @@ Ctrl+Click opens link in new tab
 ;
 MSG_ABOUT_BITRATE (984//)
 Video Bitrate (H.264): %u kbps\n\n
+;
+MSG_DL_TAB_ACTIVE (985//)
+Active
+;
+MSG_DL_TAB_COMPLETED (986//)
+Completed
+;
+MSG_DL_TAB_CANCELLED (987//)
+Cancelled
+;
+MSG_DL_COL_DATE (988//)
+Date
+;
+MSG_DL_COUNT (989//)
+%d entries
 ;

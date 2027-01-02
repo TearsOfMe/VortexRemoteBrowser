@@ -16,6 +16,8 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 ### Neu in Version 1.2.9 (Januar 2027)
 
 * **Downloads starten sofort:** Nach der Dateiauswahl läuft die Übertragung gleich los. Vorher lud der Server erst die ganze Datei. Mit dem Browser-Kern *Patchright* gilt das nur für „Ziel speichern unter“ im Kontextmenü.
+* **Download-Manager mit Verlauf:** Laufende, abgeschlossene und abgebrochene Downloads stehen in getrennten Ansichten. Der Verlauf bleibt nach einem Neustart erhalten. Nach einer neuen Verbindung zum Server blieben Downloads manchmal bei 0 % stehen, das ist behoben.
+* **Anmeldungen bleiben erhalten:** Auf dem Server abgelegte Anmeldungen für Twitch und Discord überschreiben keine neuere Anmeldung im Browser mehr.
 * **Scharfe Schrift in jeder Fenstergröße (Server unter Linux oder Docker):** Das unsichtbare Chromium-Fenster auf dem Server hat jetzt immer genau die Größe des Amiga-Fensters. Die Seite wird 1:1 gezeichnet und nicht mehr vom Client herunterskaliert, auch wenn das Fenster kleiner als Full HD ist. Kein unscharfer Text mehr, ohne das Fenster in der Größe ändern zu müssen.
 * **Schärfere Seiten in Full HD:** Bei 1920×1080 fällt die frühere 85-%-Grenze für die JPEG-Qualität normaler Seiten weg.
 * **F11-Vollbild:** Taste F11 schaltet in ein echtes Vollbild ohne Fenstertitel, Titelleiste und Bildschirmleiste. Videos laufen darin 1:1 in voller Auflösung.
@@ -97,6 +99,7 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 4. **Download-Manager:**
    - Vollständiger nativer Download-Manager (`Amiga+D`) mit Live-Geschwindigkeitsanzeige, Fortschritt in Prozent, Restzeitschätzung (ETA), Datei- und Ordneröffner.
+   - Getrennte Ansichten für laufende, abgeschlossene und abgebrochene Downloads mit Datum; der Verlauf (bis zu 100 Einträge) liegt in `ENVARC:VortexRemoteBrowser/downloads.history`.
    - Fensterposition und -größe des Download-Managers werden dauerhaft in `ENVARC:` gesichert.
    - Saubere Umlaut- und Zeichensatz-Behandlung für Dateinamen.
 
@@ -238,6 +241,8 @@ VortexRemoteBrowser 1.2.9 renders modern websites via headless Chromium (Playwri
 ### New in version 1.2.9 (January 2027)
 
 * **Downloads start right away:** the transfer begins directly after you choose the file name. Before, the server loaded the whole file first. With the *Patchright* core this only applies to "save target as" in the context menu.
+* **Download manager with history:** running, completed and cancelled downloads have their own views. The history survives a restart. After a new connection to the server, downloads sometimes stayed at 0 %; this is fixed.
+* **Logins are kept:** Twitch and Discord logins stored on the server no longer overwrite a newer login made in the browser.
 * **Sharp text at any window size (server on Linux or Docker):** The hidden Chromium window on the server now always has exactly the size of the Amiga window. The page is drawn 1:1 instead of being scaled down by the client, also when the window is smaller than Full HD. No more blurry text, without having to resize the window.
 * **Sharper pages at Full HD:** At 1920×1080 the former 85 % JPEG quality cap for normal pages is gone.
 * **F11 fullscreen:** F11 switches to a real fullscreen without window title, title bar and screen bar. Videos play 1:1 at full resolution.
@@ -319,6 +324,7 @@ VortexRemoteBrowser 1.2.9 renders modern websites via headless Chromium (Playwri
 
 4. **Download Manager:**
    - Native Download Manager (`Amiga+D`) displaying download speed, progress percentage, ETA, and buttons to open files or folders.
+   - Separate views for running, completed and cancelled downloads with date; the history (up to 100 entries) is stored in `ENVARC:VortexRemoteBrowser/downloads.history`.
    - Window position and size are remembered across sessions in `ENVARC:`.
    - Proper character set / umlaut conversion for filenames.
 

@@ -171,8 +171,8 @@ static const StringEntry s_builtins[] = {
     { MSG_DL_HINT_CANCEL,      "Cancel and abort running download" },
     { MSG_DL_BTN_REMOVE,       "Delete Entry" },
     { MSG_DL_HINT_REMOVE,      "Remove selected entry from list" },
-    { MSG_DL_BTN_CLEANUP,      "Clean Up" },
-    { MSG_DL_HINT_CLEANUP,     "Remove all completed and canceled downloads from list" },
+    { MSG_DL_BTN_CLEANUP,      "Clear List" },
+    { MSG_DL_HINT_CLEANUP,     "Remove all entries of this view from the list (the files are kept)" },
     { MSG_DL_BTN_CLOSE,        "Close" },
     { MSG_DL_HINT_CLOSE,       "Close Download Manager window (downloads continue in background)" },
 
@@ -570,6 +570,11 @@ static const StringEntry s_builtins[] = {
     { MSG_CORE_PLAYWRIGHT,         "Playwright (compatible)" },
     { MSG_PREFS_CHK_CTRLCLICK_TAB, "Ctrl+Click opens link in new tab" },
     { MSG_ABOUT_BITRATE,           "Video Bitrate (H.264): %u kbps\n\n" },
+    { MSG_DL_TAB_ACTIVE,            "Active" },
+    { MSG_DL_TAB_COMPLETED,         "Completed" },
+    { MSG_DL_TAB_CANCELLED,         "Cancelled" },
+    { MSG_DL_COL_DATE,              "Date" },
+    { MSG_DL_COUNT,                 "%d entries" },
     { MSG_PREFS_HINT_CORE,         "Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard" },
 };
 

@@ -198,7 +198,7 @@ Weitere Schutzmaßnahmen sind automatisch aktiv:
 ## 9. Uploads und Downloads
 
 * **Upload**: Klickst du auf einer Webseite auf „Datei auswählen“, öffnet sich ein Amiga-Dateirequester. Währenddessen pausiert der Stream. Dateien über 4 GB werden abgelehnt.
-* **Download**: Downloads landen im eingestellten Download-Ordner (Standard `RAM:`). Wahlweise fragt der Client jedes Mal nach dem Ziel. Der Download-Manager (Amiga+D) zeigt Fortschritt und Fehler an. Unvollständige Downloads und Schreibfehler werden als Fehler gemeldet.
+* **Download**: Downloads landen im eingestellten Download-Ordner (Standard `RAM:`). Wahlweise fragt der Client jedes Mal nach dem Ziel. Der Download-Manager (Amiga+D) zeigt laufende, abgeschlossene und abgebrochene Downloads in getrennten Ansichten. Der Verlauf bleibt nach einem Neustart erhalten, *Liste leeren* löscht die Einträge der gewählten Ansicht, nicht die Dateien. Unvollständige Downloads und Schreibfehler werden als Fehler gemeldet.
 * **Ikonifizieren**: Ist das Fenster ikonifiziert oder verborgen, pausiert das Video, der Ton läuft weiter.
 
 ---

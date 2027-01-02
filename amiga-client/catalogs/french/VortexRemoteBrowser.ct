@@ -240,10 +240,10 @@ MSG_DL_HINT_REMOVE
 Supprimer l'élément sélectionné de la liste
 ;
 MSG_DL_BTN_CLEANUP
-Nettoyer
+Vider la liste
 ;
 MSG_DL_HINT_CLEANUP
-Supprimer tous les téléchargements terminés ou annulés
+Retirer toutes les entrées de cette vue de la liste (les fichiers sont conservés)
 ;
 MSG_DL_BTN_CLOSE
 Fermer
@@ -1415,4 +1415,19 @@ Ctrl+Clic ouvre le lien dans un nouvel onglet
 MSG_ABOUT_BITRATE
 Débit vidéo (H.264) : %u kbps\n\n
 ; Video Bitrate (H.264): %u kbps\n\n
+;
+MSG_DL_TAB_ACTIVE
+En cours
+;
+MSG_DL_TAB_COMPLETED
+Terminés
+;
+MSG_DL_TAB_CANCELLED
+Annulés
+;
+MSG_DL_COL_DATE
+Date
+;
+MSG_DL_COUNT
+%d entrées
 ;

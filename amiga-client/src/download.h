@@ -12,7 +12,9 @@ void download_handle_complete(VortexApp *app, const MsgDownloadComplete *msg);
 
 void download_cancel(VortexApp *app, uint32_t download_id);
 void download_remove_entry(VortexApp *app, int index);
-void download_clear_completed(VortexApp *app);
+void download_clear_view(VortexApp *app, DownloadView view);
+void download_abort_all(VortexApp *app);
+DownloadView download_view_of(const DownloadEntry *e);
 DownloadEntry *download_find_by_id(VortexApp *app, uint32_t id);
 
 #endif /* VORTEXREMOTEBROWSER_DOWNLOAD_H */
