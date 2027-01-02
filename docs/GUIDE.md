@@ -198,7 +198,7 @@ More protections are active automatically:
 ## 9. Uploads and downloads
 
 * **Upload**: when you click "Choose file" on a web page, an Amiga file requester opens. The stream pauses meanwhile. Files over 4 GB are rejected.
-* **Download**: downloads go to the configured download folder (default `RAM:`). Optionally the client asks for the destination every time. The download manager (Amiga+D) shows progress and errors. Incomplete downloads and write errors are reported as errors.
+* **Download**: downloads go to the configured download folder (default `RAM:`). Optionally the client asks for the destination every time. The download manager (Amiga+D) shows running, completed and cancelled downloads in separate views. The history survives a restart; *Clear List* removes the entries of the selected view, not the files. Incomplete downloads and write errors are reported as errors.
 * **Iconify**: while the window is iconified or hidden, video pauses and sound keeps playing.
 
 ---
