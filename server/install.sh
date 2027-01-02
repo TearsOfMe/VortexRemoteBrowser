@@ -50,7 +50,7 @@ install_packages() {
         like="$(. /etc/os-release; echo "${ID_LIKE:-}")"
     fi
     if command -v apt-get >/dev/null; then
-        local pkgs=(curl ca-certificates gcc libc6-dev python3 python3-venv libturbojpeg0-dev liblz4-dev
+        local pkgs=(curl ca-certificates gcc libc6-dev python3 python3-dev python3-venv libturbojpeg0-dev liblz4-dev
                     libx11-dev libxext-dev libxtst-dev xvfb pulseaudio-utils ffmpeg
                     fonts-liberation fonts-dejavu-core fonts-noto-color-emoji
                     libgl1-mesa-dri libgles2 libegl1 mesa-va-drivers mesa-vulkan-drivers)
@@ -67,7 +67,8 @@ install_packages() {
         as_root pacman -S --needed --noconfirm "${pkgs[@]}" </dev/null ||
             die "pacman could not install the packages. Update the system with 'sudo pacman -Syu' and run this again."
     elif command -v dnf >/dev/null; then
-        local pkgs=(curl gcc python3 turbojpeg-devel lz4-devel libX11-devel libXext-devel libXtst-devel
+        # python3-devel: a new Fedora Python may have no ready-made wheels yet, so pip builds them.
+        local pkgs=(curl gcc python3 python3-devel libjpeg-turbo-devel zlib-ng-compat-devel turbojpeg-devel lz4-devel libX11-devel libXext-devel libXtst-devel
                     xorg-x11-server-Xvfb pulseaudio-utils liberation-fonts dejavu-sans-fonts
                     google-noto-emoji-color-fonts mesa-dri-drivers mesa-vulkan-drivers chromium)
         rpm -q pulseaudio >/dev/null 2>&1 || pkgs+=(pipewire-pulseaudio)
@@ -176,7 +177,7 @@ setup_browser() {
     bin="$(as_root head -n 1 "$DIR/browser_bin.txt" 2>/dev/null | tr -d '\r\n' || true)"
     if [ -z "$bin" ] || ! as_root test -x "$bin"; then
         bin=""
-        for b in /usr/bin/ungoogled-chromium /usr/bin/chromium /usr/bin/google-chrome-stable /usr/bin/google-chrome; do
+        for b in /usr/bin/ungoogled-chromium /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome-stable /usr/bin/google-chrome; do
             # A snap wrapper does not work in a system service.
             if [ -x "$b" ] && ! readlink -f "$b" | grep -q snap && ! { head -c 2000 "$b" | grep -aq /snap/; }; then
                 bin="$b"
