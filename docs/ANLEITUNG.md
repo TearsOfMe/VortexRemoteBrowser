@@ -29,6 +29,22 @@ Inhalt:
 
 ### Linux (PC, Debian/Ubuntu, Arch/CachyOS, Raspberry Pi)
 
+Ein Befehl installiert den Server, richtet den Autostart ein und zeigt die Adresse für den Amiga an. Derselbe Befehl aktualisiert später auf die neueste Version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash
+```
+
+Von einem anderen Rechner aus über SSH (Linux, macOS, Windows PowerShell):
+
+```bash
+ssh -t BENUTZER@SERVER "curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash"
+```
+
+Eine bestimmte Version installierst du mit `| bash -s -- --version 1.30`, entfernen geht mit `| bash -s -- --uninstall`. Das Browser-Profil bleibt dabei erhalten.
+
+Von Hand geht es so:
+
 ```bash
 unzip VortexRemoteBrowser-1.30-Server-Linux.zip
 cd Server-Linux
