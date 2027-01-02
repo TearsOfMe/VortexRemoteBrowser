@@ -266,6 +266,102 @@ void renderer_cleanup(VortexApp *app)
 
 static BOOL ensure_comp_bitmap(VortexApp *app, uint16_t dw, uint16_t dh);
 
+/* One-time check whether the graphics driver really draws PIXF_YUV420P bitmaps
+ * with CompositeTags. Some drivers (Vividus on QEMU) accept the bitmap and
+ * report success, but draw black or smeared pixels; the page then shows
+ * stripes. The result is kept here because renderer_init() clears
+ * RendererState. 0 = not run, 1 = YUV drawn correctly, 2 = drawn wrongly,
+ * 3 = the check itself could not run (everything stays as before). */
+static int s_yuv_probe = 0;
+
+static uint32 probe_read_pixel(struct BitMap *bm, int x, int y, BOOL *ok)
+{
+    APTR base = NULL;
+    uint32 bpr = 0, v = 0;
+    APTR l = IGraphics->LockBitMapTags(bm, LBM_BaseAddress, &base, LBM_BytesPerRow, &bpr, TAG_DONE);
+    if (l && base && bpr >= (uint32)(x + 1) * 4) {
+        v = *(uint32 *)((uint8 *)base + (size_t)y * bpr + (size_t)x * 4);
+    } else {
+        *ok = FALSE;
+    }
+    if (l) IGraphics->UnlockBitMap(l);
+    return v;
+}
+
+static int probe_yuv_composite(void)
+{
+    const int W = 64, H = 64;
+    int result = 3;
+    struct BitMap *ybm = IGraphics->AllocBitMapTags(W, H, 32,
+        BMATags_PixelFormat, PIXF_YUV420P, BMATags_Displayable, TRUE, TAG_DONE);
+    struct BitMap *dbm = IGraphics->AllocBitMapTags(W, H, 32,
+        BMATags_PixelFormat, PIXF_A8R8G8B8, BMATags_Displayable, TRUE, TAG_DONE);
+    if (!ybm) {
+        result = 2; /* no YUV bitmaps at all: ensure_source_bitmaps() falls back anyway */
+        goto out;
+    }
+    if (!dbm) goto out;
+
+    struct PlanarYUVInfo in;
+    memset(&in, 0, sizeof(in));
+    APTR l = IGraphics->LockBitMapTags(ybm, LBM_PlanarYUVInfo, &in, TAG_DONE);
+    if (!l) goto out;
+    if (!in.YMemory || !in.UMemory || !in.VMemory ||
+        in.YBytesPerRow < (uint32)W || in.UBytesPerRow < (uint32)W / 2 || in.VBytesPerRow < (uint32)W / 2) {
+        IGraphics->UnlockBitMap(l);
+        result = 2;
+        goto out;
+    }
+    /* light upper half, dark lower half, neutral chroma */
+    for (int y = 0; y < H; y++) memset((uint8 *)in.YMemory + (size_t)y * in.YBytesPerRow, y < H / 2 ? 235 : 16, W);
+    for (int y = 0; y < H / 2; y++) {
+        memset((uint8 *)in.UMemory + (size_t)y * in.UBytesPerRow, 128, W / 2);
+        memset((uint8 *)in.VMemory + (size_t)y * in.VBytesPerRow, 128, W / 2);
+    }
+    IGraphics->UnlockBitMap(l);
+
+    /* destination starts pure green, so "not drawn" is told apart from "drawn" */
+    APTR base = NULL;
+    uint32 bpr = 0;
+    l = IGraphics->LockBitMapTags(dbm, LBM_BaseAddress, &base, LBM_BytesPerRow, &bpr, TAG_DONE);
+    if (!l) goto out;
+    if (!base || bpr < (uint32)W * 4) {
+        IGraphics->UnlockBitMap(l);
+        goto out;
+    }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            *(uint32 *)((uint8 *)base + (size_t)y * bpr + (size_t)x * 4) = 0xFF00FF00;
+    IGraphics->UnlockBitMap(l);
+
+    uint32 ret = IGraphics->CompositeTags(COMPOSITE_Src_Over_Dest, ybm, dbm,
+        COMPTAG_SrcWidth, W, COMPTAG_SrcHeight, H,
+        COMPTAG_ScaleX, COMP_FLOAT_TO_FIX(1.0f), COMPTAG_ScaleY, COMP_FLOAT_TO_FIX(1.0f),
+        COMPTAG_DestX, 0, COMPTAG_DestY, 0, COMPTAG_DestWidth, W, COMPTAG_DestHeight, H,
+        COMPTAG_SrcYUVStandard, COMPYUV_BT601,
+        COMPTAG_Flags, COMPFLAG_IgnoreDestAlpha,
+        TAG_DONE);
+    if (ret != COMPERR_Success) {
+        result = 2;
+        goto out;
+    }
+    BOOL ok = TRUE;
+    uint32 top = probe_read_pixel(dbm, 8, 8, &ok);
+    uint32 bot = probe_read_pixel(dbm, 8, H - 8, &ok);
+    if (!ok) goto out;
+    /* green channel: about 0xEB above, about 0x10 below when drawn correctly */
+    uint32 gt = (top >> 8) & 0xFF, gb = (bot >> 8) & 0xFF;
+    result = (gt >= 0xA0 && gb <= 0x50) ? 1 : 2;
+    DBG_LOG("[Renderer] YUV420P probe: ret=%lu top=%08lx bottom=%08lx -> %s\n",
+            (unsigned long)ret, (unsigned long)top, (unsigned long)bot,
+            result == 1 ? "hardware YUV OK" : "drawn wrongly, using RGB");
+
+out:
+    if (ybm) IGraphics->FreeBitMap(ybm);
+    if (dbm) IGraphics->FreeBitMap(dbm);
+    return result;
+}
+
 static BOOL ensure_source_bitmaps(VortexApp *app, uint16_t w, uint16_t h, uint8_t fmt)
 {
     RendererState *r = &app->renderer;
@@ -290,15 +386,36 @@ static BOOL ensure_source_bitmaps(VortexApp *app, uint16_t w, uint16_t h, uint8_
 
     /* 1. Planar YUV420p (PIXF_YUV420P, 12 bpp) via GPU CompositeTags */
     if (fmt == FMT_YUV420P && !r->yuv_hw_disabled) {
+        if (s_yuv_probe == 0) s_yuv_probe = probe_yuv_composite();
+        if (s_yuv_probe == 2) r->yuv_hw_disabled = TRUE;
+    }
+    if (fmt == FMT_YUV420P && !r->yuv_hw_disabled) {
         r->src_bm[0] = IGraphics->AllocBitMapTags(
             w, h, 32,
             BMATags_PixelFormat, PIXF_YUV420P,
             BMATags_Displayable, TRUE,
             TAG_DONE);
         if (r->src_bm[0]) {
-            r->src_bm_is_yuv   = TRUE;
-            r->src_bm_is_16bit = FALSE;
-            return TRUE;
+            /* The upload functions write w (Y) and w/2 (U, V) bytes per row:
+             * a driver reporting less would have rows overwrite each other. */
+            struct PlanarYUVInfo in;
+            memset(&in, 0, sizeof(in));
+            APTR l = IGraphics->LockBitMapTags(r->src_bm[0], LBM_PlanarYUVInfo, &in, TAG_DONE);
+            BOOL rows_ok = l && in.YMemory && in.UMemory && in.VMemory &&
+                           in.YBytesPerRow >= w && in.UBytesPerRow >= (uint32)(w / 2) &&
+                           in.VBytesPerRow >= (uint32)(w / 2);
+            if (l) IGraphics->UnlockBitMap(l);
+            if (rows_ok) {
+                r->src_bm_is_yuv   = TRUE;
+                r->src_bm_is_16bit = FALSE;
+                return TRUE;
+            }
+            DBG_LOG("[Renderer] PIXF_YUV420P rows too narrow (Y %lu, U %lu, V %lu for width %u), using RGB\n",
+                    (unsigned long)in.YBytesPerRow, (unsigned long)in.UBytesPerRow,
+                    (unsigned long)in.VBytesPerRow, (unsigned)w);
+            IGraphics->FreeBitMap(r->src_bm[0]);
+            r->src_bm[0] = NULL;
+            r->yuv_hw_disabled = TRUE;
         }
         DBG_LOG("[Renderer] RTG driver does not support PIXF_YUV420P, falling back to RGB\n");
     }
