@@ -124,7 +124,9 @@ tar -C /src_server \
     --exclude="*.so" \
     --exclude="*cookie*" \
     --exclude="*storage_state*" \
-    --exclude="*token*" \
+    --exclude="*twitch_token*" \
+    --exclude="*discord_token*" \
+    --exclude="*access_token*" \
     --exclude="imported_logins.json" \
     --exclude="*chromium_profile*" \
     --exclude="*firefox_profile*" \
