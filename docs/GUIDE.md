@@ -29,6 +29,22 @@ Contents:
 
 ### Linux (PC, Debian/Ubuntu, Arch/CachyOS, Raspberry Pi)
 
+One command installs the server, makes it start at boot and shows the address for the Amiga. The same command later updates to the newest version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash
+```
+
+From another computer over SSH (Linux, macOS, Windows PowerShell):
+
+```bash
+ssh -t USER@SERVER "curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash"
+```
+
+A specific version is installed with `| bash -s -- --version 1.30`, and `| bash -s -- --uninstall` removes it. The browser profile is kept.
+
+By hand:
+
 ```bash
 unzip VortexRemoteBrowser-1.30-Server-Linux.zip
 cd Server-Linux

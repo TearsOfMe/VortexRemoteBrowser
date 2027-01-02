@@ -179,6 +179,19 @@ Eine erscheinende Turnstile-Checkbox einfach am Amiga anklicken; das Cookie blei
 ### Build & Ausführung
 
 #### 1. Nativ auf Linux-Host (PC, CachyOS, Debian/Ubuntu, Raspberry Pi)
+Ein Befehl installiert den Server, richtet den Autostart ein und zeigt die Adresse für den Amiga an. Derselbe Befehl aktualisiert später auf die neueste Version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash
+```
+
+Von einem anderen Rechner aus über SSH (Linux, macOS, Windows PowerShell):
+
+```bash
+ssh -t BENUTZER@SERVER "curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash"
+```
+
+Oder von Hand aus dem Projektordner:
 ```bash
 cd server
 ./install_server.sh           # Automatische Einrichtung (Treiber & Dependencies)
@@ -404,6 +417,19 @@ If a Turnstile checkbox appears, just click it on the Amiga; the cookie then sta
 ### Build & Run Instructions
 
 #### 1. Native on Linux Host (PC, CachyOS, Debian/Ubuntu, Raspberry Pi)
+One command installs the server, makes it start at boot and shows the address for the Amiga. The same command later updates to the newest version:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash
+```
+
+From another computer over SSH (Linux, macOS, Windows PowerShell):
+
+```bash
+ssh -t USER@SERVER "curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash"
+```
+
+Or by hand from the project folder:
 ```bash
 cd server
 ./install_server.sh           # Run once: detects hardware & installs drivers
