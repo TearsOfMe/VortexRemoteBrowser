@@ -27,6 +27,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
 
 WBDRAWER = 2
 WBTOOL = 3
+WBPROJECT = 4
 NO_ICON_POSITION = -2147483648
 ICON_SIZE = 64
 
@@ -255,7 +256,7 @@ def _encode_os4_argb(img):
     return hdr + zdata
 
 
-def write_amiga_info(im_norm, im_sel, icon_type, output_path, tooltypes=None, stack_size=200000):
+def write_amiga_info(im_norm, im_sel, icon_type, output_path, tooltypes=None, stack_size=200000, default_tool=None):
     w, h = im_norm.size
     classic_norm = _encode_classic_2bit(im_norm)
     classic_sel = _encode_classic_2bit(im_sel)
@@ -283,7 +284,7 @@ def write_amiga_info(im_norm, im_sel, icon_type, output_path, tooltypes=None, st
         ">BBIIiiIIi",
         icon_type,
         0,
-        0,                              # do_DefaultTool
+        1 if default_tool else 0,       # do_DefaultTool
         1 if has_tt else 0,             # do_ToolTypes
         NO_ICON_POSITION,
         NO_ICON_POSITION,
@@ -304,6 +305,10 @@ def write_amiga_info(im_norm, im_sel, icon_type, output_path, tooltypes=None, st
 
     out.extend(classic_norm)
     out.extend(classic_sel)
+
+    if default_tool:
+        b_tool = default_tool.encode("latin1") + b"\x00"
+        out.extend(struct.pack(">I", len(b_tool)) + b_tool)
 
     if has_tt:
         out.extend(struct.pack(">I", (len(tooltypes) + 1) * 4))
@@ -347,6 +352,13 @@ def build_icon_set(base_png, out_dir, include_compat=False):
     write_amiga_info(av_norm, av_sel, WBTOOL, os.path.join(out_dir, "VortexRemoteBrowser-AltiVec.info"), tooltypes=default_tt)
 
 
+def build_installer_icon(base_png, out_dir):
+    im_norm, im_sel = render_circular_icon_pair(base_png, badge="Install")
+    write_amiga_info(im_norm, im_sel, WBPROJECT, os.path.join(out_dir, "Install.info"),
+                     tooltypes=["APPNAME=VortexRemoteBrowser", "MINUSER=AVERAGE", "DEFUSER=AVERAGE"],
+                     default_tool="Installer")
+
+
 if __name__ == "__main__":
     script_dir = os.path.dirname(os.path.abspath(__file__))
 
@@ -359,3 +371,6 @@ if __name__ == "__main__":
 
     print("\n=== Generating Alternative Icons (3D Titanium Glossy Orb, 64x64 circular) ===")
     build_icon_set(alt_base, alt_dir, include_compat=False)
+
+    print("\n=== Generating Installer Icon ===")
+    build_installer_icon(primary_base, os.path.join(script_dir, "installer"))

@@ -745,6 +745,8 @@ des Servers niemals ins Internet frei.
 ------------------------------------------------------------------------------
 1. INHALT DIESES ARCHIVS
 ------------------------------------------------------------------------------
+- Install                : Installer, Doppelklick kopiert alles an den gewuenschten Ort
+- Install-Server.txt     : Befehl zum Einrichten des Servers, auch per SSH
 - {APP_NAME}             : Universelles Programm fuer alle AmigaOS 4 PowerPC-Systeme
 - {APP_NAME}-G4          : Optimierte AltiVec-Version fuer PowerPC G4 (7450)
 - {APP_NAME}-X1000       : Optimierte AltiVec-Version fuer AmigaOne X1000 (PA6T/970)
@@ -860,6 +862,8 @@ the server to the internet.
 ------------------------------------------------------------------------------
 1. PACKAGE CONTENTS
 ------------------------------------------------------------------------------
+- Install                : Installer, double-click it to copy everything to its place
+- Install-Server.txt     : Command that sets up the server, also over SSH
 - {APP_NAME}             : Universal executable for all AmigaOS 4 PowerPC systems (newlib)
 - {APP_NAME}-G4          : Dedicated AltiVec SIMD build for PowerPC G4 (7450)
 - {APP_NAME}-X1000       : Dedicated AltiVec SIMD build for AmigaOne X1000 (PA6T/970)
@@ -932,6 +936,9 @@ Enjoy modern web browsing on AmigaOS 4!
 shutil.copy2("amiga-client/LICENSES.txt", os.path.join(AMIGA_DRAWER, "LICENSES.txt"))
 shutil.copy2("LICENSE", os.path.join(AMIGA_DRAWER, "LICENSE.txt"))
 
+for fname in ("Install", "Install.info", "Install-Server.txt"):
+    shutil.copy2(os.path.join("amiga-client/installer", fname), os.path.join(AMIGA_DRAWER, fname))
+
 with open(os.path.join(AMIGA_DRAWER, "README.txt"), "w", encoding="iso-8859-1") as f:
     f.write(README_CONTENT)
 
@@ -969,6 +976,7 @@ if os.path.exists(KYVOS_DOCS_INFO):
 if os.path.exists(KYVOS_README_INFO):
     shutil.copy2(KYVOS_README_INFO, os.path.join(AMIGA_DRAWER, "LIESMICH.txt.info"))
     shutil.copy2(KYVOS_README_INFO, os.path.join(AMIGA_DRAWER, "README.txt.info"))
+    shutil.copy2(KYVOS_README_INFO, os.path.join(AMIGA_DRAWER, "Install-Server.txt.info"))
 if os.path.exists(KYVOS_GUIDE_INFO):
     shutil.copy2(KYVOS_GUIDE_INFO, os.path.join(AMIGA_DRAWER, f"{APP_NAME}.guide.info"))
 

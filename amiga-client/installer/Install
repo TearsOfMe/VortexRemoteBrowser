@@ -1,0 +1,172 @@
+; VortexRemoteBrowser installation script for the AmigaOS Installer
+; $VER: Install_VortexRemoteBrowser 1.0 (2.1.2027)
+
+(set #name "VortexRemoteBrowser")
+
+; ---------------------------------------------------------------- texts
+(if (OR (= @language "german") (= @language "deutsch"))
+  (
+    (set #msg-welcome (cat "Willkommen zur Installation von VortexRemoteBrowser.\n\n"
+      "Dieses Archiv enthält das Programm für den Amiga. Die Webseiten berechnet "
+      "ein Server auf einem zweiten Rechner in Ihrem Heimnetz. Wie Sie ihn "
+      "einrichten, steht in der Datei Install-Server.txt."))
+    (set #msg-dir "Wo soll VortexRemoteBrowser installiert werden?")
+    (set #msg-dir-help (cat "Im gewählten Verzeichnis wird eine Schublade VortexRemoteBrowser angelegt. "
+      "Wählen Sie für eine Aktualisierung dasselbe Verzeichnis wie beim ersten Mal. "
+      "Einstellungen, Lesezeichen und Piktogramme bleiben dabei erhalten."))
+    (set #msg-same (cat "Das Archiv wurde bereits an dieser Stelle entpackt, es gibt nichts zu kopieren.\n\n"
+      "Starten Sie VortexRemoteBrowser direkt oder wählen Sie ein anderes Verzeichnis."))
+    (set #msg-cpu "Welcher Rechner ist das?")
+    (set #msg-cpu-help "Im Zweifel nehmen Sie die erste Auswahl, sie läuft auf allen AmigaOS-4-Rechnern.")
+    (set #cpu-all "Alle AmigaOS-4-Rechner")
+    (set #cpu-g4 "PowerPC G4 mit AltiVec")
+    (set #cpu-x1000 "AmigaOne X1000")
+    (set #msg-copy "Programm wird kopiert...")
+    (set #msg-data "Kataloge und Anleitung werden kopiert...")
+    (set #msg-done (cat "VortexRemoteBrowser wurde installiert.\n\n"
+      "Beim ersten Start fragt das Programm nach der Adresse des Servers.\n\n"
+      "Noch kein Server? Die Datei Install-Server.txt enthält den Befehl, mit dem Sie "
+      "ihn auf einem Linux-Rechner oder Raspberry Pi installieren, auch per SSH."))
+  )
+  (
+    (set #msg-welcome (cat "Welcome to the installation of VortexRemoteBrowser.\n\n"
+      "This archive contains the program for the Amiga. The web pages are rendered "
+      "by a server on a second computer in your home network. The file "
+      "Install-Server.txt explains how to set it up."))
+    (set #msg-dir "Where should VortexRemoteBrowser be installed?")
+    (set #msg-dir-help (cat "A drawer named VortexRemoteBrowser is created in the selected directory. "
+      "For an update select the same directory as the first time. "
+      "Settings, bookmarks and icons are kept."))
+    (set #msg-same (cat "The archive was already unpacked in this place, there is nothing to copy.\n\n"
+      "Start VortexRemoteBrowser right away or select another directory."))
+    (set #msg-cpu "Which machine is this?")
+    (set #msg-cpu-help "If in doubt, take the first choice. It runs on all AmigaOS 4 machines.")
+    (set #cpu-all "All AmigaOS 4 machines")
+    (set #cpu-g4 "PowerPC G4 with AltiVec")
+    (set #cpu-x1000 "AmigaOne X1000")
+    (set #msg-copy "Copying the program...")
+    (set #msg-data "Copying catalogs and manual...")
+    (set #msg-done (cat "VortexRemoteBrowser was installed.\n\n"
+      "On the first start the program asks for the address of the server.\n\n"
+      "No server yet? The file Install-Server.txt contains the command that installs "
+      "it on a Linux computer or Raspberry Pi, also over SSH."))
+  )
+)
+
+; ---------------------------------------------------------------- helpers
+
+; Copies an icon only if there is none yet, so the user's own icon,
+; its position and its tooltypes survive an update.
+(procedure P_ICON #icon-from #icon-dir #icon-to
+  (if (AND (exists #icon-from (noreq)) (NOT (exists (tackon #icon-dir #icon-to) (noreq))))
+    (copyfiles
+      (source #icon-from)
+      (dest #icon-dir)
+      (newname #icon-to)
+    )
+  )
+)
+
+(procedure P_FILE #file
+  (if (exists #file (noreq))
+    (
+      (copyfiles (source #file) (dest #target))
+      (P_ICON (cat #file ".info") #target (cat #file ".info"))
+    )
+  )
+)
+
+(procedure P_DRAWER #drawer
+  (if (exists #drawer (noreq))
+    (
+      (if (NOT (exists (tackon #target #drawer) (noreq)))
+        (makedir (tackon #target #drawer))
+      )
+      (copyfiles (source #drawer) (dest (tackon #target #drawer)) (all))
+      (P_ICON (cat #drawer ".info") #target (cat #drawer ".info"))
+    )
+  )
+)
+
+; ---------------------------------------------------------------- questions
+(complete 0)
+(message #msg-welcome)
+
+(set #default-dir @default-dest)
+(if (exists "Work:" (noreq))
+  (set #default-dir "Work:")
+)
+
+(set #parent
+  (askdir
+    (prompt #msg-dir)
+    (help #msg-dir-help)
+    (default #default-dir)
+    (newpath)
+  )
+)
+
+; The user may also have selected the existing VortexRemoteBrowser drawer itself
+(if (= (fileonly #parent) #name)
+  (set #target #parent)
+  (set #target (tackon #parent #name))
+)
+
+(if (= (expandpath #target) (expandpath (pathonly @icon)))
+  (
+    (message #msg-same)
+    (exit (quiet))
+  )
+)
+
+(set #variant-default 0)
+(if (exists (tackon #target "VortexRemoteBrowser-G4") (noreq))
+  (set #variant-default 1)
+)
+(if (exists (tackon #target "VortexRemoteBrowser-X1000") (noreq))
+  (set #variant-default 2)
+)
+
+(set #variant
+  (askchoice
+    (prompt #msg-cpu)
+    (help #msg-cpu-help)
+    (choices #cpu-all #cpu-g4 #cpu-x1000)
+    (default #variant-default)
+  )
+)
+(set #program (select #variant "VortexRemoteBrowser" "VortexRemoteBrowser-G4" "VortexRemoteBrowser-X1000"))
+
+; ---------------------------------------------------------------- copying
+(complete 10)
+(if (NOT (exists #target (noreq)))
+  (
+    (makedir #target)
+    (if (NOT (= #target #parent))
+      (P_ICON "/VortexRemoteBrowser.info" #parent "VortexRemoteBrowser.info")
+    )
+  )
+)
+
+(working #msg-copy)
+(P_FILE #program)
+
+(complete 50)
+(working #msg-data)
+(P_DRAWER "catalogs")
+(P_DRAWER "icons")
+(P_DRAWER "Alternative-Icons")
+(complete 80)
+(foreach "" "VortexRemoteBrowser#?.guide"
+  (P_FILE @each-name)
+)
+(P_FILE "LIESMICH.txt")
+(P_FILE "README.txt")
+(P_FILE "Install-Server.txt")
+(P_FILE "LICENSE.txt")
+(P_FILE "LICENSES.txt")
+
+(complete 100)
+(set @default-dest #target)
+(message #msg-done)
+(exit)

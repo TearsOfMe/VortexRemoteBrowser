@@ -1,0 +1,40 @@
+VortexRemoteBrowser - Server
+============================
+
+DEUTSCH
+-------
+VortexRemoteBrowser braucht einen zweiten Rechner im Heimnetz, auf dem der
+Server läuft. Auf einem 64-Bit-Linux-Rechner oder Raspberry Pi installiert ihn
+ein einziger Befehl:
+
+curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash
+
+Vom Amiga aus geht das per SSH, zum Beispiel mit SSHTerm:
+1. Mit SSHTerm am Linux-Rechner oder Raspberry Pi anmelden.
+2. Die Befehlszeile oben markieren, kopieren, dort einfügen und Return drücken.
+3. Am Ende steht die Adresse, die Sie in VortexRemoteBrowser eintragen.
+
+Der Server startet danach bei jedem Einschalten von selbst. Derselbe Befehl
+aktualisiert ihn später auf die neueste Version.
+
+Windows, macOS, Docker und fertige Images für Raspberry Pi 3, 4 und 5:
+https://github.com/TearsOfMe/VortexRemoteBrowser
+
+
+ENGLISH
+-------
+VortexRemoteBrowser needs a second computer in your home network that runs the
+server. On a 64-bit Linux computer or Raspberry Pi a single command installs it:
+
+curl -fsSL https://raw.githubusercontent.com/TearsOfMe/VortexRemoteBrowser/main/server/install.sh | bash
+
+From the Amiga this works over SSH, for example with SSHTerm:
+1. Log in to the Linux computer or Raspberry Pi with SSHTerm.
+2. Mark and copy the command line above, paste it there and press Return.
+3. At the end you see the address to enter in VortexRemoteBrowser.
+
+After that the server starts by itself at every boot. The same command later
+updates it to the newest version.
+
+Windows, macOS, Docker and ready images for Raspberry Pi 3, 4 and 5:
+https://github.com/TearsOfMe/VortexRemoteBrowser
