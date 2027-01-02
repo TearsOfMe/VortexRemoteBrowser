@@ -30,6 +30,20 @@ RASPIOS_URL="${RASPIOS_URL:-https://downloads.raspberrypi.com/raspios_lite_arm64
 UNGOOGLED_URL="${UNGOOGLED_URL:-https://github.com/ungoogled-software/ungoogled-chromium-portablelinux/releases/download/156.0.8078.79-1/ungoogled-chromium-156.0.8078.79-1-arm64_linux.tar.xz}"
 DOCKER_VOL="${DOCKER_VOL:-vortex_rpi_build}"
 
+# Only files from the last commit go into the image. The working folder of a running server
+# also holds logins, tokens and browser profiles, which must never end up in a public image.
+SRC_TMP=""
+if git -C "$REPO_ROOT" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+    SRC_TMP="$(mktemp -d "$OUT_DIR/.rpi_src.XXXXXX")"
+    trap 'rm -rf "$SRC_TMP"' EXIT
+    git -C "$REPO_ROOT" archive HEAD server LICENSE | tar -x -C "$SRC_TMP"
+    cp "$SRC_TMP/LICENSE" "$SRC_TMP/server/LICENSE"
+    SRC_DIR="$SRC_TMP/server"
+    echo "[+] Server sources: commit $(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+else
+    SRC_DIR="$SCRIPT_DIR"
+fi
+
 docker volume create "$DOCKER_VOL" >/dev/null
 
 # Step 1: Build shared configured ARM64 base image (unless already cached in volume)
@@ -37,7 +51,7 @@ if [ "${REBUILD_BASE:-0}" = "1" ] || ! docker run --rm -v "$DOCKER_VOL:/work" de
     echo "[+] Building shared ARM64 VortexRemoteBrowser base image..."
     docker run -i --rm --privileged --platform linux/arm64 \
         -v "$DOCKER_VOL:/work" \
-        -v "$SCRIPT_DIR:/src_server:ro" \
+        -v "$SRC_DIR:/src_server:ro" \
         -e RASPIOS_URL="$RASPIOS_URL" \
         -e UNGOOGLED_URL="$UNGOOGLED_URL" \
         debian:trixie-slim bash -s << 'BASE_EOF'
@@ -110,7 +124,8 @@ tar -C /src_server \
     --exclude="*.so" \
     --exclude="*cookie*" \
     --exclude="*storage_state*" \
-    --exclude="*twitch_token*" \
+    --exclude="*token*" \
+    --exclude="imported_logins.json" \
     --exclude="*chromium_profile*" \
     --exclude="*firefox_profile*" \
     --exclude="browser_bin.txt" \
@@ -247,7 +262,7 @@ for T in "${TARGETS[@]}"; do
 
     docker run -i --rm --privileged --platform linux/arm64 \
         -v "$DOCKER_VOL:/work" \
-        -v "$SCRIPT_DIR:/src_server:ro" \
+        -v "$SRC_DIR:/src_server:ro" \
         -v "$OUT_DIR:/out" \
         -e TARGET="$T" -e CPU_FLAG="$CPU_FLAG" \
         -e DEF_W="$DEF_W" -e DEF_H="$DEF_H" -e DEF_FPS="$DEF_FPS" -e DEF_BR="$DEF_BR" \
@@ -279,7 +294,7 @@ mount --bind /dev /mnt/rpi/dev
 mount --bind /dev/pts /mnt/rpi/dev/pts
 
 # Sync latest server sources into cached rootfs (preserving browser_bin.txt and .venv)
-for fname in server.py startpage.html fast_pixconv.c run_server.sh install_server.sh README.md darkreader.js requirements.txt; do
+for fname in server.py startpage.html fast_pixconv.c run_server.sh install_server.sh README.md LICENSE darkreader.js requirements.txt; do
     if [ -f "/src_server/${fname}" ]; then
         cp -f "/src_server/${fname}" "/mnt/rpi/home/pi/vortexremotebrowser/server/${fname}"
     fi
