@@ -1,0 +1,23 @@
+Libraries included in the VortexRemoteBrowser Amiga client
+==========================================================
+
+FFmpeg (libavcodec, libavutil), git revision 30e346c
+  License: GNU Lesser General Public License, version 2.1 or later
+  License text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+  Source: https://git.ffmpeg.org/ffmpeg.git
+  Built with the H.264 decoder and VA-API only, without GPL or nonfree parts.
+  The libraries are linked statically. The source code of the client, its
+  Makefile and the library files are public, so you can change FFmpeg and link
+  the program again:
+  https://github.com/TearsOfMe/VortexRemoteBrowser
+
+LZ4 library
+  Copyright (c) Yann Collet
+  License: BSD 2-Clause, https://github.com/lz4/lz4/blob/dev/lib/LICENSE
+
+libjpeg
+  This software is based in part on the work of the Independent JPEG Group.
+  Copyright (C) Thomas G. Lane, Guido Vollbeding
+
+libva (interface for va.library)
+  License: MIT, https://github.com/intel/libva/blob/master/COPYING

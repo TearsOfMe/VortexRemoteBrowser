@@ -11,7 +11,7 @@ import zipfile
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DIST_DIR = os.path.join(SCRIPT_DIR, "dist")
 
-VER_STR = "1.2.8"
+VER_STR = "1.2.9"
 APP_NAME = "VortexRemoteBrowser"
 RELEASE_DATE = "22.12.2026"
 
@@ -35,15 +35,15 @@ os.makedirs(SERVER_WINDOWS_DRAWER, exist_ok=True)
 GUIDE_CONTENT = """@database "VortexRemoteBrowser.guide"
 @author "TearsOfMe"
 @(c) "2026 VortexRemoteBrowser Project"
-@$VER: VortexRemoteBrowser.guide 1.2.8 (22.12.2026)
+@$VER: VortexRemoteBrowser.guide 1.2.9 (02.01.2027)
 
-@node "Main" "VortexRemoteBrowser 1.2.8 - Benutzerhandbuch"
+@node "Main" "VortexRemoteBrowser 1.2.9 - Benutzerhandbuch"
 @{b}========================================================================@{ub}
-           @{b}VORTEXREMOTEBROWSER 1.2.8 FUER AMIGAOS 4.1@{ub}
+           @{b}VORTEXREMOTEBROWSER 1.2.9 FUER AMIGAOS 4.1@{ub}
       Moderner Web-Browser mit Remote-Rendering & Streaming
 @{b}========================================================================@{ub}
 
-Willkommen zu @{b}VortexRemoteBrowser 1.2.8@{ub}!
+Willkommen zu @{b}VortexRemoteBrowser 1.2.9@{ub}!
 
 VortexRemoteBrowser ermoeglicht modernes Surfen im World Wide Web auf Ihrem AmigaOS 4.1
 System mit voller Unterstuetzung fuer moderne Web-Standards (HTML5, CSS3,
@@ -139,7 +139,7 @@ authentischen Look & Feel von AmigaOS 4!
 @{b}Installation & Schnellstart@{ub}
 
 @{b}Schritt 1: Server starten (Linux PC oder Raspberry Pi)@{ub}
-1. Entpacken Sie das Server-Archiv @{b}VortexRemoteBrowser-1.2.8-Server-Linux.zip@{ub}
+1. Entpacken Sie das Server-Archiv @{b}VortexRemoteBrowser-1.2.9-Server-Linux.zip@{ub}
    (bzw. kopieren Sie den Ordner @{b}Server-Linux/@{ub}) auf Ihren Server.
 2. Oeffnen Sie ein Terminal im Server-Verzeichnis.
 3. Starten Sie das universelle Installationsskript:
@@ -153,7 +153,7 @@ authentischen Look & Feel von AmigaOS 4!
    @{b}./run_server.sh@{ub}
 
 @{b}Schritt 2: VortexRemoteBrowser auf dem AmigaOS 4 starten@{ub}
-1. Entpacken Sie das Archiv @{b}VortexRemoteBrowser-1.2.8-AmigaOS4.lha@{ub} an Ihren
+1. Entpacken Sie das Archiv @{b}VortexRemoteBrowser-1.2.9-AmigaOS4.lha@{ub} an Ihren
    gewuenschten Ort (z. B. @{b}Work:Internet/VortexRemoteBrowser@{ub}).
 2. Starten Sie @{b}VortexRemoteBrowser@{ub} per Doppelklick auf das Programm-Icon.
 3. Beim ersten Start fragt VortexRemoteBrowser Sie direkt nach der IP-Adresse Ihres Servers
@@ -249,9 +249,10 @@ Der Download-Manager von VortexRemoteBrowser bietet eine uebersichtliche Verwalt
 VortexRemoteBrowser enthaelt einen sicheren, integrierten Passwort-Manager:
 
 - @{b}Lokale, starke Verschluesselung:@{ub}
-  Alle Anmeldedaten werden verschluesselt mit @{b}Blowfish-CBC@{ub} und einem ueber
-  @{b}SHA-256@{ub} abgeleiteten Master-Key in @{b}PROGDIR:passwords.dat@{ub} gespeichert.
-  Es werden keinerlei Passwoerter im Klartext abgelegt!
+  Alle Anmeldedaten werden verschluesselt mit @{b}ChaCha20@{ub} und HMAC-SHA256 in
+  @{b}ENVARC:VortexRemoteBrowser/passwords.enc@{ub} gespeichert.
+  Wichtig: Setzen Sie ein eigenes Master-Passwort. Ohne dieses wird nur ein im
+  Programm eingebauter Schluessel benutzt, das ist kein echter Schutz.
 - @{b}Passwort-Tresor oeffnen:@{ub}
   Druecken Sie @{b}Amiga+K@{ub} oder waehlen Sie im Menue @{b}Projekt -> Passwort-Manager...@{ub}.
 - @{b}Benutzerdaten kopieren:@{ub}
@@ -376,7 +377,7 @@ und klicken Sie auf @{b}Speichern@{ub}!
   * @{i}LZ4@{ui}      : Reines 2D Dirty-Rect Streaming (fuer schwaechere Grafikkarten ohne VA-API).
 
 - @{b}BITRATE=<Zahl in kbps>@{ub}
-  Setzt die H.264 Video-Bitrate (1000 bis 10000 kbps, Standard: @{i}BITRATE=8000@{ui}).
+  Setzt die H.264 Video-Bitrate (1000 bis 20000 kbps, Standard: @{i}BITRATE=8000@{ui}).
 
 - @{b}FPS=<Zahl>@{ub}
   Ziel-Bildwiederholrate (15, 25, 30, 50, 60 FPS, Standard: @{i}FPS=25@{ui}).
@@ -440,10 +441,12 @@ dank bi-linearer Filterung gestochen scharf und fluessig bleibt!
 
 @{b}Ansicht:@{ub}
   @{b}Amiga+U@{ub}       Dunkles Theme (Dark Mode) an/aus
-  @{b}F11@{ub}           Vollbild / Workbench-Fenster umschalten
-  @{b}Amiga++@{ub}       Schrift vergroessern
-  @{b}Amiga+-@{ub}       Schrift verkleinern
-  @{b}Amiga+0@{ub}       Standardschriftgroesse zuruecksetzen
+  @{b}F11@{ub}           Vollbild ohne Leisten ein/aus
+  @{b}C@{ub}             Twitch-Vollbild: Chat offen halten / automatisch
+                 (sonst oeffnet er mit der Maus in der Ecke unten rechts)
+  @{b}Amiga++@{ub}       Seite vergroessern (Zoom)
+  @{b}Amiga+-@{ub}       Seite verkleinern (Zoom)
+  @{b}Amiga+0@{ub}       Zoom auf 100% zuruecksetzen
 
 @{b}Bearbeiten:@{ub}
   @{b}Amiga+C@{ub}       Markierten Text in Zwischenablage kopieren
@@ -470,7 +473,7 @@ automatisch erkennt und konfiguriert:
   und kompiliert die SIMD-Routinen passgenau fuer Ihre Prozessor-Architektur.
 
 @{b}Automatische Installation mit install_server.sh:@{ub}
-1. Entpacken Sie das Server-Archiv @{b}VortexRemoteBrowser-1.2.8-Server-Linux.zip@{ub}.
+1. Entpacken Sie das Server-Archiv @{b}VortexRemoteBrowser-1.2.9-Server-Linux.zip@{ub}.
 2. Oeffnen Sie ein Terminal im Verzeichnis @{b}Server-Linux/@{ub}.
 3. Fuehren Sie das universelle Installationsskript aus:
    @{b}./install_server.sh@{ub}
@@ -526,7 +529,7 @@ Deaktivieren Sie Rustwright beim Server-Start (Fallback auf Standard-Playwright)
 @node "EnglishDoc" "English Documentation Summary"
 @{b}English Documentation Summary@{ub}
 
-@{b}VortexRemoteBrowser 1.2.8@{ub} is a remote web rendering browser client for AmigaOS 4.1.
+@{b}VortexRemoteBrowser 1.2.9@{ub} is a remote web rendering browser client for AmigaOS 4.1.
 It renders modern web pages (HTML5, CSS3, ES2024 JavaScript, WebGL, YouTube, etc.)
 on a companion Linux PC, AMD Ryzen, Intel Core/Atom or Raspberry Pi 4/5 server, streaming ultra-smooth visuals
 and 16-bit 48kHz audio directly to AmigaOS with native Reaction GUI controls.
@@ -543,14 +546,14 @@ and 16-bit 48kHz audio directly to AmigaOS with native Reaction GUI controls.
 
 @{b}Quick Start:@{ub}
 1. On your Linux PC or Raspberry Pi:
-   Extract @{b}VortexRemoteBrowser-1.2.8-Server-Linux.zip@{ub}, enter the @{b}Server-Linux/@{ub} directory and run:
+   Extract @{b}VortexRemoteBrowser-1.2.9-Server-Linux.zip@{ub}, enter the @{b}Server-Linux/@{ub} directory and run:
    @{b}./install_server.sh@{ub}
    (Automatically detects your CPU/GPU hardware, drivers and SIMD instruction set).
    Then start the server with:
    @{b}./run_server.sh@{ub}
    Note the IP address displayed.
 2. On your Amiga:
-   Extract @{b}VortexRemoteBrowser-1.2.8-AmigaOS4.lha@{ub} and double-click @{b}VortexRemoteBrowser@{ub}.
+   Extract @{b}VortexRemoteBrowser-1.2.9-AmigaOS4.lha@{ub} and double-click @{b}VortexRemoteBrowser@{ub}.
    Enter your server IP address (Port: 7788) and connect!
 
 @{b}Key Features:@{ub}
@@ -571,17 +574,17 @@ with open(os.path.join(AMIGA_DRAWER, f"{APP_NAME}.guide"), "w", encoding="iso-88
 GUIDE_EN_CONTENT = """@database "VortexRemoteBrowser_EN.guide"
 @author "TearsOfMe"
 @(c) "(C) 2026 TearsOfMe"
-@$VER: VortexRemoteBrowser_EN.guide 1.2.8 (22.12.2026)
+@$VER: VortexRemoteBrowser_EN.guide 1.2.9 (02.01.2027)
 
-@node MAIN "VortexRemoteBrowser 1.2.8 - Official AmigaOS 4.1 User Manual"
+@node MAIN "VortexRemoteBrowser 1.2.9 - Official AmigaOS 4.1 User Manual"
 @next INTRO
 
 @{b}==============================================================================
-                      VORTEXREMOTEBROWSER 1.2.8 FOR AMIGAOS 4.1
+                      VORTEXREMOTEBROWSER 1.2.9 FOR AMIGAOS 4.1
                  High-Performance Remote Web Browser (PPC)
 ==============================================================================@{ub}
 
-Welcome to @{b}VortexRemoteBrowser 1.2.8@{ub}!
+Welcome to @{b}VortexRemoteBrowser 1.2.9@{ub}!
 VortexRemoteBrowser brings the modern web (HTML5, CSS3, ES2024 JavaScript, YouTube,
 Twitch, WebGL) smoothly to AmigaOS 4.1 by offloading browser rendering to a
 Linux, macOS, Docker, or Raspberry Pi companion server and streaming pixels
@@ -602,7 +605,7 @@ using planar YUV420p + 2D Dirty-Rect + LZ4 (or H.264 via va.library) plus
 @next REQS
 
 @{b}1. AmigaOS 4 (Client)@{ub}
-- Extract vortexremotebrowser.lha or VortexRemoteBrowser-1.2.8-AmigaOS4.lha using UnArc
+- Extract vortexremotebrowser.lha or VortexRemoteBrowser-1.2.9-AmigaOS4.lha using UnArc
   into any drawer (e.g. Work:Internet/VortexRemoteBrowser/).
 - No external .so libraries needed (libavcodec, liblz4, libjpeg are compiled
   statically into the binary).
@@ -674,8 +677,12 @@ Configuration files are stored in ENVARC:VortexRemoteBrowser/vortexremotebrowser
   Amiga+B / +N   Back / Forward
   Amiga+E        Settings (Server, Quick Dial, Bookmarks, Display)
   Amiga+D        Download Manager
-  Amiga+K        Password Manager (Blowfish-CBC + SHA-256)
+  Amiga+K        Password Manager (ChaCha20 + HMAC-SHA256)
   Amiga+U        Toggle Dark Mode (DarkReader + Dark ReAction GUI)
+  Amiga+ + - 0   Zoom page in / out / reset
+  F11            Fullscreen without bars, press again to return
+  C              Twitch fullscreen: keep chat open / automatic
+                 (else it opens with the mouse in the lower right corner)
   Right Click    Native AmigaOS 4 context menu (save link/image via ASL)
 
 @endnode
@@ -719,7 +726,7 @@ if os.path.exists(en_guide_info):
 # German Quickstart Readme: LIESMICH.txt
 # -------------------------------------------------------------
 LIESMICH_CONTENT = f"""==============================================================================
-                    {APP_NAME.upper()} 1.2.8 FUER AMIGAOS 4.1
+                    {APP_NAME.upper()} 1.2.9 FUER AMIGAOS 4.1
                  Schnellstartanleitung & Kurzanleitung
 ==============================================================================
 
@@ -728,6 +735,13 @@ leistungsfaehiges Remote-Rendering-Backend (auf Linux-PC oder Raspberry Pi 4/5)
 die gesamte moderne Webwelt (HTML5, CSS3, JavaScript ES2024, YouTube, Twitch,
 WebGL, etc.) fluessig und ressourcenschonend auf den Amiga bringt.
 
+WICHTIG: Sie brauchen einen zweiten Rechner (Linux, Windows, macOS, Docker oder
+Raspberry Pi) im Heimnetz, auf dem der Server laeuft. Den Server gibt es
+kostenlos hier:
+  https://github.com/TearsOfMe/VortexRemoteBrowser/releases
+Server und Amiga-Programm sollten dieselbe Version haben. Geben Sie die Ports
+des Servers niemals ins Internet frei.
+
 ------------------------------------------------------------------------------
 1. INHALT DIESES ARCHIVS
 ------------------------------------------------------------------------------
@@ -735,6 +749,7 @@ WebGL, etc.) fluessig und ressourcenschonend auf den Amiga bringt.
 - {APP_NAME}-G4          : Optimierte AltiVec-Version fuer PowerPC G4 (7450)
 - {APP_NAME}-X1000       : Optimierte AltiVec-Version fuer AmigaOne X1000 (PA6T/970)
 - {APP_NAME}.guide       : Ausfuehrliches AmigaGuide-Handbuch mit allen Details
+- LICENSES.txt          : Lizenzen der enthaltenen Bibliotheken
 - LIESMICH.txt          : Diese Schnellstartanleitung (Deutsch)
 - README.txt            : Schnellstartanleitung (Englisch)
 - icons/                : Symbole fuer die Schnellwahl-Leiste
@@ -745,7 +760,7 @@ WebGL, etc.) fluessig und ressourcenschonend auf den Amiga bringt.
 ------------------------------------------------------------------------------
 
 SCHRITT 1: Server starten (auf Linux-PC oder Raspberry Pi 4/5)
-1. Entpacken Sie das Server-Archiv (VortexRemoteBrowser-1.2.8-Server-Linux.zip) auf Ihrem Rechner.
+1. Entpacken Sie das Server-Archiv (VortexRemoteBrowser-1.2.9-Server-Linux.zip) auf Ihrem Rechner.
 2. Oeffnen Sie ein Terminal im Server-Ordner ("Server-Linux/") und starten Sie die Installation:
       ./install_server.sh
    (Erkennt automatisch Intel-, AMD- und Raspberry Pi-Hardware sowie Grafiktreiber und SIMD)
@@ -777,6 +792,10 @@ SCHRITT 2: {APP_NAME} auf dem Amiga starten
   - Oeffnen mit: Amiga+D (oder Menue "Projekt -> Download-Manager...").
   - Live-Geschwindigkeit, Fortschritt in Prozent, Datei oeffnen, Ordner oeffnen.
 
+* Vollbild und Zoom:
+  - Vollbild ohne Leisten ein/aus: F11
+  - Seite vergroessern, verkleinern, zuruecksetzen: Amiga mit +, - oder 0
+
 * Dark Mode (Dunkles Theme):
   - Umschalten mit: Amiga+U.
   - Dunkle Webseiten via DarkReader und dunkle Amiga Reaction-Oberflaeche!
@@ -784,7 +803,7 @@ SCHRITT 2: {APP_NAME} auf dem Amiga starten
 * Passwort-Manager:
   - Passwort-Manager oeffnen: Amiga+K
   - Passwoerter verschluesselt speichern und per Klick ins Clipboard kopieren
-  - Sichere Blowfish-Verschluesselung in PROGDIR:passwords.dat!
+  - Verschluesselt mit ChaCha20. Bitte ein eigenes Master-Passwort setzen!
 
 * TIPP ZUR CPU-ENTLASTUNG (fuer SAM440, SAM460, G4):
   - Menue "Ansicht -> Stream: 720p HD" oder "Stream: 540p qHD" waehlen.
@@ -802,7 +821,7 @@ Klicken Sie dazu das Icon an und waehlen Sie Workbench-Menue "Icons -> Informati
 - PORT=7788            : Server-Port (Standard: 7788)
 - URL=https://...      : Startseite beim Starten per Doppelklick
 - STREAMMODE=AUTO      : Streaming-Modus (AUTO, H264 oder LZ4)
-- BITRATE=8000         : H.264 Video-Bitrate in kbps (1000 bis 10000)
+- BITRATE=8000         : H.264 Video-Bitrate in kbps (1000 bis 20000)
 - FPS=25               : Bildwiederholrate (15, 25, 30, 50, 60 FPS)
 - DARKMODE=0           : Dark-Mode beim Start erzwingen (1=Ein, 0=Aus)
 - DOWNLOADDIR=RAM:     : Standard-Download-Verzeichnis (z. B. Work:Downloads)
@@ -822,7 +841,7 @@ with open(os.path.join(AMIGA_DRAWER, "LIESMICH.txt"), "w", encoding="iso-8859-1"
 # English Quickstart Readme: README.txt
 # -------------------------------------------------------------
 README_CONTENT = f"""==============================================================================
-                    {APP_NAME.upper()} 1.2.8 FOR AMIGAOS 4.1
+                    {APP_NAME.upper()} 1.2.9 FOR AMIGAOS 4.1
                  Quick Start Guide & Feature Overview
 ==============================================================================
 
@@ -831,6 +850,12 @@ headless Chromium rendering backend running on your local network (Linux PC
 or Raspberry Pi 4/5). Enjoy full HTML5, CSS3, ES2024 JavaScript, WebGL,
 YouTube, and Twitch with low Amiga CPU usage and native Reaction GUI.
 
+IMPORTANT: you need a second computer (Linux, Windows, macOS, Docker or
+Raspberry Pi) in your home network that runs the server. It is a free download:
+  https://github.com/TearsOfMe/VortexRemoteBrowser/releases
+Use the same version for server and Amiga program. Never forward the ports of
+the server to the internet.
+
 ------------------------------------------------------------------------------
 1. PACKAGE CONTENTS
 ------------------------------------------------------------------------------
@@ -838,6 +863,7 @@ YouTube, and Twitch with low Amiga CPU usage and native Reaction GUI.
 - {APP_NAME}-G4          : Dedicated AltiVec SIMD build for PowerPC G4 (7450)
 - {APP_NAME}-X1000       : Dedicated AltiVec SIMD build for AmigaOne X1000 (PA6T/970)
 - {APP_NAME}.guide       : Comprehensive AmigaGuide manual
+- LICENSES.txt          : Licenses of the included libraries
 - LIESMICH.txt          : German quickstart guide
 - README.txt            : English quickstart guide
 - icons/                : Toolbar and bookmark icon collection
@@ -848,7 +874,7 @@ YouTube, and Twitch with low Amiga CPU usage and native Reaction GUI.
 ------------------------------------------------------------------------------
 
 STEP 1: Start Server (Linux PC, AMD, Intel or Raspberry Pi 4/5)
-1. Extract "VortexRemoteBrowser-1.2.8-Server-Linux.zip" on your companion Linux machine.
+1. Extract "VortexRemoteBrowser-1.2.9-Server-Linux.zip" on your companion Linux machine.
 2. Open a terminal in "Server-Linux/" and run:
       ./install_server.sh
    (Automatically detects your CPU/GPU hardware, drivers and SIMD)
@@ -874,6 +900,8 @@ STEP 2: Start {APP_NAME} on AmigaOS 4
   Amiga+K   : Open Password Vault
   Amiga+U   : Toggle Dark Mode (Light/Dark Theme)
   Amiga+E   : Open Preferences
+  Amiga + - 0 : Zoom page in / out / reset
+  F11       : Fullscreen without bars, press again to return
   Amiga+Q   : Quit {APP_NAME}
 
 ------------------------------------------------------------------------------
@@ -886,7 +914,7 @@ Select the icon on Workbench and choose "Icons -> Information..." (or press RA+I
 - PORT=7788            : Server TCP port (default: 7788)
 - URL=https://...      : Startup URL when launched from Workbench
 - STREAMMODE=AUTO      : Streaming system (AUTO, H264, or LZ4)
-- BITRATE=8000         : H.264 video stream bitrate in kbps (1000 to 10000)
+- BITRATE=8000         : H.264 video stream bitrate in kbps (1000 to 20000)
 - FPS=25               : Frame rate target (15, 25, 30, 50, 60 FPS)
 - DARKMODE=0           : Enforce dark mode on startup (1=On, 0=Off)
 - DOWNLOADDIR=RAM:     : Default download folder (e.g. Work:Downloads)
@@ -899,7 +927,9 @@ Enjoy modern web browsing on AmigaOS 4!
 ==============================================================================
 """
 
-with open(os.path.join(AMIGA_DRAWER, "README.txt"), "w", encoding="utf-8") as f:
+shutil.copy2("amiga-client/LICENSES.txt", os.path.join(AMIGA_DRAWER, "LICENSES.txt"))
+
+with open(os.path.join(AMIGA_DRAWER, "README.txt"), "w", encoding="iso-8859-1") as f:
     f.write(README_CONTENT)
 
 # -------------------------------------------------------------
@@ -1265,10 +1295,10 @@ assert_tree_clean(SERVER_WINDOWS_DRAWER, "Server-Windows drawer")
 # Overall German and English Readmes for Complete Archive
 # -------------------------------------------------------------
 OVERALL_DE_TXT = f"""==============================================================================
-            {APP_NAME.upper()} 1.2.8 - GESAMTPAKET FUER AMIGAOS 4 & SERVER
+            {APP_NAME.upper()} 1.2.9 - GESAMTPAKET FUER AMIGAOS 4 & SERVER
 ==============================================================================
 
-Dieses Komplettpaket enthaelt alles fuer den Betrieb von {APP_NAME} 1.2.8
+Dieses Komplettpaket enthaelt alles fuer den Betrieb von {APP_NAME} 1.2.9
 auf AmigaOS 4.1 sowie dem Rendering-Server auf Linux oder Raspberry Pi 4/5.
 
 VERZEICHNISSTRUKTUR:

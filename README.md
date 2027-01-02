@@ -1,4 +1,4 @@
-# VortexRemoteBrowser 1.2.8 – High-Performance Headless Web Browser Streaming System
+# VortexRemoteBrowser 1.2.9 – High-Performance Headless Web Browser Streaming System
 **(Universeller Linux / Windows / macOS Server [AMD/Intel/NVIDIA/Apple Silicon/Raspberry Pi/Docker] $\rightarrow$ AmigaOS 4.1 PowerPC Client)**
 
 [English version below / Zur englischen Version wechseln](#english-version)
@@ -13,10 +13,9 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 ---
 
-### Neu seit 1.2.8 (aktueller Stand auf GitHub)
+### Neu in Version 1.2.9 (Januar 2027)
 
-> Als fertiges Paket gibt es derzeit [Version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). Version 1.2.8 und die folgenden Punkte liegen in diesem Repository und, was den Server betrifft, im Docker-Image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, der Bitraten-Regler und die Client-Korrekturen brauchen den neuen Amiga-Client aus dem Ordner [amiga-client](amiga-client).
-
+* **Downloads starten sofort:** Nach der Dateiauswahl läuft die Übertragung gleich los. Vorher lud der Server erst die ganze Datei. Mit dem Browser-Kern *Patchright* gilt das nur für „Ziel speichern unter“ im Kontextmenü.
 * **Scharfe Schrift in jeder Fenstergröße (Server unter Linux oder Docker):** Das unsichtbare Chromium-Fenster auf dem Server hat jetzt immer genau die Größe des Amiga-Fensters. Die Seite wird 1:1 gezeichnet und nicht mehr vom Client herunterskaliert, auch wenn das Fenster kleiner als Full HD ist. Kein unscharfer Text mehr, ohne das Fenster in der Größe ändern zu müssen.
 * **Schärfere Seiten in Full HD:** Bei 1920×1080 fällt die frühere 85-%-Grenze für die JPEG-Qualität normaler Seiten weg.
 * **F11-Vollbild:** Taste F11 schaltet in ein echtes Vollbild ohne Fenstertitel, Titelleiste und Bildschirmleiste. Videos laufen darin 1:1 in voller Auflösung.
@@ -216,7 +215,7 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Client auf AmigaOS 4.1 starten
-1. Archiv `VortexRemoteBrowser-1.2.7-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2.7-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
+1. Archiv `VortexRemoteBrowser-1.2.9-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2.9-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
 2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-AltiVec` (für G4 / G5 / AmigaOne X1000).
 3. Server-IP eintragen (oder `Amiga+1` drücken) und auf **Verbinden** klicken.
 
@@ -228,14 +227,13 @@ docker compose -f docker-compose.macos.yml up -d
 
 📖 **Full user guide:** [docs/GUIDE.md](docs/GUIDE.md) · **Deutsche Anleitung:** [docs/ANLEITUNG.md](docs/ANLEITUNG.md)
 
-VortexRemoteBrowser 1.2.8 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
+VortexRemoteBrowser 1.2.9 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
 
 ---
 
-### New since 1.2.8 (current state on GitHub)
+### New in version 1.2.9 (January 2027)
 
-> The latest ready-made package is [version 1.2.7](https://github.com/TearsOfMe/VortexRemoteBrowser/releases). Version 1.2.8 and the items below are in this repository and, for the server part, in the Docker image `ghcr.io/tearsofme/vortexremotebrowser:latest`. F11, the bitrate slider and the client fixes need the new Amiga client from the [amiga-client](amiga-client) folder.
-
+* **Downloads start right away:** the transfer begins directly after you choose the file name. Before, the server loaded the whole file first. With the *Patchright* core this only applies to "save target as" in the context menu.
 * **Sharp text at any window size (server on Linux or Docker):** The hidden Chromium window on the server now always has exactly the size of the Amiga window. The page is drawn 1:1 instead of being scaled down by the client, also when the window is smaller than Full HD. No more blurry text, without having to resize the window.
 * **Sharper pages at Full HD:** At 1920×1080 the former 85 % JPEG quality cap for normal pages is gone.
 * **F11 fullscreen:** F11 switches to a real fullscreen without window title, title bar and screen bar. Videos play 1:1 at full resolution.
@@ -434,6 +432,6 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Starting the Client on AmigaOS 4.1
-1. Unpack `VortexRemoteBrowser-1.2.7-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.7-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
+1. Unpack `VortexRemoteBrowser-1.2.9-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.9-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
 2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-AltiVec` (for G4 / G5 / AmigaOne X1000).
 3. Enter your Linux/Docker server IP (or press `Amiga+1`) and click **Connect**.
