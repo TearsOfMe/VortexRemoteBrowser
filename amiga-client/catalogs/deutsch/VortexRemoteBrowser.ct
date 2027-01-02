@@ -240,10 +240,10 @@ MSG_DL_HINT_REMOVE
 Ausgewählten Eintrag aus der Liste entfernen
 ;
 MSG_DL_BTN_CLEANUP
-Aufräumen
+Liste leeren
 ;
 MSG_DL_HINT_CLEANUP
-Alle abgeschlossenen und abgebrochenen Downloads aus der Liste entfernen
+Alle Einträge dieser Ansicht aus der Liste entfernen (die Dateien bleiben erhalten)
 ;
 MSG_DL_BTN_CLOSE
 Schließen
@@ -561,7 +561,7 @@ MSG_ABOUT_ALTIVEC_NO
 Skalar-Basis (Sicher für X5000/A1222+/Sam460/G3)
 ;
 MSG_ABOUT_SEC_SERVER
-VortexRemoteBrowser für AmigaOS 4\nVersion 1.2.8\n\n=== SERVER-INFORMATIONEN ===\nServer-Adresse: %s:%u\nVerbindungsstatus: %s\nServer-Engine: %s\n\n
+VortexRemoteBrowser für AmigaOS 4\nVersion 1.2.9\n\n=== SERVER-INFORMATIONEN ===\nServer-Adresse: %s:%u\nVerbindungsstatus: %s\nServer-Engine: %s\n\n
 ;
 MSG_ABOUT_SEC_GRAPHICS
 === AUFLÖSUNG & GRAFIK ===\nScreen: %ux%u (%u-Bit, %s)\nFenstergröße: %ux%u (Pos: %d,%d)\nBrowser-Viewport: %ux%u px (1:1 Auto-Sync)\nServer-Stream: %ux%u (%s)\nDekodierte Frames: %u\nAktive Sprache: %s\n\n
@@ -1415,4 +1415,19 @@ Strg+Klick öffnet Link in neuem Tab
 MSG_ABOUT_BITRATE
 Video-Bitrate (H.264): %u kbps\n\n
 ; Video Bitrate (H.264): %u kbps\n\n
+;
+MSG_DL_TAB_ACTIVE
+Aktiv
+;
+MSG_DL_TAB_COMPLETED
+Abgeschlossen
+;
+MSG_DL_TAB_CANCELLED
+Abgebrochen
+;
+MSG_DL_COL_DATE
+Datum
+;
+MSG_DL_COUNT
+%d Einträge
 ;

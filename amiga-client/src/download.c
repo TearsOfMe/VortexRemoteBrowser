@@ -8,7 +8,6 @@
 #include <proto/asl.h>
 #include <proto/intuition.h>
 #include <proto/listbrowser.h>
-#include <gadgets/listbrowser.h>
 #include <libraries/asl.h>
 
 #include "download.h"
@@ -18,17 +17,100 @@
 
 extern struct ListBrowserIFace *IListBrowser;
 
-static void format_size(uint64_t bytes, char *out, size_t out_len)
+#define DL_HISTORY_DIR  "ENVARC:VortexRemoteBrowser"
+#define DL_HISTORY_FILE DL_HISTORY_DIR "/downloads.history"
+
+DownloadView download_view_of(const DownloadEntry *e)
 {
-    if (bytes >= (1048576ULL * 1024ULL)) {
-        snprintf(out, out_len, "%.2f GB", (double)bytes / (1048576.0 * 1024.0));
-    } else if (bytes >= 1048576ULL) {
-        snprintf(out, out_len, "%.1f MB", (double)bytes / 1048576.0);
-    } else if (bytes >= 1024ULL) {
-        snprintf(out, out_len, "%.1f KB", (double)bytes / 1024.0);
-    } else {
-        snprintf(out, out_len, "%llu B", (unsigned long long)bytes);
+    if (e->status == DL_STATUS_DOWNLOADING) return DL_VIEW_ACTIVE;
+    return (e->status == DL_STATUS_COMPLETED) ? DL_VIEW_COMPLETED : DL_VIEW_CANCELLED;
+}
+
+/* One line per ended download: status|finished|received|total|speed|filename|path */
+static void history_save(const VortexApp *app)
+{
+    if (app->autotest) return;
+
+    BPTR lock = IDOS->Lock(DL_HISTORY_DIR, SHARED_LOCK);
+    if (!lock) lock = IDOS->CreateDir(DL_HISTORY_DIR);
+    if (lock) IDOS->UnLock(lock);
+
+    FILE *fp = fopen(DL_HISTORY_FILE, "w");
+    if (!fp) return;
+    fprintf(fp, "# VortexRemoteBrowser download history\n");
+    for (int i = 0; i < app->download_mgr.count; i++) {
+        const DownloadEntry *e = &app->download_mgr.entries[i];
+        if (e->status == DL_STATUS_DOWNLOADING) continue;
+        fprintf(fp, "%d|%lu|%llu|%llu|%lu|%s|%s\n", (int)e->status, (unsigned long)e->finish_seconds,
+                (unsigned long long)e->received_size, (unsigned long long)e->total_size,
+                (unsigned long)e->speed_bps, e->filename, e->dest_path);
     }
+    fclose(fp);
+}
+
+static void history_load(VortexApp *app)
+{
+    FILE *fp = fopen(DL_HISTORY_FILE, "r");
+    if (!fp) return;
+
+    char line[1024];
+    while (fgets(line, sizeof(line), fp) && app->download_mgr.count < VB_MAX_DOWNLOADS) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (line[0] == '#') continue;
+
+        char *field[7];
+        int   n = 0;
+        field[n++] = line;
+        for (char *p = line; *p && n < 7; p++) {
+            if (*p == '|') {
+                *p = '\0';
+                field[n++] = p + 1;
+            }
+        }
+        if (n < 7 || field[5][0] == '\0') continue;
+
+        int status = atoi(field[0]);
+        if (status != DL_STATUS_COMPLETED && status != DL_STATUS_CANCELLED && status != DL_STATUS_ERROR) continue;
+
+        DownloadEntry *e = &app->download_mgr.entries[app->download_mgr.count++];
+        memset(e, 0, sizeof(DownloadEntry));
+        e->status         = (DownloadStatus)status;
+        e->finish_seconds = (uint32_t)strtoul(field[1], NULL, 10);
+        e->received_size  = (uint64_t)strtoull(field[2], NULL, 10);
+        e->total_size     = (uint64_t)strtoull(field[3], NULL, 10);
+        e->speed_bps      = (uint32_t)strtoul(field[4], NULL, 10);
+        snprintf(e->filename, sizeof(e->filename), "%s", field[5]);
+        snprintf(e->dest_path, sizeof(e->dest_path), "%s", field[6]);
+    }
+    fclose(fp);
+}
+
+static BOOL any_running(const VortexApp *app)
+{
+    for (int i = 0; i < app->download_mgr.count; i++) {
+        if (app->download_mgr.entries[i].status == DL_STATUS_DOWNLOADING) return TRUE;
+    }
+    return FALSE;
+}
+
+/* Ends a download: closes the file, moves the entry to the matching view and saves the history. */
+static void finish_entry(VortexApp *app, DownloadEntry *e, DownloadStatus status)
+{
+    if (e->file_handle) {
+        IDOS->Close(e->file_handle);
+        e->file_handle = ZERO;
+    }
+    e->status         = status;
+    e->finish_seconds = (uint32_t)time(NULL);
+    e->lb_dirty       = TRUE;
+
+    if (app->download.download_id == e->id) {
+        app->download.active      = FALSE;
+        app->download.file_handle = ZERO;
+    }
+    /* Keep showing the remaining running downloads, otherwise show where this one went */
+    if (!any_running(app)) app->dl_view = (int)download_view_of(e);
+    history_save(app);
 }
 
 void download_init(VortexApp *app)
@@ -36,9 +118,13 @@ void download_init(VortexApp *app)
     if (!app) return;
     memset(&app->download, 0, sizeof(DownloadState));
     memset(&app->download_mgr, 0, sizeof(DownloadManager));
-    app->dl_cur_sel = -1;
     IExec->NewList(&app->dl_node_list);
-    app->dl_col_info = NULL;
+    IExec->NewList(&app->dl_hidden_list);
+    app->dl_col_info      = NULL;
+    app->dl_col_info_hist = NULL;
+    app->dl_view          = DL_VIEW_ACTIVE;
+    app->dl_shown_view    = -1;
+    history_load(app);
 }
 
 void download_cleanup(VortexApp *app)
@@ -47,33 +133,47 @@ void download_cleanup(VortexApp *app)
 
     gui_close_download_manager(app);
 
+    download_abort_all(app);
+
     if (IListBrowser) {
         IListBrowser->FreeListBrowserList(&app->dl_node_list);
+        IListBrowser->FreeListBrowserList(&app->dl_hidden_list);
         if (app->dl_col_info) {
             IListBrowser->FreeLBColumnInfo(app->dl_col_info);
             app->dl_col_info = NULL;
         }
-    }
-
-    if (app->download.file_handle) {
-        IDOS->Close(app->download.file_handle);
-        app->download.file_handle = ZERO;
-    }
-    app->download.active = FALSE;
-
-    for (int i = 0; i < app->download_mgr.count; i++) {
-        if (app->download_mgr.entries[i].file_handle) {
-            IDOS->Close(app->download_mgr.entries[i].file_handle);
-            app->download_mgr.entries[i].file_handle = ZERO;
+        if (app->dl_col_info_hist) {
+            IListBrowser->FreeLBColumnInfo(app->dl_col_info_hist);
+            app->dl_col_info_hist = NULL;
         }
     }
+    app->download_mgr.count = 0;
 }
 
+/* The connection is gone: running downloads can not continue. */
+void download_abort_all(VortexApp *app)
+{
+    if (!app) return;
+
+    BOOL changed = FALSE;
+    for (int i = 0; i < app->download_mgr.count; i++) {
+        DownloadEntry *e = &app->download_mgr.entries[i];
+        if (e->status == DL_STATUS_DOWNLOADING) {
+            finish_entry(app, e, DL_STATUS_ERROR);
+            changed = TRUE;
+        }
+    }
+    if (changed) gui_download_manager_update(app);
+}
+
+/* Finds a RUNNING download. The server counts its ids from 1 again on every connection, so an
+ * ended entry with the same id must never receive the data of a new download. */
 DownloadEntry *download_find_by_id(VortexApp *app, uint32_t id)
 {
     if (!app) return NULL;
     for (int i = 0; i < app->download_mgr.count; i++) {
-        if (app->download_mgr.entries[i].id == id) {
+        if (app->download_mgr.entries[i].id == id &&
+            app->download_mgr.entries[i].status == DL_STATUS_DOWNLOADING) {
             return &app->download_mgr.entries[i];
         }
     }
@@ -231,32 +331,29 @@ void download_handle_start(VortexApp *app, const MsgDownloadStart *msg)
     memset(e, 0, sizeof(DownloadEntry));
     e->id             = dl_id;
     e->total_size     = dl_total;
-    e->received_size  = 0;
     e->start_seconds  = (uint32_t)time(NULL);
     e->last_calc_secs = e->start_seconds;
-    e->speed_bps      = 0;
+    e->lb_dirty       = TRUE;
     snprintf(e->filename, sizeof(e->filename), "%s", safe_name);
     snprintf(e->dest_path, sizeof(e->dest_path), "%s", chosen_path);
     snprintf(e->eta_str, sizeof(e->eta_str), "--:--");
+    app->download_mgr.count++;
 
     if (!accepted || chosen_path[0] == '\0') {
         DBG_LOG("[Download] Download id=%u cancelled by user.\n", (unsigned)dl_id);
-        e->status = DL_STATUS_CANCELLED;
-        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_ETA_CANCELLED));
-        if (idx == app->download_mgr.count) app->download_mgr.count++;
+        finish_entry(app, e, DL_STATUS_CANCELLED);
         net_send_download_response(app, dl_id, 0);
     } else {
         BPTR fh = IDOS->Open(chosen_path, MODE_NEWFILE);
         if (!fh) {
             DBG_LOG("[Download] ERROR: Could not open '%s' for writing!\n", chosen_path);
-            e->status = DL_STATUS_ERROR;
-            snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_ERROR));
-            if (idx == app->download_mgr.count) app->download_mgr.count++;
+            finish_entry(app, e, DL_STATUS_ERROR);
             net_send_download_response(app, dl_id, 0);
         } else {
-            e->file_handle = fh;
-            e->status      = DL_STATUS_DOWNLOADING;
-            if (idx == app->download_mgr.count) app->download_mgr.count++;
+            e->file_handle    = fh;
+            e->status         = DL_STATUS_DOWNLOADING;
+            app->dl_view      = DL_VIEW_ACTIVE;
+            app->dl_select_id = dl_id;
 
             /* Update legacy app->download state */
             app->download.active        = TRUE;
@@ -267,68 +364,15 @@ void download_handle_start(VortexApp *app, const MsgDownloadStart *msg)
             snprintf(app->download.filename, sizeof(app->download.filename), "%s", safe_name);
             snprintf(app->download.dest_path, sizeof(app->download.dest_path), "%s", chosen_path);
 
-            net_send_download_response(app, dl_id, 1);
-        }
-    }
-
-    /* Allocate ListBrowser node */
-    if (IListBrowser) {
-        char tot_str[32];
-        format_size(dl_total, tot_str, sizeof(tot_str));
-        const char *status_str = (e->status == DL_STATUS_DOWNLOADING) ? GetVString(MSG_DL_STATUS_RUNNING) :
-                                 (e->status == DL_STATUS_COMPLETED)   ? GetVString(MSG_DL_STATUS_DONE) :
-                                 (e->status == DL_STATUS_CANCELLED)   ? GetVString(MSG_DL_STATUS_CANCELLED) : GetVString(MSG_DL_STATUS_ERROR);
-
-        struct Node *node = IListBrowser->AllocListBrowserNode(7,
-            LBNA_UserData, (Tag)e,
-            LBNA_Column, 0,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)e->filename,
-            LBNA_Column, 1,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)status_str,
-            LBNA_Column, 2,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)(tot_str[0] ? tot_str : "-"),
-                LBNCA_HorizJustify, LCJ_RIGHT,
-            LBNA_Column, 3,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)"0%",
-                LBNCA_HorizJustify, LCJ_RIGHT,
-            LBNA_Column, 4,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)"-",
-                LBNCA_HorizJustify, LCJ_RIGHT,
-            LBNA_Column, 5,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)e->eta_str,
-                LBNCA_HorizJustify, LCJ_CENTER,
-            LBNA_Column, 6,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)e->dest_path,
-            TAG_DONE);
-
-        e->lb_node = node;
-        if (node) {
-            if (app->dl_win && app->dl_gad_listbrowser) {
-                IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
-                                           LISTBROWSER_Labels, (Tag)NULL,
-                                           TAG_DONE);
-            }
-            IExec->AddTail(&app->dl_node_list, node);
-            if (app->dl_win && app->dl_gad_listbrowser) {
-                IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
-                                           LISTBROWSER_Labels, (Tag)&app->dl_node_list,
-                                           LISTBROWSER_SelectedNode, (Tag)node,
-                                           LISTBROWSER_MakeNodeVisible, (Tag)node,
-                                           TAG_DONE);
+            if (!net_send_download_response(app, dl_id, 1)) {
+                /* Connection lost while the file requester was open */
+                download_abort_all(app);
             }
         }
     }
 
     /* Open Download Manager so user has full visibility and control */
     gui_open_download_manager(app);
-    gui_download_manager_update(app);
 }
 
 void download_handle_chunk(VortexApp *app, const MsgDownloadChunk *hdr, const uint8_t *data)
@@ -350,14 +394,7 @@ void download_handle_chunk(VortexApp *app, const MsgDownloadChunk *hdr, const ui
     if (written != (int32)len) {
         /* Disk full / write-protected: stop instead of silently producing a truncated file */
         DBG_LOG("[Download] Write error on '%s' (%ld of %lu bytes)\n", e->dest_path, (long)written, (unsigned long)len);
-        IDOS->Close(e->file_handle);
-        e->file_handle = ZERO;
-        e->status = DL_STATUS_ERROR;
-        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_ERROR));
-        if (app->download.download_id == id) {
-            app->download.active = FALSE;
-            app->download.file_handle = ZERO;
-        }
+        finish_entry(app, e, DL_STATUS_ERROR);
         net_send_download_response(app, id, 0); /* server treats accepted=0 mid-transfer as cancel */
         gui_download_manager_update(app);
         return;
@@ -407,32 +444,15 @@ void download_handle_complete(VortexApp *app, const MsgDownloadComplete *msg)
     uint32_t id = VB_BE32(msg->download_id);
     DownloadEntry *e = download_find_by_id(app, id);
     if (!e) return;
-    if (e->status != DL_STATUS_DOWNLOADING) {
-        return; /* already failed/cancelled locally (e.g. write error) */
-    }
 
-    if (e->file_handle) {
-        IDOS->Close(e->file_handle);
-        e->file_handle = ZERO;
-    }
-    if (e->total_size > 0 && e->received_size < e->total_size) {
-        /* Connection or server ended the transfer early: do not report a truncated file as done */
-        e->status = DL_STATUS_ERROR;
-        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_ERROR));
-    } else {
-        e->status = DL_STATUS_COMPLETED;
-        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_STATUS_DONE));
-    }
+    /* Connection or server ended the transfer early: do not report a truncated file as done */
+    BOOL truncated = (e->total_size > 0 && e->received_size < e->total_size);
+    finish_entry(app, e, truncated ? DL_STATUS_ERROR : DL_STATUS_COMPLETED);
 
     if (e->dest_path[0]) {
         char comment[160];
         snprintf(comment, sizeof(comment), "Downloaded via VortexRemoteBrowser from %.100s", app->current_url);
         IDOS->SetComment(e->dest_path, comment);
-    }
-
-    if (app->download.download_id == id) {
-        app->download.active = FALSE;
-        app->download.file_handle = ZERO;
     }
 
     DBG_LOG("[Download] Completed id=%u -> '%s' (%llu bytes)\n",
@@ -441,14 +461,7 @@ void download_handle_complete(VortexApp *app, const MsgDownloadComplete *msg)
     gui_download_manager_update(app);
 
     if (app->prefs.auto_close_download && app->dl_win_obj) {
-        BOOL any_active = FALSE;
-        for (int i = 0; i < app->download_mgr.count; i++) {
-            if (app->download_mgr.entries[i].status == DL_STATUS_DOWNLOADING) {
-                any_active = TRUE;
-                break;
-            }
-        }
-        if (!any_active) {
+        if (!any_running(app)) {
             gui_close_download_manager(app);
         }
     }
@@ -459,23 +472,9 @@ void download_cancel(VortexApp *app, uint32_t download_id)
     if (!app) return;
 
     DownloadEntry *e = download_find_by_id(app, download_id);
-    if (e) {
-        if (e->file_handle) {
-            IDOS->Close(e->file_handle);
-            e->file_handle = ZERO;
-        }
-        e->status = DL_STATUS_CANCELLED;
-        snprintf(e->eta_str, sizeof(e->eta_str), "%s", GetVString(MSG_DL_ETA_CANCELLED));
-    }
+    if (!e) return;
 
-    if (app->download.download_id == download_id) {
-        if (app->download.file_handle) {
-            IDOS->Close(app->download.file_handle);
-            app->download.file_handle = ZERO;
-        }
-        app->download.active = FALSE;
-    }
-
+    finish_entry(app, e, DL_STATUS_CANCELLED);
     net_send_download_response(app, download_id, 0);
     gui_download_manager_update(app);
 }
@@ -484,76 +483,37 @@ void download_remove_entry(VortexApp *app, int index)
 {
     if (!app || index < 0 || index >= app->download_mgr.count) return;
 
-    DownloadEntry *e = &app->download_mgr.entries[index];
-    if (e->status == DL_STATUS_DOWNLOADING) {
-        download_cancel(app, e->id);
+    if (app->download_mgr.entries[index].status == DL_STATUS_DOWNLOADING) {
+        download_cancel(app, app->download_mgr.entries[index].id);
     }
 
-    if (e->lb_node && IListBrowser) {
-        if (app->dl_win && app->dl_gad_listbrowser) {
-            IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
-                                       LISTBROWSER_Labels, (Tag)NULL,
-                                       TAG_DONE);
-        }
-        IExec->Remove(e->lb_node);
-        IListBrowser->FreeListBrowserNode(e->lb_node);
-        e->lb_node = NULL;
-        if (app->dl_win && app->dl_gad_listbrowser) {
-            IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
-                                       LISTBROWSER_Labels, (Tag)&app->dl_node_list,
-                                       TAG_DONE);
-        }
-    }
-
+    gui_download_manager_free_node(app, &app->download_mgr.entries[index]);
     for (int i = index; i < app->download_mgr.count - 1; i++) {
         app->download_mgr.entries[i] = app->download_mgr.entries[i + 1];
     }
     app->download_mgr.count--;
 
-    if (app->dl_cur_sel >= app->download_mgr.count) {
-        app->dl_cur_sel = app->download_mgr.count - 1;
-    }
-
+    history_save(app);
     gui_download_manager_update(app);
 }
 
-void download_clear_completed(VortexApp *app)
+/* Empties the list of ended downloads that the given view shows. The files stay on disk. */
+void download_clear_view(VortexApp *app, DownloadView view)
 {
-    if (!app) return;
-
-    if (app->dl_win && app->dl_gad_listbrowser) {
-        IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
-                                   LISTBROWSER_Labels, (Tag)NULL,
-                                   TAG_DONE);
-    }
+    if (!app || view == DL_VIEW_ACTIVE) return;
 
     int write_idx = 0;
     for (int i = 0; i < app->download_mgr.count; i++) {
         DownloadEntry *e = &app->download_mgr.entries[i];
-        if (e->status == DL_STATUS_DOWNLOADING) {
-            if (write_idx != i) {
-                app->download_mgr.entries[write_idx] = *e;
-            }
-            write_idx++;
+        if (download_view_of(e) == view) {
+            gui_download_manager_free_node(app, e);
         } else {
-            if (e->lb_node && IListBrowser) {
-                IExec->Remove(e->lb_node);
-                IListBrowser->FreeListBrowserNode(e->lb_node);
-                e->lb_node = NULL;
-            }
+            if (write_idx != i) app->download_mgr.entries[write_idx] = *e;
+            write_idx++;
         }
     }
     app->download_mgr.count = write_idx;
 
-    if (app->dl_win && app->dl_gad_listbrowser) {
-        IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
-                                   LISTBROWSER_Labels, (Tag)&app->dl_node_list,
-                                   TAG_DONE);
-    }
-
-    if (app->dl_cur_sel >= app->download_mgr.count) {
-        app->dl_cur_sel = (app->download_mgr.count > 0) ? 0 : -1;
-    }
-
+    history_save(app);
     gui_download_manager_update(app);
 }

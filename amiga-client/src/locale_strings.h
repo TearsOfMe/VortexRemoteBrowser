@@ -506,6 +506,11 @@ extern "C" {
 #define MSG_PREFS_HINT_CORE          982
 #define MSG_PREFS_CHK_CTRLCLICK_TAB  983
 #define MSG_ABOUT_BITRATE            984
+#define MSG_DL_TAB_ACTIVE            985
+#define MSG_DL_TAB_COMPLETED         986
+#define MSG_DL_TAB_CANCELLED         987
+#define MSG_DL_COL_DATE              988
+#define MSG_DL_COUNT                 989
 
 /* Get localized string or built-in default */
 CONST_STRPTR GetVString(ULONG id);

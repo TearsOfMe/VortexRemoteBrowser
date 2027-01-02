@@ -751,7 +751,7 @@ class SilentTabAudioBridge:
         manifest = {
             "manifest_version": 3,
             "name": "VortexRemoteBrowser Silent Audio Bridge",
-            "version": "1.2.8",
+            "version": "1.2.9",
             "key": _VORTEX_AUDIO_EXT_PUBKEY_B64,
             "permissions": ["tabCapture", "offscreen", "tabs"],
             "background": {"service_worker": "sw.js"},
@@ -4242,6 +4242,75 @@ async def drop_cloudflare_clearance_cookies(context: BrowserContext) -> int:
                 pass
 
 
+def _exported_login_version(path: str) -> str:
+    st = os.stat(path)
+    return f"{st.st_mtime_ns}-{st.st_size}"
+
+
+def _load_imported_logins() -> Dict[str, str]:
+    try:
+        with open(os.path.join(get_vortex_config_dir(), "imported_logins.json"), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _mark_login_imported(path: str) -> None:
+    """Remembers that an exported login file (twitch_cookies.json, discord_token.txt, ...) is in the profile."""
+    try:
+        done = _load_imported_logins()
+        done[os.path.basename(path)] = _exported_login_version(path)
+        target = os.path.join(get_vortex_config_dir(), "imported_logins.json")
+        tmp = f"{target}.tmp.{os.getpid()}"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(done, f)
+        os.replace(tmp, target)
+    except Exception as exc:
+        logger.debug("Could not record imported login %s: %s", os.path.basename(path), exc)
+
+
+def _exported_login_pending(path: str, already_logged_in: bool) -> bool:
+    """True if an exported login file still has to be taken over into the browser profile.
+
+    The files used to be loaded on every connect. Once the exported session had expired, that
+    overwrote each new login and the user had to sign in again every time. Now each version of a
+    file is taken over once. Files from before this record existed count as done if the profile
+    already has a login and the file is older than a day.
+    """
+    try:
+        recorded = _load_imported_logins().get(os.path.basename(path))
+        if recorded is not None:
+            return recorded != _exported_login_version(path)
+        if already_logged_in and (time.time() - os.path.getmtime(path)) > 86400.0:
+            _mark_login_imported(path)
+            return False
+        return True
+    except Exception:
+        return False
+
+
+def _storage_state_has_key(state_file: str, origin: str, key: str) -> bool:
+    try:
+        with open(state_file, "r", encoding="utf-8") as f:
+            state = json.load(f)
+        for item in state.get("origins") or []:
+            if item.get("origin") == origin:
+                return any(e.get("name") == key for e in item.get("localStorage") or [])
+    except Exception:
+        pass
+    return False
+
+
+def _exported_cookie_expiry(cookie: Dict[str, Any]) -> float:
+    """Without an expiry Chromium drops the cookie on exit, and the file is not loaded again."""
+    for key in ("expires", "expirationDate"):
+        exp = cookie.get(key)
+        if isinstance(exp, (int, float)) and exp > 0:
+            return float(exp)
+    return time.time() + 180 * 86400.0
+
+
 def _load_last_fingerprint_key() -> str:
     try:
         with open(os.path.join(get_vortex_config_dir(), "last_fingerprint.txt"), "r", encoding="utf-8") as f:
@@ -7111,9 +7180,20 @@ class AmigaClientSession:
                     os.path.join(cfg_dir, "twitch_cookies.json"),
                     os.path.expanduser("~/.config/vortexremotebrowser/twitch_cookies.json"),
                 ]))
+                try:
+                    has_twitch_login = any(
+                        c.get("name") == "auth-token" and "twitch.tv" in str(c.get("domain", ""))
+                        and float(c.get("expires") or 0) > 0
+                        for c in await self.context.cookies()
+                    )
+                except Exception:
+                    has_twitch_login = False
                 loaded_twitch = False
                 for j_path in cookie_candidates:
                     if os.path.exists(j_path):
+                        if self.is_persistent_context and not _exported_login_pending(j_path, has_twitch_login):
+                            loaded_twitch = True
+                            break
                         try:
                             with open(j_path, "r", encoding="utf-8") as f:
                                 raw_cookies = json.load(f)
@@ -7125,13 +7205,15 @@ class AmigaClientSession:
                                     "domain": c["domain"],
                                     "path": c.get("path", "/"),
                                     "secure": c.get("secure", True),
-                                    "httpOnly": c.get("httpOnly", False)
+                                    "httpOnly": c.get("httpOnly", False),
+                                    "expires": _exported_cookie_expiry(c),
                                 }
                                 if "sameSite" in c and c["sameSite"] in ("Strict", "Lax", "None"):
                                     ck["sameSite"] = c["sameSite"]
                                 clean_list.append(ck)
                             if clean_list:
-                                await self.context.add_cookies(clean_list)
+                                await _cdp_set_cookies(self.context, clean_list)
+                                _mark_login_imported(j_path)
                                 logger.info("Pre-loaded %d Twitch session cookies from %s", len(clean_list), j_path)
                                 loaded_twitch = True
                                 break
@@ -7145,15 +7227,19 @@ class AmigaClientSession:
                     ]))
                     for t_path in token_candidates:
                         if os.path.exists(t_path):
+                            if self.is_persistent_context and not _exported_login_pending(t_path, has_twitch_login):
+                                break
                             with open(t_path, "r", encoding="utf-8") as f:
                                 t_val = f.read().strip()
                                 if t_val:
-                                    await self.context.add_cookies([{
+                                    await _cdp_set_cookies(self.context, [{
                                         "name": "auth-token",
                                         "value": t_val,
                                         "domain": ".twitch.tv",
-                                        "path": "/"
+                                        "path": "/",
+                                        "expires": time.time() + 180 * 86400.0,
                                     }])
+                                    _mark_login_imported(t_path)
                                     logger.info("Pre-loaded Twitch auth-token from %s", t_path)
                                     break
             except Exception as _te:
@@ -7169,6 +7255,8 @@ class AmigaClientSession:
                     ]))
                     for j_path in extra_candidates:
                         if os.path.exists(j_path):
+                            if self.is_persistent_context and not _exported_login_pending(j_path, False):
+                                break
                             try:
                                 with open(j_path, "r", encoding="utf-8") as f:
                                     raw_cookies = json.load(f)
@@ -7181,12 +7269,14 @@ class AmigaClientSession:
                                         "path": c.get("path", "/"),
                                         "secure": c.get("secure", True),
                                         "httpOnly": c.get("httpOnly", False),
+                                        "expires": _exported_cookie_expiry(c),
                                     }
                                     if "sameSite" in c and c["sameSite"] in ("Strict", "Lax", "None"):
                                         ck["sameSite"] = c["sameSite"]
                                     clean_list.append(ck)
                                 if clean_list:
-                                    await self.context.add_cookies(clean_list)
+                                    await _cdp_set_cookies(self.context, clean_list)
+                                    _mark_login_imported(j_path)
                                     logger.info("Pre-loaded %d session cookies from %s", len(clean_list), j_path)
                                     break
                             except Exception as _dje:
@@ -7199,6 +7289,10 @@ class AmigaClientSession:
                 self._discord_preload_js = ""
                 for dt_path in discord_tok_candidates:
                     if os.path.exists(dt_path):
+                        if self.is_persistent_context and not _exported_login_pending(
+                            dt_path, _storage_state_has_key(self.storage_state_file, "https://discord.com", "token")
+                        ):
+                            break
                         with open(dt_path, "r", encoding="utf-8") as f:
                             raw_dt = f.read().strip()
                         if raw_dt:
@@ -7207,11 +7301,18 @@ class AmigaClientSession:
                             else:
                                 d_uid, d_tok = "", raw_dt
                             d_tok = d_tok.strip().strip('"')
+                            # The token only gets into the profile when a Discord page opens, so a cookie
+                            # there marks it as applied (Discord empties its localStorage on logout).
+                            d_mark = f"__vortex_dc_import={_exported_login_version(dt_path)}"
                             if d_tok:
                                 self._discord_preload_js = (
                                     "try {\n"
                                     "  const h = (location && location.hostname) ? location.hostname.toLowerCase() : '';\n"
                                     "  if (h === 'discord.com' || h.endsWith('.discord.com') || h === 'discordapp.com' || h.endsWith('.discordapp.com')) {\n"
+                                    f"    const mark = {json.dumps(d_mark)};\n"
+                                    "    if (document.cookie.split('; ').includes(mark)) throw 0;\n"
+                                    "    const dom = h.endsWith('discordapp.com') ? 'discordapp.com' : 'discord.com';\n"
+                                    "    document.cookie = mark + '; domain=' + dom + '; path=/; max-age=34560000; secure';\n"
                                     f"    const tok = {json.dumps(d_tok)};\n"
                                     f"    const uid = {json.dumps(d_uid)};\n"
                                     "    const applyLs = (ls) => {\n"
@@ -13704,11 +13805,12 @@ class AmigaClientSession:
             token = cmd.split(":", 1)[1].strip()
             if token:
                 try:
-                    await self.context.add_cookies([{
+                    await _cdp_set_cookies(self.context, [{
                         "name": "auth-token",
                         "value": token,
                         "domain": ".twitch.tv",
-                        "path": "/"
+                        "path": "/",
+                        "expires": time.time() + 180 * 86400.0,
                     }])
                     token_path = os.path.join(get_vortex_config_dir(), "twitch_token.txt")
                     tmp_tok = f"{token_path}.tmp.{os.getpid()}"
@@ -13719,6 +13821,7 @@ class AmigaClientSession:
                     except Exception:
                         pass
                     os.replace(tmp_tok, token_path)
+                    _mark_login_imported(token_path)
                     logger.info("Saved Twitch auth-token to %s and active cookie jar", token_path)
                     self._schedule_storage_save(delay=0.5)
                     t = asyncio.create_task(self.page.goto("https://www.twitch.tv", wait_until="commit", timeout=15000))

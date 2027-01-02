@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <proto/intuition.h>
 #include <proto/exec.h>
@@ -10,6 +11,7 @@
 #include <gadgets/layout.h>
 #include <gadgets/button.h>
 #include <gadgets/checkbox.h>
+#include <gadgets/clicktab.h>
 #include <classes/window.h>
 
 #include "app.h"
@@ -28,8 +30,13 @@ enum {
     GID_DL_BTN_REMOVE,
     GID_DL_BTN_CLEAR,
     GID_DL_BTN_CLOSE,
-    GID_DL_CHK_AUTOCLOSE
+    GID_DL_CHK_AUTOCLOSE,
+    GID_DL_TABS
 };
+
+#define DL_COLUMNS 7
+
+static const char *s_view_labels[DL_VIEW_COUNT + 1];
 
 static void format_size(uint64_t bytes, char *out, size_t out_len)
 {
@@ -84,29 +91,36 @@ static void open_drawer(const char *path)
     IDOS->SystemTags(cmd, SYS_Asynch, TRUE, TAG_DONE);
 }
 
+/* Entries move inside their array when others are removed, so look them up by node. */
+static DownloadEntry *selected_entry(VortexApp *app)
+{
+    if (!app || !app->dl_gad_listbrowser) return NULL;
+
+    struct Node *sel_node = NULL;
+    IIntuition->GetAttr(LISTBROWSER_SelectedNode, app->dl_gad_listbrowser, (uint32 *)&sel_node);
+    if (!sel_node) return NULL;
+    for (int i = 0; i < app->download_mgr.count; i++) {
+        DownloadEntry *e = &app->download_mgr.entries[i];
+        if (e->lb_node == sel_node && e->lb_visible) return e;
+    }
+    return NULL;
+}
+
 static void update_button_states(VortexApp *app)
 {
     if (!app || !app->dl_win || !app->dl_gad_listbrowser || !IListBrowser) return;
 
-    struct Node *sel_node = NULL;
-    IIntuition->GetAttr(LISTBROWSER_SelectedNode, app->dl_gad_listbrowser, (uint32 *)&sel_node);
-
-    DownloadEntry *e = NULL;
-    if (sel_node) {
-        APTR ud = NULL;
-        IListBrowser->GetListBrowserNodeAttrs(sel_node, LBNA_UserData, &ud, TAG_DONE);
-        e = (DownloadEntry *)ud;
-    }
+    DownloadEntry *e = selected_entry(app);
 
     BOOL can_open_file = (e != NULL && e->status == DL_STATUS_COMPLETED && e->dest_path[0] != '\0');
     BOOL can_open_dir  = (e != NULL && e->dest_path[0] != '\0');
     BOOL can_cancel    = (e != NULL && e->status == DL_STATUS_DOWNLOADING);
     BOOL can_remove    = (e != NULL);
 
-    BOOL has_completed = FALSE;
-    for (int i = 0; i < app->download_mgr.count; i++) {
-        if (app->download_mgr.entries[i].status != DL_STATUS_DOWNLOADING) {
-            has_completed = TRUE;
+    BOOL can_clear = FALSE;
+    for (int i = 0; i < app->download_mgr.count && app->dl_view != DL_VIEW_ACTIVE; i++) {
+        if ((int)download_view_of(&app->download_mgr.entries[i]) == app->dl_view) {
+            can_clear = TRUE;
             break;
         }
     }
@@ -133,90 +147,206 @@ static void update_button_states(VortexApp *app)
     }
     if (app->dl_gad_btn_clear) {
         IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_btn_clear, app->dl_win, NULL,
-                                   GA_Disabled, !has_completed, TAG_DONE);
+                                   GA_Disabled, !can_clear, TAG_DONE);
         IIntuition->RefreshGList((struct Gadget *)app->dl_gad_btn_clear, app->dl_win, NULL, 1);
     }
 }
 
-void gui_download_manager_update(VortexApp *app)
+/* The gadget must not use the list while nodes change. gui_download_manager_update() attaches it again. */
+static void detach_list(VortexApp *app)
 {
-    if (!app || !IListBrowser) return;
-
-    /* Detach list before updating node attrs if window is open */
     if (app->dl_win && app->dl_gad_listbrowser) {
         IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
                                    LISTBROWSER_Labels, (Tag)NULL,
                                    TAG_DONE);
     }
+}
 
-    int active_count = 0;
-    int completed_count = 0;
-    uint32_t total_spd = 0;
+void gui_download_manager_free_node(VortexApp *app, DownloadEntry *e)
+{
+    if (!app || !e || !e->lb_node || !IListBrowser) return;
+
+    detach_list(app);
+    IExec->Remove(e->lb_node);
+    IListBrowser->FreeListBrowserNode(e->lb_node);
+    e->lb_node    = NULL;
+    e->lb_visible = FALSE;
+}
+
+static void update_node_texts(DownloadEntry *e)
+{
+    char rec_str[24], tot_str[24], size_str[64], pct_str[16], spd_str[24], time_str[32];
+    CONST_STRPTR status_str;
+
+    format_size(e->received_size, rec_str, sizeof(rec_str));
+    format_size(e->total_size, tot_str, sizeof(tot_str));
+    if (e->speed_bps > 0) {
+        format_speed(e->speed_bps, spd_str, sizeof(spd_str));
+    } else {
+        snprintf(spd_str, sizeof(spd_str), "-");
+    }
+
+    int pct = (e->total_size > 0) ? (int)((e->received_size * 100ULL) / e->total_size) : 0;
+    if (pct > 100) pct = 100;
+    snprintf(pct_str, sizeof(pct_str), "%d%%", pct);
+
+    if (e->status == DL_STATUS_DOWNLOADING) {
+        status_str = GetVString(MSG_DL_STATUS_RUNNING);
+        if (e->total_size > 0) {
+            snprintf(size_str, sizeof(size_str), "%s / %s", rec_str, tot_str);
+        } else {
+            snprintf(size_str, sizeof(size_str), "%s", rec_str);
+            snprintf(pct_str, sizeof(pct_str), "-");
+        }
+        snprintf(time_str, sizeof(time_str), "%s", e->eta_str);
+    } else {
+        if (e->status == DL_STATUS_COMPLETED) {
+            status_str = GetVString(MSG_DL_STATUS_DONE);
+            snprintf(pct_str, sizeof(pct_str), "100%%");
+            snprintf(size_str, sizeof(size_str), "%s", rec_str);
+        } else {
+            status_str = GetVString((e->status == DL_STATUS_CANCELLED) ? MSG_DL_STATUS_CANCELLED : MSG_DL_STATUS_ERROR);
+            if (e->total_size > 0) {
+                snprintf(size_str, sizeof(size_str), "%s / %s", rec_str, tot_str);
+            } else {
+                snprintf(size_str, sizeof(size_str), "%s", rec_str);
+                snprintf(pct_str, sizeof(pct_str), "-");
+            }
+        }
+        time_t     fin = (time_t)e->finish_seconds;
+        struct tm *tm  = e->finish_seconds ? localtime(&fin) : NULL;
+        if (!tm || strftime(time_str, sizeof(time_str), "%Y-%m-%d %H:%M", tm) == 0) {
+            snprintf(time_str, sizeof(time_str), "-");
+        }
+    }
+
+    IListBrowser->SetListBrowserNodeAttrs(e->lb_node,
+        LBNA_Column, 1,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)status_str,
+        LBNA_Column, 2,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)size_str,
+        LBNA_Column, 3,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)pct_str,
+        LBNA_Column, 4,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)spd_str,
+        LBNA_Column, 5,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)time_str,
+        TAG_DONE);
+}
+
+static struct Node *alloc_node(const DownloadEntry *e)
+{
+    return IListBrowser->AllocListBrowserNode(DL_COLUMNS,
+        LBNA_Column, 0,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)e->filename,
+        LBNA_Column, 1,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)"-",
+        LBNA_Column, 2,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)"-",
+            LBNCA_HorizJustify, LCJ_RIGHT,
+        LBNA_Column, 3,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)"-",
+            LBNCA_HorizJustify, LCJ_RIGHT,
+        LBNA_Column, 4,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)"-",
+            LBNCA_HorizJustify, LCJ_RIGHT,
+        LBNA_Column, 5,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)"-",
+            LBNCA_HorizJustify, LCJ_CENTER,
+        LBNA_Column, 6,
+            LBNCA_CopyText, TRUE,
+            LBNCA_Text, (Tag)e->dest_path,
+        TAG_DONE);
+}
+
+void gui_download_manager_update(VortexApp *app)
+{
+    /* Without an open window nothing is shown; opening it brings all nodes up to date */
+    if (!app || !IListBrowser || !app->dl_win || !app->dl_gad_listbrowser) return;
+
+    BOOL           view_changed = (app->dl_shown_view != app->dl_view);
+    DownloadEntry *sel          = selected_entry(app);
+
+    detach_list(app);
+
+    int      active_count    = 0;
+    int      completed_count = 0;
+    int      view_count      = 0;
+    uint32_t total_spd       = 0;
 
     for (int i = 0; i < app->download_mgr.count; i++) {
         DownloadEntry *e = &app->download_mgr.entries[i];
-        if (!e->lb_node) continue;
 
         if (e->status == DL_STATUS_DOWNLOADING) {
             active_count++;
             total_spd += e->speed_bps;
+            if (e->id == app->dl_select_id) {
+                sel = e;
+                app->dl_select_id = 0;
+            }
         } else if (e->status == DL_STATUS_COMPLETED) {
             completed_count++;
         }
 
-        char size_str[64];
-        char rec_str[24], tot_str[24], spd_str[24], pct_str[16];
-        format_size(e->received_size, rec_str, sizeof(rec_str));
-        format_size(e->total_size, tot_str, sizeof(tot_str));
-        format_speed(e->speed_bps, spd_str, sizeof(spd_str));
+        BOOL visible = ((int)download_view_of(e) == app->dl_view);
+        if (visible) view_count++;
 
-        int pct = (e->total_size > 0) ? (int)((e->received_size * 100ULL) / e->total_size) : 0;
-        if (pct > 100) pct = 100;
-
-        const char *status_str = GetVString(MSG_DL_STATUS_RUNNING);
-        if (e->status == DL_STATUS_COMPLETED) {
-            status_str = GetVString(MSG_DL_STATUS_DONE);
-            snprintf(pct_str, sizeof(pct_str), "100%%");
-            snprintf(size_str, sizeof(size_str), "%s", tot_str[0] ? tot_str : rec_str);
-            snprintf(spd_str, sizeof(spd_str), "-");
-        } else if (e->status == DL_STATUS_CANCELLED) {
-            status_str = GetVString(MSG_DL_STATUS_CANCELLED);
-            snprintf(pct_str, sizeof(pct_str), "-");
-            snprintf(size_str, sizeof(size_str), "%s", rec_str);
-            snprintf(spd_str, sizeof(spd_str), "-");
-        } else if (e->status == DL_STATUS_ERROR) {
-            status_str = GetVString(MSG_DL_STATUS_ERROR);
-            snprintf(pct_str, sizeof(pct_str), "-");
-            snprintf(size_str, sizeof(size_str), "%s", rec_str);
-            snprintf(spd_str, sizeof(spd_str), "-");
-        } else {
-            snprintf(pct_str, sizeof(pct_str), "%d%%", pct);
-            snprintf(size_str, sizeof(size_str), "%s / %s", rec_str, tot_str);
+        if (!e->lb_node) {
+            e->lb_node = alloc_node(e);
+            if (!e->lb_node) continue;
+            IExec->AddHead(visible ? &app->dl_node_list : &app->dl_hidden_list, e->lb_node);
+            e->lb_visible = visible;
+            e->lb_dirty   = TRUE;
+        } else if (e->lb_visible != visible) {
+            /* Newest entry first; walking the array in order keeps that order */
+            IExec->Remove(e->lb_node);
+            IExec->AddHead(visible ? &app->dl_node_list : &app->dl_hidden_list, e->lb_node);
+            e->lb_visible = visible;
         }
 
-        IListBrowser->SetListBrowserNodeAttrs(e->lb_node,
-            LBNA_Column, 1,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)status_str,
-            LBNA_Column, 2,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)size_str,
-            LBNA_Column, 3,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)pct_str,
-            LBNA_Column, 4,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)spd_str,
-            LBNA_Column, 5,
-                LBNCA_CopyText, TRUE,
-                LBNCA_Text, (Tag)e->eta_str,
-            TAG_DONE);
+        if (e->lb_dirty || e->status == DL_STATUS_DOWNLOADING) {
+            update_node_texts(e);
+            e->lb_dirty = FALSE;
+        }
     }
 
-    if (app->dl_win && app->dl_gad_listbrowser) {
-        IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
-                                   LISTBROWSER_Labels, (Tag)&app->dl_node_list,
-                                   TAG_DONE);
+    if (sel && !sel->lb_visible) sel = NULL;
+
+    if (view_changed) {
+        struct ColumnInfo *ci = (app->dl_view == DL_VIEW_ACTIVE) ? app->dl_col_info : app->dl_col_info_hist;
+        if (ci) {
+            IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
+                                       LISTBROWSER_ColumnInfo, (Tag)ci,
+                                       LISTBROWSER_Top, 0,
+                                       TAG_DONE);
+        }
+        if (app->dl_gad_tabs) {
+            IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_tabs, app->dl_win, NULL,
+                                       CLICKTAB_Current, (uint32)app->dl_view,
+                                       TAG_DONE);
+            IIntuition->RefreshGList((struct Gadget *)app->dl_gad_tabs, app->dl_win, NULL, 1);
+        }
+        app->dl_shown_view = app->dl_view;
+    }
+
+    IIntuition->SetGadgetAttrs((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL,
+                               LISTBROWSER_Labels, (Tag)&app->dl_node_list,
+                               sel ? LISTBROWSER_SelectedNode : TAG_IGNORE, (Tag)(sel ? sel->lb_node : NULL),
+                               sel ? TAG_IGNORE : LISTBROWSER_Selected, (Tag)-1,
+                               TAG_DONE);
+    if (view_changed) {
+        IIntuition->RefreshGList((struct Gadget *)app->dl_gad_listbrowser, app->dl_win, NULL, 1);
     }
 
     /* Update status bar summary */
@@ -227,8 +357,8 @@ void gui_download_manager_update(VortexApp *app)
             format_speed(total_spd, spd_buf, sizeof(spd_buf));
             snprintf(summary, sizeof(summary), GetVString(MSG_DL_STATUS_ACTIVE),
                      active_count, (active_count > 1 ? "s" : ""), spd_buf, completed_count);
-        } else if (completed_count > 0) {
-            snprintf(summary, sizeof(summary), GetVString(MSG_DL_STATUS_ALL_DONE), completed_count);
+        } else if (app->dl_view != DL_VIEW_ACTIVE) {
+            snprintf(summary, sizeof(summary), GetVString(MSG_DL_COUNT), view_count);
         } else {
             snprintf(summary, sizeof(summary), "%s", GetVString(MSG_DL_STATUS_NONE));
         }
@@ -241,6 +371,45 @@ void gui_download_manager_update(VortexApp *app)
 
     /* Update button states based on currently selected item */
     update_button_states(app);
+}
+
+/* Ended downloads show the date where running ones show the time left */
+static struct ColumnInfo *alloc_columns(BOOL history)
+{
+    return IListBrowser->AllocLBColumnInfo(DL_COLUMNS,
+        LBCIA_Column, 0,
+            LBCIA_Title, GetVString(MSG_DL_COL_FILE),
+            LBCIA_Weight, history ? 25 : 26,
+            LBCIA_DraggableSeparator, TRUE,
+        LBCIA_Column, 1,
+            LBCIA_Title, GetVString(MSG_DL_COL_STATUS),
+            LBCIA_Weight, 12,
+            LBCIA_DraggableSeparator, TRUE,
+        LBCIA_Column, 2,
+            LBCIA_Title, GetVString(MSG_DL_COL_SIZE),
+            LBCIA_Weight, history ? 13 : 16,
+            LBCIA_DraggableSeparator, TRUE,
+            LBCIA_HorizJustify, LCJ_RIGHT,
+        LBCIA_Column, 3,
+            LBCIA_Title, GetVString(MSG_DL_COL_PERCENT),
+            LBCIA_Weight, history ? 7 : 8,
+            LBCIA_DraggableSeparator, TRUE,
+            LBCIA_HorizJustify, LCJ_RIGHT,
+        LBCIA_Column, 4,
+            LBCIA_Title, GetVString(MSG_DL_COL_SPEED),
+            LBCIA_Weight, history ? 11 : 12,
+            LBCIA_DraggableSeparator, TRUE,
+            LBCIA_HorizJustify, LCJ_RIGHT,
+        LBCIA_Column, 5,
+            LBCIA_Title, GetVString(history ? MSG_DL_COL_DATE : MSG_DL_COL_ETA),
+            LBCIA_Weight, history ? 17 : 10,
+            LBCIA_DraggableSeparator, TRUE,
+            LBCIA_HorizJustify, LCJ_CENTER,
+        LBCIA_Column, 6,
+            LBCIA_Title, GetVString(MSG_DL_COL_TARGET),
+            LBCIA_Weight, history ? 15 : 16,
+            LBCIA_DraggableSeparator, TRUE,
+        TAG_DONE);
 }
 
 void gui_open_download_manager(VortexApp *app)
@@ -256,48 +425,26 @@ void gui_open_download_manager(VortexApp *app)
 
     struct Screen *target_scr = (app->win && app->win->WScreen) ? app->win->WScreen : app->custom_screen;
 
-    /* Allocate ColumnInfo if not already allocated */
-    if (!app->dl_col_info) {
-        app->dl_col_info = IListBrowser->AllocLBColumnInfo(7,
-            LBCIA_Column, 0,
-                LBCIA_Title, GetVString(MSG_DL_COL_FILE),
-                LBCIA_Weight, 26,
-                LBCIA_DraggableSeparator, TRUE,
-            LBCIA_Column, 1,
-                LBCIA_Title, GetVString(MSG_DL_COL_STATUS),
-                LBCIA_Weight, 12,
-                LBCIA_DraggableSeparator, TRUE,
-            LBCIA_Column, 2,
-                LBCIA_Title, GetVString(MSG_DL_COL_SIZE),
-                LBCIA_Weight, 16,
-                LBCIA_DraggableSeparator, TRUE,
-                LBCIA_HorizJustify, LCJ_RIGHT,
-            LBCIA_Column, 3,
-                LBCIA_Title, GetVString(MSG_DL_COL_PERCENT),
-                LBCIA_Weight, 8,
-                LBCIA_DraggableSeparator, TRUE,
-                LBCIA_HorizJustify, LCJ_RIGHT,
-            LBCIA_Column, 4,
-                LBCIA_Title, GetVString(MSG_DL_COL_SPEED),
-                LBCIA_Weight, 12,
-                LBCIA_DraggableSeparator, TRUE,
-                LBCIA_HorizJustify, LCJ_RIGHT,
-            LBCIA_Column, 5,
-                LBCIA_Title, GetVString(MSG_DL_COL_ETA),
-                LBCIA_Weight, 10,
-                LBCIA_DraggableSeparator, TRUE,
-                LBCIA_HorizJustify, LCJ_CENTER,
-            LBCIA_Column, 6,
-                LBCIA_Title, GetVString(MSG_DL_COL_TARGET),
-                LBCIA_Weight, 16,
-                LBCIA_DraggableSeparator, TRUE,
-            TAG_DONE);
-    }
+    if (!app->dl_col_info)      app->dl_col_info      = alloc_columns(FALSE);
+    if (!app->dl_col_info_hist) app->dl_col_info_hist = alloc_columns(TRUE);
+
+    s_view_labels[DL_VIEW_ACTIVE]    = (const char *)GetVString(MSG_DL_TAB_ACTIVE);
+    s_view_labels[DL_VIEW_COMPLETED] = (const char *)GetVString(MSG_DL_TAB_COMPLETED);
+    s_view_labels[DL_VIEW_CANCELLED] = (const char *)GetVString(MSG_DL_TAB_CANCELLED);
+    s_view_labels[DL_VIEW_COUNT]     = NULL;
+
+    app->dl_gad_tabs = IIntuition->NewObject(NULL, "clicktab.gadget",
+        GA_ID,                    GID_DL_TABS,
+        GA_RelVerify,             TRUE,
+        GA_Text,                  (Tag)s_view_labels,
+        CLICKTAB_Current,         (uint32)app->dl_view,
+        CLICKTAB_PageGroupBorder, FALSE,
+        TAG_DONE);
 
     app->dl_gad_listbrowser = IIntuition->NewObject(NULL, "listbrowser.gadget",
         GA_ID,                       GID_DL_LIST,
         GA_RelVerify,                TRUE,
-        LISTBROWSER_ColumnInfo,      (Tag)app->dl_col_info,
+        LISTBROWSER_ColumnInfo,      (Tag)((app->dl_view == DL_VIEW_ACTIVE) ? app->dl_col_info : app->dl_col_info_hist),
         LISTBROWSER_Labels,          (Tag)&app->dl_node_list,
         LISTBROWSER_ColumnTitles,    TRUE,
         LISTBROWSER_Separators,      TRUE,
@@ -386,6 +533,8 @@ void gui_open_download_manager(VortexApp *app)
         LAYOUT_SpaceOuter,    TRUE,
         LAYOUT_SpaceInner,    TRUE,
         LAYOUT_DeferLayout,   TRUE,
+        LAYOUT_AddChild,      app->dl_gad_tabs,
+        CHILD_WeightedHeight, 0,
         LAYOUT_AddChild,      app->dl_gad_listbrowser,
         CHILD_WeightedHeight, 85,
         LAYOUT_AddChild,      app->dl_gad_status_txt,
@@ -448,6 +597,7 @@ void gui_open_download_manager(VortexApp *app)
     IIntuition->WindowToFront(app->dl_win);
     IIntuition->ActivateWindow(app->dl_win);
 
+    app->dl_shown_view = app->dl_view;
     gui_download_manager_update(app);
 }
 
@@ -469,6 +619,8 @@ void gui_close_download_manager(VortexApp *app)
     app->dl_win_obj           = NULL;
     app->dl_win               = NULL;
     app->dl_gad_listbrowser   = NULL;
+    app->dl_gad_tabs          = NULL;
+    app->dl_shown_view        = -1;
     app->dl_gad_status_txt    = NULL;
     app->dl_gad_btn_open_file = NULL;
     app->dl_gad_btn_open_dir  = NULL;
@@ -504,70 +656,32 @@ void gui_handle_download_manager_events(VortexApp *app)
                     uint32 rel_event = 0;
                     IIntuition->GetAttr(LISTBROWSER_RelEvent, app->dl_gad_listbrowser, &rel_event);
                     if (rel_event & LBRE_DOUBLECLICK) {
-                        struct Node *sel_node = NULL;
-                        IIntuition->GetAttr(LISTBROWSER_SelectedNode, app->dl_gad_listbrowser, (uint32 *)&sel_node);
-                        if (sel_node && IListBrowser) {
-                            APTR ud = NULL;
-                            IListBrowser->GetListBrowserNodeAttrs(sel_node, LBNA_UserData, &ud, TAG_DONE);
-                            DownloadEntry *e = (DownloadEntry *)ud;
-                            if (e && e->status == DL_STATUS_COMPLETED && e->dest_path[0]) {
-                                open_file(e->dest_path);
-                            }
-                        }
+                        DownloadEntry *e = selected_entry(app);
+                        if (e && e->status == DL_STATUS_COMPLETED) open_file(e->dest_path);
                     } else {
                         update_button_states(app);
                     }
+                } else if (gid == GID_DL_TABS) {
+                    uint32 cur = 0;
+                    IIntuition->GetAttr(CLICKTAB_Current, app->dl_gad_tabs, &cur);
+                    if (cur < DL_VIEW_COUNT) {
+                        app->dl_view = (int)cur;
+                        gui_download_manager_update(app);
+                    }
                 } else if (gid == GID_DL_BTN_OPEN_FILE) {
-                    struct Node *sel_node = NULL;
-                    IIntuition->GetAttr(LISTBROWSER_SelectedNode, app->dl_gad_listbrowser, (uint32 *)&sel_node);
-                    if (sel_node && IListBrowser) {
-                        APTR ud = NULL;
-                        IListBrowser->GetListBrowserNodeAttrs(sel_node, LBNA_UserData, &ud, TAG_DONE);
-                        DownloadEntry *e = (DownloadEntry *)ud;
-                        if (e && e->status == DL_STATUS_COMPLETED && e->dest_path[0]) {
-                            open_file(e->dest_path);
-                        }
-                    }
+                    DownloadEntry *e = selected_entry(app);
+                    if (e && e->status == DL_STATUS_COMPLETED) open_file(e->dest_path);
                 } else if (gid == GID_DL_BTN_OPEN_DIR) {
-                    struct Node *sel_node = NULL;
-                    IIntuition->GetAttr(LISTBROWSER_SelectedNode, app->dl_gad_listbrowser, (uint32 *)&sel_node);
-                    if (sel_node && IListBrowser) {
-                        APTR ud = NULL;
-                        IListBrowser->GetListBrowserNodeAttrs(sel_node, LBNA_UserData, &ud, TAG_DONE);
-                        DownloadEntry *e = (DownloadEntry *)ud;
-                        if (e && e->dest_path[0]) {
-                            open_drawer(e->dest_path);
-                        }
-                    }
+                    DownloadEntry *e = selected_entry(app);
+                    if (e) open_drawer(e->dest_path);
                 } else if (gid == GID_DL_BTN_CANCEL) {
-                    struct Node *sel_node = NULL;
-                    IIntuition->GetAttr(LISTBROWSER_SelectedNode, app->dl_gad_listbrowser, (uint32 *)&sel_node);
-                    if (sel_node && IListBrowser) {
-                        APTR ud = NULL;
-                        IListBrowser->GetListBrowserNodeAttrs(sel_node, LBNA_UserData, &ud, TAG_DONE);
-                        DownloadEntry *e = (DownloadEntry *)ud;
-                        if (e && e->status == DL_STATUS_DOWNLOADING) {
-                            download_cancel(app, e->id);
-                        }
-                    }
+                    DownloadEntry *e = selected_entry(app);
+                    if (e && e->status == DL_STATUS_DOWNLOADING) download_cancel(app, e->id);
                 } else if (gid == GID_DL_BTN_REMOVE) {
-                    struct Node *sel_node = NULL;
-                    IIntuition->GetAttr(LISTBROWSER_SelectedNode, app->dl_gad_listbrowser, (uint32 *)&sel_node);
-                    if (sel_node && IListBrowser) {
-                        APTR ud = NULL;
-                        IListBrowser->GetListBrowserNodeAttrs(sel_node, LBNA_UserData, &ud, TAG_DONE);
-                        DownloadEntry *e = (DownloadEntry *)ud;
-                        if (e) {
-                            for (int i = 0; i < app->download_mgr.count; i++) {
-                                if (&app->download_mgr.entries[i] == e) {
-                                    download_remove_entry(app, i);
-                                    break;
-                                }
-                            }
-                        }
-                    }
+                    DownloadEntry *e = selected_entry(app);
+                    if (e) download_remove_entry(app, (int)(e - app->download_mgr.entries));
                 } else if (gid == GID_DL_BTN_CLEAR) {
-                    download_clear_completed(app);
+                    download_clear_view(app, (DownloadView)app->dl_view);
                 } else if (gid == GID_DL_CHK_AUTOCLOSE) {
                     uint32 chk = 0;
                     IIntuition->GetAttr(CHECKBOX_Checked, app->dl_gad_chk_autoclose, &chk);

@@ -171,8 +171,8 @@ static const StringEntry s_builtins[] = {
     { MSG_DL_HINT_CANCEL,      "Cancel and abort running download" },
     { MSG_DL_BTN_REMOVE,       "Delete Entry" },
     { MSG_DL_HINT_REMOVE,      "Remove selected entry from list" },
-    { MSG_DL_BTN_CLEANUP,      "Clean Up" },
-    { MSG_DL_HINT_CLEANUP,     "Remove all completed and canceled downloads from list" },
+    { MSG_DL_BTN_CLEANUP,      "Clear List" },
+    { MSG_DL_HINT_CLEANUP,     "Remove all entries of this view from the list (the files are kept)" },
     { MSG_DL_BTN_CLOSE,        "Close" },
     { MSG_DL_HINT_CLOSE,       "Close Download Manager window (downloads continue in background)" },
 
@@ -285,7 +285,7 @@ static const StringEntry s_builtins[] = {
     { MSG_ABOUT_SCR_WB,           "Workbench Screen" },
     { MSG_ABOUT_ALTIVEC_YES,      "AltiVec 128-Bit SIMD (Enabled - X1000/G4)" },
     { MSG_ABOUT_ALTIVEC_NO,       "Scalar Baseline (Safe for X5000/A1222+/Sam460/G3)" },
-    { MSG_ABOUT_SEC_SERVER,       "VortexRemoteBrowser for AmigaOS 4\nVersion 1.2.8\n\n=== SERVER INFORMATION ===\nServer Address: %s:%u\nConnection Status: %s\nServer Engine: %s\n\n" },
+    { MSG_ABOUT_SEC_SERVER,       "VortexRemoteBrowser for AmigaOS 4\nVersion 1.2.9\n\n=== SERVER INFORMATION ===\nServer Address: %s:%u\nConnection Status: %s\nServer Engine: %s\n\n" },
     { MSG_ABOUT_SEC_GRAPHICS,     "=== RESOLUTION & GRAPHICS ===\nScreen: %ux%u (%u-bit, %s)\nWindow Size: %ux%u (Pos: %d,%d)\nBrowser Viewport: %ux%u px (1:1 Auto-Sync)\nServer Stream: %ux%u (%s)\nDecoded Frames: %u\nActive Language: %s\n\n" },
     { MSG_ABOUT_SEC_AUDIO,        "=== AUDIO & OPTIMIZATION ===\nAudio Engine: AHI 16-Bit Stereo (44100 Hz CD Quality PCM Low-Latency)\nCPU Target: PowerPC Universal (Dynamic CPU Detection)\nVector SIMD: %s\nCompression: LZ4 Realtime Stream Decompressor" },
     { MSG_ABOUT_TITLE,            "About VortexRemoteBrowser" },
@@ -570,6 +570,11 @@ static const StringEntry s_builtins[] = {
     { MSG_CORE_PLAYWRIGHT,         "Playwright (compatible)" },
     { MSG_PREFS_CHK_CTRLCLICK_TAB, "Ctrl+Click opens link in new tab" },
     { MSG_ABOUT_BITRATE,           "Video Bitrate (H.264): %u kbps\n\n" },
+    { MSG_DL_TAB_ACTIVE,            "Active" },
+    { MSG_DL_TAB_COMPLETED,         "Completed" },
+    { MSG_DL_TAB_CANCELLED,         "Cancelled" },
+    { MSG_DL_COL_DATE,              "Date" },
+    { MSG_DL_COUNT,                 "%d entries" },
     { MSG_PREFS_HINT_CORE,         "Automation core on the server, applies on next connect. Against Cloudflare: Patchright + headed mode + profile Standard" },
 };
 

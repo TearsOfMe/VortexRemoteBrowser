@@ -263,6 +263,7 @@ void net_disconnect(VortexApp *app)
     s_rx_pos       = 0;
     s_rx_len       = 0;
     s_pause_depth  = 0; /* a new connection starts unpaused on the server */
+    download_abort_all(app); /* their data can not arrive any more */
 }
 
 static const char *format_nav_url_title(const char *raw_url, const char *raw_title, char *clean_title, size_t clean_title_cap)

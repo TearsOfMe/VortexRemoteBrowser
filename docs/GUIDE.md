@@ -1,4 +1,4 @@
-# VortexRemoteBrowser 1.2.8 – User Guide
+# VortexRemoteBrowser 1.2.9 – User Guide
 
 [Deutsche Version](ANLEITUNG.md)
 
@@ -30,7 +30,7 @@ Contents:
 ### Linux (PC, Debian/Ubuntu, Arch/CachyOS, Raspberry Pi)
 
 ```bash
-unzip VortexRemoteBrowser-1.2.7-Server-Linux.zip
+unzip VortexRemoteBrowser-1.2.9-Server-Linux.zip
 cd Server-Linux
 ./install_server.sh     # installs dependencies and Chromium, builds the SIMD encoder
 ./run_server.sh         # starts the server
@@ -65,7 +65,7 @@ docker compose up -d
 
 ### Windows 10/11
 
-Unpack `VortexRemoteBrowser-1.2.7-Server-Windows.zip`, run `install_windows.ps1` in PowerShell, then start `run_windows.bat`. Details are in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
+Unpack `VortexRemoteBrowser-1.2.9-Server-Windows.zip`, run `install_windows.ps1` in PowerShell, then start `run_windows.bat`. Details are in [server/README_WINDOWS.md](../server/README_WINDOWS.md).
 
 ### Ports
 
@@ -81,7 +81,7 @@ Use these ports only on your home network and **never** forward them to the inte
 
 ## 2. Installing the client on the Amiga
 
-1. Unpack `VortexRemoteBrowser-1.2.7-AmigaOS4.lha`, for example to `Work:Internet/VortexRemoteBrowser`.
+1. Unpack `VortexRemoteBrowser-1.2.9-AmigaOS4.lha`, for example to `Work:Internet/VortexRemoteBrowser`.
 2. Pick the right program:
    * `VortexRemoteBrowser`: universal build for all AmigaOS 4 machines
    * `VortexRemoteBrowser-G4`: for G4 CPUs with AltiVec
@@ -121,7 +121,7 @@ Open the settings window from the menu ("Preferences…").
 
 **Save** keeps the settings permanently (ENVARC:). **Use** applies them to the current session only.
 
-### Fullscreen, zoom and Twitch chat (since 1.2.8)
+### Fullscreen, zoom and Twitch chat (since 1.2.9)
 
 * **F11** shows the page in fullscreen without title or bars. Press F11 again to go back.
 * **Amiga and +, - or 0** enlarges, shrinks or resets the zoom of the whole page.
@@ -198,7 +198,7 @@ More protections are active automatically:
 ## 9. Uploads and downloads
 
 * **Upload**: when you click "Choose file" on a web page, an Amiga file requester opens. The stream pauses meanwhile. Files over 4 GB are rejected.
-* **Download**: downloads go to the configured download folder (default `RAM:`). Optionally the client asks for the destination every time. The download manager (Amiga+D) shows progress and errors. Incomplete downloads and write errors are reported as errors.
+* **Download**: downloads go to the configured download folder (default `RAM:`). Optionally the client asks for the destination every time. The download manager (Amiga+D) shows running, completed and cancelled downloads in separate views. The history survives a restart; *Clear List* removes the entries of the selected view, not the files. Incomplete downloads and write errors are reported as errors.
 * **Iconify**: while the window is iconified or hidden, video pauses and sound keeps playing.
 
 ---

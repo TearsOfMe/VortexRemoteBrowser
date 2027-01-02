@@ -21,9 +21,9 @@
 #endif
 
 #define VB_APP_NAME      "VortexRemoteBrowser"
-#define VB_APP_VERSION   "1.2.8"
+#define VB_APP_VERSION   "1.2.9"
 #define VB_APP_DATE      "(27.11.2026)"
-#define VB_APP_TITLE     "VortexRemoteBrowser 1.2.8"
+#define VB_APP_TITLE     "VortexRemoteBrowser 1.2.9"
 #define VB_MAX_FAVORITES 64
 #ifndef VB_MAX_URL_LEN
 #define VB_MAX_URL_LEN   512
@@ -44,7 +44,7 @@ typedef struct BrowserTab {
     char     url[VB_MAX_URL_LEN];
 } BrowserTab;
 
-#define VB_MAX_DOWNLOADS 32
+#define VB_MAX_DOWNLOADS 100   /* running downloads plus the saved history */
 
 typedef enum {
     DL_STATUS_DOWNLOADING = 0,
@@ -52,6 +52,14 @@ typedef enum {
     DL_STATUS_CANCELLED,
     DL_STATUS_ERROR
 } DownloadStatus;
+
+/* Views (tabs) of the download manager */
+typedef enum {
+    DL_VIEW_ACTIVE = 0,
+    DL_VIEW_COMPLETED,
+    DL_VIEW_CANCELLED,      /* cancelled and failed downloads */
+    DL_VIEW_COUNT
+} DownloadView;
 
 typedef struct DownloadEntry {
     uint32_t       id;
@@ -64,9 +72,12 @@ typedef struct DownloadEntry {
     uint64_t       last_calc_bytes;
     uint32_t       speed_bps;
     char           eta_str[32];
+    uint32_t       finish_seconds;  /* time() when the download ended, 0 = still running */
     DownloadStatus status;
     BPTR           file_handle;
     struct Node   *lb_node;
+    BOOL           lb_visible;      /* node is in dl_node_list (shown), else in dl_hidden_list */
+    BOOL           lb_dirty;        /* node texts are out of date */
 } DownloadEntry;
 
 typedef struct DownloadManager {
@@ -260,8 +271,14 @@ typedef struct VortexApp {
     Object             *dl_win_obj;
     struct Window      *dl_win;
     Object             *dl_gad_listbrowser;
-    struct ColumnInfo  *dl_col_info;
-    struct List         dl_node_list;
+    struct ColumnInfo  *dl_col_info;        /* running downloads (time left) */
+    struct ColumnInfo  *dl_col_info_hist;   /* ended downloads (date) */
+    struct List         dl_node_list;       /* nodes of the current view, attached to the gadget */
+    struct List         dl_hidden_list;     /* nodes of the other views */
+    int                 dl_view;            /* DownloadView */
+    int                 dl_shown_view;      /* view the open window currently shows, -1 = none */
+    uint32_t            dl_select_id;       /* running download to select at the next update */
+    Object             *dl_gad_tabs;
     Object             *dl_gad_status_txt;
     Object             *dl_gad_btn_open_file;
     Object             *dl_gad_btn_open_dir;
@@ -270,7 +287,6 @@ typedef struct VortexApp {
     Object             *dl_gad_btn_clear;
     Object             *dl_gad_btn_close;
     Object             *dl_gad_chk_autoclose;
-    int                 dl_cur_sel;
 
     /* Mouse throttling & instant wakeup */
     uint32_t       last_move_secs;
