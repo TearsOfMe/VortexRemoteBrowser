@@ -26,6 +26,13 @@
 #include <libavutil/hwcontext_vaapi.h>
 #include <libavutil/log.h>
 
+/* va.library is optional. libva.a brings constructors that end the program
+ * before main() when the library is missing; the linker only takes them if
+ * these two symbols are undefined, so define them here. The vaXxx() stubs
+ * that FFmpeg calls check IVA for NULL. */
+struct Library  *VABase = NULL;
+struct VAIFace  *IVA    = NULL;
+
 void renderer_init(VortexApp *app)
 {
     /* Silence FFmpeg internal logging to avoid console popups */
@@ -60,6 +67,8 @@ void renderer_init(VortexApp *app)
                 VAStatus st = iva->vaInitialize(app->renderer.va_display, &maj, &min);
                 if (st == VA_STATUS_SUCCESS) {
                     app->renderer.has_va = TRUE;
+                    VABase = app->renderer.va_lib;
+                    IVA    = iva;
                     DBG_LOG("[VortexRemoteBrowser] va.library %lu.%lu (VA-API %d.%d) -> Hardware Video Acceleration ACTIVE (Radeon UVD/VCN)\n",
                             (unsigned long)app->renderer.va_lib->lib_Version,
                             (unsigned long)app->renderer.va_lib->lib_Revision,
@@ -222,6 +231,8 @@ void renderer_cleanup(VortexApp *app)
         iva->vaTerminate(r->va_display);
         r->va_display = NULL;
     }
+    IVA    = NULL;
+    VABase = NULL;
     if (r->iva) {
         IExec->DropInterface((struct Interface *)r->iva);
         r->iva = NULL;
