@@ -1,4 +1,4 @@
-# VortexRemoteBrowser 1.2.9 – High-Performance Headless Web Browser Streaming System
+# VortexRemoteBrowser 1.30 – High-Performance Headless Web Browser Streaming System
 **(Universeller Linux / Windows / macOS Server [AMD/Intel/NVIDIA/Apple Silicon/Raspberry Pi/Docker] $\rightarrow$ AmigaOS 4.1 PowerPC Client)**
 
 [English version below / Zur englischen Version wechseln](#english-version)
@@ -13,8 +13,9 @@ VortexRemoteBrowser rendert moderne Webseiten über einen Headless Chromium (Pla
 
 ---
 
-### Neu in Version 1.2.9 (Januar 2027)
+### Neu in Version 1.30 (Januar 2027)
 
+* **Neue Zählung:** Ab jetzt gilt das auf dem Amiga übliche Schema *Version.Revision*. Auf 1.2.8 folgt daher 1.30, danach 1.31 und so weiter.
 * **Downloads starten sofort:** Nach der Dateiauswahl läuft die Übertragung gleich los. Vorher lud der Server erst die ganze Datei. Mit dem Browser-Kern *Patchright* gilt das nur für „Ziel speichern unter“ im Kontextmenü.
 * **Download-Manager mit Verlauf:** Laufende, abgeschlossene und abgebrochene Downloads stehen in getrennten Ansichten. Der Verlauf bleibt nach einem Neustart erhalten. Nach einer neuen Verbindung zum Server blieben Downloads manchmal bei 0 % stehen, das ist behoben.
 * **Anmeldungen bleiben erhalten:** Auf dem Server abgelegte Anmeldungen für Twitch und Discord überschreiben keine neuere Anmeldung im Browser mehr.
@@ -218,7 +219,7 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Client auf AmigaOS 4.1 starten
-1. Archiv `VortexRemoteBrowser-1.2.9-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.2.9-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
+1. Archiv `VortexRemoteBrowser-1.30-AmigaOS4.lha` (oder das Komplettpaket `VortexRemoteBrowser-1.30-Complete.zip`) auf dem Amiga entpacken (z. B. nach `Work:Internet/VortexRemoteBrowser`).
 2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-AltiVec` (für G4 / G5 / AmigaOne X1000).
 3. Server-IP eintragen (oder `Amiga+1` drücken) und auf **Verbinden** klicken.
 
@@ -234,12 +235,13 @@ VortexRemoteBrowser ist freie Software unter der **GNU General Public License Ve
 
 📖 **Full user guide:** [docs/GUIDE.md](docs/GUIDE.md) · **Deutsche Anleitung:** [docs/ANLEITUNG.md](docs/ANLEITUNG.md)
 
-VortexRemoteBrowser 1.2.9 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
+VortexRemoteBrowser 1.30 renders modern websites via headless Chromium (Playwright / Rustwright + DirectCDP WebSocket) on a **universal Linux, Windows, or macOS server or Docker container** (with automatic hardware acceleration for AMD Ryzen Vulkan/AMF, Intel QuickSync VA-API/QSV, NVIDIA NVENC, **Apple VideoToolbox**, Windows D3D11, and Raspberry Pi 3/4/5 V3D) and streams compressed video data using **Planar YUV420P + 2D Dirty-Rect + LZ4** or **H.264** to a native **AmigaOS 4.1 PowerPC ReAction client**.
 
 ---
 
-### New in version 1.2.9 (January 2027)
+### New in version 1.30 (January 2027)
 
+* **New numbering:** versions now follow the usual Amiga scheme *version.revision*. 1.2.8 is therefore followed by 1.30, then 1.31 and so on.
 * **Downloads start right away:** the transfer begins directly after you choose the file name. Before, the server loaded the whole file first. With the *Patchright* core this only applies to "save target as" in the context menu.
 * **Download manager with history:** running, completed and cancelled downloads have their own views. The history survives a restart. After a new connection to the server, downloads sometimes stayed at 0 %; this is fixed.
 * **Logins are kept:** Twitch and Discord logins stored on the server no longer overwrite a newer login made in the browser.
@@ -442,7 +444,7 @@ docker compose -f docker-compose.macos.yml up -d
 ```
 
 #### 5. Starting the Client on AmigaOS 4.1
-1. Unpack `VortexRemoteBrowser-1.2.9-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.9-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
+1. Unpack `VortexRemoteBrowser-1.30-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.30-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
 2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-AltiVec` (for G4 / G5 / AmigaOne X1000).
 3. Enter your Linux/Docker server IP (or press `Amiga+1`) and click **Connect**.
 
