@@ -219,6 +219,10 @@ docker compose -f docker-compose.macos.yml up -d
 2. Doppelklick auf `VortexRemoteBrowser` (Universal für alle AmigaOS-4-Systeme) bzw. `VortexRemoteBrowser-AltiVec` (für G4 / G5 / AmigaOne X1000).
 3. Server-IP eintragen (oder `Amiga+1` drücken) und auf **Verbinden** klicken.
 
+
+### Lizenz
+VortexRemoteBrowser ist freie Software unter der **GNU General Public License Version 3** (siehe [LICENSE](LICENSE)). Jeder darf das Projekt forken, verändern und weitergeben und ist eingeladen mitzumachen. Veränderte Versionen müssen ebenfalls unter der GPL mit Quellcode weitergegeben werden. Die Lizenzen der enthaltenen Bibliotheken stehen in [amiga-client/LICENSES.txt](amiga-client/LICENSES.txt).
+
 ---
 ---
 
@@ -435,3 +439,6 @@ docker compose -f docker-compose.macos.yml up -d
 1. Unpack `VortexRemoteBrowser-1.2.9-AmigaOS4.lha` (or the full package `VortexRemoteBrowser-1.2.9-Complete.zip`) on your Amiga (e.g. into `Work:Internet/VortexRemoteBrowser`).
 2. Double-click `VortexRemoteBrowser` (universal for all AmigaOS 4 machines) or `VortexRemoteBrowser-AltiVec` (for G4 / G5 / AmigaOne X1000).
 3. Enter your Linux/Docker server IP (or press `Amiga+1`) and click **Connect**.
+
+### License
+VortexRemoteBrowser is free software under the **GNU General Public License version 3** (see [LICENSE](LICENSE)). Anyone may fork, change and share it, and contributions are welcome. Changed versions must also be shared under the GPL with their source code. The licenses of the included libraries are listed in [amiga-client/LICENSES.txt](amiga-client/LICENSES.txt).
